@@ -11,7 +11,7 @@
 import React from 'react';
 import { errorText } from '../shared/error-text.ts';
 import {
-	IconChevronDownOutlineRegular, IconChevronsUpDownOutlineRegular, IconChevronUpOutlineRegular, IconInspectOutlineRegular,
+	FileTypeIcon, IconChevronDownOutlineRegular, IconChevronsUpDownOutlineRegular, IconChevronUpOutlineRegular, IconInspectOutlineRegular,
 	IconNowrapFillRegular, IconWrapFillRegular, Menu, PathLabel, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { GitGraphPanel } from './panel/index.ts';
@@ -90,7 +90,17 @@ const EMPTY_RETAIN_INFO = (sessionIdOrSelector, maybeSelector) => {
  * @returns 面板元素。
  */
 function GitGraphTab(props) {
-	const { sessionId, useSessions, useSessionRetainInfo, useTabInfo } = props;
+	const { sessionId, useSessions, useSessionRetainInfo, useTabInfo, inputActions } = props;
+	/**
+	 * 变更区的 `@` 引用终点：把官方文件引用写进当前会话输入框，不发送。
+	 *
+	 * 走 `insertText`，插入的是普通文本：`@` 加路径就是输入框认的文件引用，用户在其后继续
+	 * 编辑。引用与后续文字之间留一个空格，免得下一次输入接在路径尾巴上。
+	 */
+	const insertText = React.useCallback((text: string): boolean => {
+		if (inputActions === undefined || typeof inputActions.insertText !== 'function') return false;
+		return inputActions.insertText(`${text} `, inputActions.captureInsertion());
+	}, [inputActions]);
 	const hook = typeof useSessions === 'function' ? useSessions : EMPTY_SESSIONS;
 	const cwd = hook((sessions) => {
 		const entry = sessions?.byId?.[sessionId];
@@ -175,6 +185,7 @@ function GitGraphTab(props) {
 	}, [tabActions, sessionId, cwd]);
 	return React.createElement(GitGraphPanel, {
 		sessionId,
+		onInsertText: insertText,
 		cwd: typeof cwd === 'string' ? cwd : null,
 		onOpenDiff,
 		onRevealPath: revealPath,
@@ -821,7 +832,7 @@ function GitDiffTab(props) {
 	);
 }
 
-/** git-diff 页标题：文件名。 */
+/** git-diff 页标题：当前文件的类型图标与比较作用域。 */
 function GitDiffTitle(props) {
 	// `useTabInfo` 是 hook，必须每次渲染直接调用：把它的返回值存进 state 会把快照冻在旧引用上。
 	const tabInfo = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null;
@@ -833,7 +844,15 @@ function GitDiffTitle(props) {
 	// 页标题给比较作用域（跟随本页实际显示的一侧）；文件名在正文首行单独给出。
 	const scope = parsed === null ? null : titleScopeOf(address, parsed.scope);
 	const name = scope !== null ? gitDiffTitle(scope) : 'Diff';
-	return React.createElement('span', { className: css.chip }, name);
+	// 图标取本页当前显示的文件：它在导航参数里，与地址里的作用域分开携带。
+	const params = tabInfo?.tab?.navigation?.params;
+	const path = typeof params?.path === 'string' && params.path !== '' ? params.path : (parsed?.legacyPath ?? '');
+	return React.createElement(
+		'span',
+		{ className: css.chip },
+		path !== '' && React.createElement(FileTypeIcon, { path, size: 16 }),
+		React.createElement('span', { className: css.chipText }, name),
+	);
 }
 
 /**
@@ -1104,5 +1123,10 @@ export { __forgeAdapter } from './diff/forge-adapter.tsx';
  * 因此这两份实现从构建产物取，断言的就是页面会跑的那份。
  */
 export { MergeView, rowsOfAnalysis } from './diff/merge-view.ts';
+/** 变更树的建树与渲染：Node 里的渲染测试要按真实组件挂载，取的就是这两份实现。 */
+export { changeRowsOf, nestedRowsOf } from './panel/change-tree.ts';
+export { changeTreeNodes, changesStyles } from './panel/changes.ts';
+export { CommitGraph, graphStyles } from './graph/index.ts';
+
 export { HunkLane } from './diff/hunk-bar.ts';
 export { hunkSlots } from './diff/hunk-lane.ts';

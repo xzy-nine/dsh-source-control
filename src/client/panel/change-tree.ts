@@ -3,6 +3,7 @@
  *
  * 与 React 无关的纯变换，便于直接单测。
  */
+import { normalizePath } from '../shared/path-key.ts';
 import type { WorkingTreeEntry } from '../shared/types.ts';
 
 /** 带路径的树条目：工作区条目与提交改动文件都满足。 */
@@ -29,6 +30,44 @@ export function absolutePathOf(repoRoot: string, path: string): string {
 	if (root === '') return target;
 	const separator = root.includes('\\') ? '\\' : '/';
 	return `${root}${separator}${target.replace(/^[\\/]+/, '').split(/[\\/]/).join(separator)}`;
+}
+
+/**
+ * 把仓库内的目标写成对话里的 `@` 引用。
+ *
+ * `@` 的解析基准是会话工作区根，因此工作区内的目标写相对路径、工作区外的目标写绝对路径。
+ * 含空白或引号时按 `@"…"` 写法引用；文件夹保留尾斜杠。
+ *
+ * @param workspaceRoot - 会话工作区根的绝对路径；未知时为空串。
+ * @param repoRoot - 仓库根的绝对路径。
+ * @param path - 目标路径，相对仓库根或已是绝对路径。
+ * @param folder - 目标是文件夹时为 true。
+ * @returns `@` 开头的引用文本。
+ */
+export function mentionPathOf(workspaceRoot: string, repoRoot: string, path: string, folder = false): string {
+	const absolute = absolutePathOf(repoRoot, path);
+	const relative = relativeToRoot(workspaceRoot, absolute);
+	const target = (relative === null ? absolute : relative).replace(/\\/g, '/');
+	const slashed = folder ? `${target.replace(/\/+$/, '')}/` : target;
+	return /[\s"]/u.test(slashed) ? `@"${slashed}"` : `@${slashed}`;
+}
+
+/**
+ * 绝对路径相对某个根的部分。
+ *
+ * 大小写与分隔符按 {@link normalizePath} 归一后比较，返回的部分保留原文大小写。
+ *
+ * @param root - 根的绝对路径。
+ * @param absolute - 目标绝对路径。
+ * @returns 相对路径；目标不在根之下或根本身未知时为 null。
+ */
+function relativeToRoot(root: string, absolute: string): string | null {
+	const base = normalizePath(root);
+	if (base === '') return null;
+	const normalized = normalizePath(absolute);
+	if (normalized === base) return null;
+	if (!normalized.startsWith(`${base}/`)) return null;
+	return absolute.replace(/\\/g, '/').slice(base.length + 1);
 }
 
 /** 变更树节点。 */
@@ -95,6 +134,59 @@ function flattenChangeTree<Entry extends TreeEntry>(
 	const files = node.files.slice().sort((a, b) => a.path.localeCompare(b.path));
 	if (descending) files.reverse();
 	for (const entry of files) out.push({ kind: 'file', entry, depth });
+}
+
+/** 文件夹行与文件行的行类型。 */
+export type FolderChangeRow<Entry extends TreeEntry = WorkingTreeEntry> = Extract<ChangeRow<Entry>, { kind: 'folder' }>;
+/** 文件行的行类型。 */
+export type FileChangeRow<Entry extends TreeEntry = WorkingTreeEntry> = Extract<ChangeRow<Entry>, { kind: 'file' }>;
+
+/**
+ * 变更树的一棵子树的节点：文件夹节点带自己的子节点。
+ *
+ * 子节点嵌在文件夹节点里，渲染时文件夹行与它的子树因此可以合成一个容器，
+ * 文件夹行按层级吸顶时只钉在自己那棵子树的高度范围内。
+ */
+export type NestedChangeRow<Entry extends TreeEntry = WorkingTreeEntry> =
+	| { readonly kind: 'folder'; readonly row: FolderChangeRow<Entry>; readonly children: readonly NestedChangeRow<Entry>[] }
+	| { readonly kind: 'file'; readonly row: FileChangeRow<Entry> };
+
+/**
+ * 把拍平的行按层级嵌成子树。
+ *
+ * @param rows - {@link changeRowsOf} 给出的行序列。
+ * @returns 顶层节点序列。
+ */
+export function nestedRowsOf<Entry extends TreeEntry>(rows: readonly ChangeRow<Entry>[]): NestedChangeRow<Entry>[] {
+	const root: NestedChangeRow<Entry>[] = [];
+	/** 当前打开的各级文件夹节点的子列表，按深度递增；末尾是最近一个。 */
+	const stack: { depth: number; children: NestedChangeRow<Entry>[] }[] = [{ depth: 0, children: root }];
+	for (const row of rows) {
+		while (stack.length > 1 && (stack.at(-1) as { depth: number }).depth >= row.depth) stack.pop();
+		const parent = (stack.at(-1) as { children: NestedChangeRow<Entry>[] }).children;
+		if (row.kind === 'folder') {
+			const children: NestedChangeRow<Entry>[] = [];
+			parent.push({ kind: 'folder', row, children });
+			stack.push({ depth: row.depth, children });
+			continue;
+		}
+		parent.push({ kind: 'file', row });
+	}
+	return root;
+}
+
+/**
+ * 吸顶时显示的文件夹路径。
+ *
+ * 取从仓库根起的完整路径（`src/client/translate/`），而不是行自身的名字：该行吸顶时，
+ * 上游各级已被压到它上方，只看名字读不出它在仓库里的位置。末尾的斜杠把文件夹与同名文件
+ * 区分开。
+ *
+ * @param row - 文件夹行；其 `path` 相对仓库根。
+ * @returns 带尾斜杠的完整路径。
+ */
+export function stickyPathOf(row: FolderChangeRow<TreeEntry>): string {
+	return `${row.path}/`;
 }
 
 /**

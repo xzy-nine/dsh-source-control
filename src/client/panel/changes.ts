@@ -12,12 +12,18 @@ import { showContextMenu, type ContextMenuItem } from '../ui/context-menu.ts';
 import { showConfirmation } from '../ui/dialog.ts';
 import { changeMenuItems, type ChangeMenuContext, type ChangeMenuDeps } from './change-menu.ts';
 import { discardEntries, isUntrackedEntry, stageEntries, unstageEntries } from './optimistic.ts';
-import { absolutePathOf, changeRowsOf, type ChangeRow } from './change-tree.ts';
+import {
+	absolutePathOf, changeRowsOf, nestedRowsOf, stickyPathOf,
+	type ChangeRow, type FolderChangeRow, type NestedChangeRow, type TreeEntry,
+} from './change-tree.ts';
 import type { ChangeTreeGroupFields } from './change-tree-group.ts';
 import { guidesOf } from './tree-rows.tsx';
 import { indexGroupOf, worktreeGroupOf } from './conflicts.ts';
 import type { ChangeActions, CommitFile, WorkingTreeEntry } from '../shared/types.ts';
 import css from '../css/changes.module.css';
+
+/** 样式映射的对外出口：渲染测试要按作用域化后的真实类名查询元素。 */
+export const changesStyles = css;
 import shared from '../css/shared.module.css';
 import { MENU_TARGET_CLASS } from '../css/state-classes.ts';
 import { cx } from '../css/cx.ts';
@@ -154,11 +160,43 @@ function discardMessage(scope: string, count: number, untrackedCount: number): s
 		: `${head}未提交的改动会丢失，且无法恢复。`;
 }
 
-/** 变更树内的文件夹行或文件行。 */
-export interface ChangeNodeRowProps {
-	readonly row: ChangeRow;
+/** 变更树里文件行的外壳属性：行高亮、点击与右键、缩进、图标与文件名。 */
+export interface ChangeFileShellProps {
+	readonly name: string;
+	readonly depth: number;
+	/** 悬停提示；省略时用条目路径。 */
+	readonly title?: string | undefined;
+	/** 文件名之前的内容，如提交改动行的状态字符。 */
+	readonly lead?: React.ReactNode;
+	/** 行尾内容：状态字符，以及各分组自己的悬停按钮。 */
+	readonly children?: React.ReactNode;
+	readonly onClick: (event: React.MouseEvent<HTMLDivElement>) => void;
+	readonly onContextMenu?: ((event: React.MouseEvent<HTMLDivElement>) => void) | undefined;
+}
+
+/** 一个变更文件行的外壳参数：节点，加上外壳自己的标题、点击与行尾内容。 */
+export type ChangeFileRowFields<Entry extends TreeEntry> =
+	{ readonly node: Extract<NestedChangeRow<Entry>, { kind: 'file' }> } & Omit<ChangeFileShellProps, 'name' | 'depth'>;
+
+/**
+ * 一个变更文件行：缩进、类型图标、文件名与调用方给的行尾内容。
+ *
+ * @param fields - 见 {@link ChangeFileRowFields}。
+ * @returns 文件行元素。
+ */
+export function changeFileRow<Entry extends TreeEntry>({
+	node, title, onClick, onContextMenu, lead, children,
+}: ChangeFileRowFields<Entry>): React.ReactElement {
+	const entry = node.row.entry;
+	const { name } = splitPath(entry.path);
+	return React.createElement(ChangeFileShell, {
+		key: `e:${entry.path}`, name, depth: node.row.depth, title: title ?? entry.path, onClick, onContextMenu, lead,
+	}, children);
+}
+
+/** 变更区一行的交互参数。 */
+export interface WorktreeRowFields {
 	readonly busy: boolean;
-	readonly open: boolean;
 	readonly staged: boolean;
 	/** 所属分组键：行内折叠闭包按它调用 toggleChange。 */
 	readonly groupKey: string;
@@ -166,8 +204,12 @@ export interface ChangeNodeRowProps {
 	readonly onStage: (paths: readonly string[]) => void;
 	readonly onUnstage: (paths: readonly string[]) => void;
 	readonly onDiscard: (paths: readonly string[], untracked: boolean) => void;
+	/** 丢弃整个文件夹下的改动。 */
+	readonly onDiscardFolder: (path: string) => void;
 	/** 打开文件：isNew 为 true 时按普通文件打开（新文件没有可比差异）。 */
 	readonly onOpen: (entry: WorkingTreeEntry, isNew: boolean) => void;
+	/** 把该目标写成 `@` 引用插进对话输入框。 */
+	readonly onAddToChat: (path: string, folder: boolean) => void;
 	/** 右键菜单的依赖面；文件夹行与文件行共用同一份注册表。 */
 	readonly menu: ChangeMenuDeps;
 }
@@ -184,63 +226,112 @@ export function isUntrackedFile(entry: WorkingTreeEntry): boolean {
 	return isUntrackedEntry(entry);
 }
 
-/** 变更树里的文件夹行。 */
-export interface ChangeFolderRowProps {
-	readonly row: Extract<ChangeRow, { kind: 'folder' }>;
+/** 文件夹行的交互参数：切换折叠、右键菜单与行尾按钮。 */
+export interface FolderRowFields {
+	/** 切换该目录的折叠状态；入参为目录路径。 */
+	readonly onToggle?: (path: string) => void;
+	/** 行的右键菜单。 */
+	readonly onContextMenu?: ((event: React.MouseEvent<HTMLDivElement>) => void) | undefined;
+	/** 行尾的悬停按钮。 */
+	readonly actions?: React.ReactNode;
+}
+
+/** 变更树里的文件夹行：子树的一行，加上展开态与点击。 */
+export interface ChangeFolderRowProps extends FolderRowFields {
+	readonly row: FolderChangeRow;
 	readonly open: boolean;
+	/**
+	 * 吸顶时改显示这条完整路径；省略时行名不变。
+	 *
+	 * 常态显示行自身的名字：目录链已经由缩进表达了层次，再重复一遍完整路径只是噪声。
+	 */
+	readonly stickyLabel?: string | undefined;
+	/** 点击该行。 */
 	readonly onToggle: () => void;
-	readonly onContextMenu?: (event: React.MouseEvent<HTMLDivElement>) => void;
+	/** 行尾的悬停按钮；省略时只画计数。 */
+	readonly children?: React.ReactNode;
 }
 
 /**
- * 变更树里的文件夹行：缩进、折叠箭头、目录图标、名称与计数。
+ * 变更树里的文件夹行：缩进、折叠箭头、目录图标、名称、行尾按钮与计数。
  *
- * 暂存/未暂存分组与合并冲突分组共用同一种画法，视觉上三组因此没有差别。
+ * 暂存/未暂存分组、合并冲突分组与提交详情分组共用同一种画法，视觉上因此没有差别。
+ * 所有文件夹行钉在同一处（分组标题正下方一行）：层级更深的行后出现在 DOM 里、层叠更高，
+ * 因此会盖住浅层那一行。屏幕上同一时刻只有一行吸顶，显示的是当前最深的那条完整路径。
+ * 名字分两段：常态显示行自身的名字，吸顶时换成完整路径。
  *
  * @param props - 见 {@link ChangeFolderRowProps}。
  * @returns 文件夹行元素。
  */
-export function ChangeFolderRow({ row, open, onToggle, onContextMenu }: ChangeFolderRowProps): React.ReactElement {
-	return React.createElement(
-		'div',
-		{ className: cx(css.change, css.folder), title: row.path, onClick: onToggle, onContextMenu },
+export function ChangeFolderRow({ row, open, onToggle, children, onContextMenu, stickyLabel }: ChangeFolderRowProps): React.ReactElement {
+	// 吸顶判定读层级：容器顶部相交的行里取最深的一个。
+	const attrs = { 'data-change-folder-row': row.path, 'data-change-folder-depth': String(row.depth) };
+	return React.createElement('div',
+		{ className: cx(css.change, css.folder, css.stickyFolder), title: row.path, onClick: onToggle, onContextMenu, ...attrs },
 		...guidesOf(row.depth),
 		React.createElement('span', { className: cx(shared.repoChevron, !open && shared.isCollapsed) },
 			React.createElement(IconChevronDownOutlineRegular, { size: 12 })),
 		React.createElement(open ? IconFolderOpenOutlineRegular : IconFolderCloseRegular, { size: 14 }),
-		React.createElement('span', { className: css.changeName }, row.name),
+		React.createElement('span', { className: css.changeName },
+			React.createElement('span', { className: css.folderName }, row.name),
+			stickyLabel !== undefined && React.createElement('span', { className: css.folderStickyName }, stickyLabel)),
+		children,
 		React.createElement('span', { className: cx(css.rowTail, css.count) }, String(row.count)),
 	);
 }
 
 /**
- * 一个文件夹行的元素：折叠状态取自行自身，点击按目录切换。
+ * 一个文件夹行连同它的子树。
  *
- * 暂存/未暂存、合并冲突与提交详情三个分组都按同一形态渲染文件夹行。
+ * 子树包住文件夹行与全部下级行：该行的吸顶只在自己这棵子树的高度内生效，滚过之后随子树
+ * 一起上移，下一级文件夹行随即接管顶部。
  *
- * @param row - 文件夹行。
- * @param onToggle - 切换该目录折叠状态的调用方；入参为目录路径。
- * @returns 文件夹行元素。
+ * @param props.row - 文件夹行。
+ * @param props.open - 子树是否展开；折叠时子行不渲染。
+ * @param props.children - 子行。
+ * @returns 子树元素。
  */
-export function folderChangeNode(
-	row: Extract<ChangeRow, { kind: 'folder' }>,
-	onToggle: (path: string) => void,
-): React.ReactElement {
-	return React.createElement(ChangeFolderRow, {
-		key: `f:${row.path}`, row, open: row.open,
-		onToggle: () => { onToggle(row.path); },
-	});
+export function ChangeFolderSubtree({ row, open, children, onToggle, onContextMenu, actions, stickyLabel }: {
+	readonly row: FolderChangeRow;
+	readonly open: boolean;
+	readonly children?: React.ReactNode;
+	/** 吸顶路径条上的完整路径。 */
+	readonly stickyLabel?: string | undefined;
+} & FolderRowFields): React.ReactElement {
+	return React.createElement('div', { className: css.subtree, 'data-change-folder': row.path },
+		React.createElement(ChangeFolderRow, {
+			row, open, onContextMenu, children: actions, stickyLabel,
+			onToggle: () => { onToggle?.(row.path); },
+		}),
+		open ? children : null,
+	);
 }
 
-/** 变更树里文件行的外壳属性：行高亮、点击与右键、缩进、图标与文件名。 */
-export interface ChangeFileShellProps {
-	readonly name: string;
-	readonly depth: number;
-	readonly title: string;
-	/** 行尾内容：状态字符，以及各分组自己的悬停按钮。 */
-	readonly children?: React.ReactNode;
-	readonly onClick: (event: React.MouseEvent<HTMLDivElement>) => void;
-	readonly onContextMenu: (event: React.MouseEvent<HTMLDivElement>) => void;
+/**
+ * 按层渲染一组嵌套行。
+ *
+ * 文件行由 {@link changeFileRow} 统一建元素，调用方只给该行的标题、点击与行尾内容；
+ * 文件夹行包成子树并递归渲染它的子行。三个变更分组的行因此只有这一处建元素。
+ *
+ * @param rows - 该层的节点。
+ * @param file - 文件行的标题、点击与行尾内容。
+ * @param folder - 文件夹行的交互参数；省略时不带行尾按钮。
+ * @returns 该层的行元素序列。
+ */
+export function changeTreeNodes<Entry extends TreeEntry>(
+	rows: readonly NestedChangeRow<Entry>[],
+	file: (node: Extract<NestedChangeRow<Entry>, { kind: 'file' }>) => Omit<ChangeFileShellProps, 'name' | 'depth'>,
+	folder: (node: Extract<NestedChangeRow<Entry>, { kind: 'folder' }>) => FolderRowFields = () => ({}),
+): React.ReactElement[] {
+	return rows.map((node) => {
+		if (node.kind === 'file') return changeFileRow({ node, ...file(node) });
+		const fields = folder(node);
+		return React.createElement(ChangeFolderSubtree, {
+			key: `f:${node.row.path}`, row: node.row, open: node.row.open,
+			stickyLabel: stickyPathOf(node.row),
+			onToggle: fields.onToggle, onContextMenu: fields.onContextMenu, actions: fields.actions,
+		}, ...changeTreeNodes(node.children, file, folder));
+	});
 }
 
 /**
@@ -249,36 +340,73 @@ export interface ChangeFileShellProps {
  * @param props - 见 {@link ChangeFileShellProps}。
  * @returns 文件行元素。
  */
-export function ChangeFileShell({ name, depth, title, children, onClick, onContextMenu }: ChangeFileShellProps): React.ReactElement {
+export function ChangeFileShell({ name, depth, title, lead, children, onClick, onContextMenu }: ChangeFileShellProps): React.ReactElement {
 	return React.createElement(
 		'div',
 		{ className: cx(css.change, css.changeOpenable), title, onClick, onContextMenu },
 		...fileRowLead(depth, name),
+		lead,
 		fileNameNode(name),
 		children,
 	);
 }
 
 /**
- * 文件行尾的悬停按钮。
+ * 行尾的悬停按钮：内容由调用方给（图标或字形）。
  *
  * 点按钮不该同时选中该行，因此点击事件在此拦下。
  *
- * @param title - 按钮文案，同时作为悬停提示。
+ * @param props.title - 按钮文案，同时作为悬停提示。
+ * @param props.busy - 进行中：按钮禁用。
+ * @param props.extraClass - 附加类名。
+ * @param props.content - 按钮内容。
+ * @param props.action - 点击动作。
+ * @returns 按钮元素。
+ */
+function changeButtonNode({ title, busy, extraClass, content, action }: {
+	readonly title: string;
+	readonly busy: boolean;
+	readonly extraClass?: string | undefined;
+	readonly content: React.ReactNode;
+	readonly action: () => void;
+}): React.ReactElement {
+	const click = (event: React.MouseEvent<HTMLButtonElement>): void => { event.stopPropagation(); action(); };
+	return React.createElement(
+		'button',
+		{ type: 'button', className: extraClass === undefined ? css.changeBtn : cx(css.changeBtn, extraClass), title, disabled: busy, onClick: click },
+		content,
+	);
+}
+
+/**
+ * 一个图标按钮。
+ *
+ * @param title - 按钮文案。
  * @param busy - 进行中：按钮禁用。
  * @param icon - 按钮图标。
  * @param action - 点击动作。
  * @returns 按钮元素。
  */
-function changeButtonNode(
+function iconButtonNode(
 	title: string,
 	busy: boolean,
 	icon: React.ComponentType<{ size?: number }>,
 	action: () => void,
 ): React.ReactElement {
-	const click = (event: React.MouseEvent<HTMLButtonElement>): void => { event.stopPropagation(); action(); };
-	return React.createElement('button', { type: 'button', className: css.changeBtn, title, disabled: busy, onClick: click },
-		React.createElement(icon, { size: 14 }));
+	return changeButtonNode({ title, busy, content: React.createElement(icon, { size: 14 }), action });
+}
+
+/**
+ * 「插入对话引用」的悬停按钮。
+ *
+ * 图标位置给 `@` 字形本身：它就是这个动作产出的引用前缀。
+ *
+ * @param busy - 进行中：按钮禁用。
+ * @param action - 点击后插入该目标的 `@` 引用。
+ * @returns 按钮元素。
+ */
+export function addToChatButton(busy: boolean, action: () => void): React.ReactElement {
+	return changeButtonNode({ title: '插入对话引用', busy, extraClass: css.mentionBtn, content: '@', action });
 }
 
 /**
@@ -303,54 +431,88 @@ function fileNameNode(name: string): React.ReactElement {
 		React.createElement('span', { className: css.changeText }, name));
 }
 
-/** 文件夹行或文件行（变更树内）。 */
-function ChangeNodeRowView({
-	row, busy, open, staged, groupKey, toggleChange, onStage, onUnstage, onDiscard, onOpen, menu,
-}: ChangeNodeRowProps): React.ReactElement {
-	if (row.kind === 'folder') {
-		const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
-			openFolderChangeMenu(event, menu, row);
-		};
-		return React.createElement(ChangeFolderRow, {
-			row, open, onToggle: () => { toggleChange(groupKey, row.path); }, onContextMenu: handleContextMenu,
-		});
+/**
+ * 文件夹行的悬停按钮：插入对话引用，以及该分组允许的暂存 / 取消暂存与丢弃。
+ *
+ * @param row - 文件夹行。
+ * @param fields - 见 {@link WorktreeRowFields}。
+ * @returns 按钮元素序列。
+ */
+function folderRowActions(row: FolderChangeRow, fields: WorktreeRowFields): React.ReactNode[] {
+	const { busy, staged, onStage, onUnstage, onDiscardFolder, onAddToChat } = fields;
+	const path = row.path;
+	const nodes: React.ReactNode[] = [addToChatButton(busy, () => { onAddToChat(path, true); })];
+	if (staged) {
+		nodes.push(iconButtonNode('取消暂存此文件夹', busy, IconCloseOutlineRegular, () => { onUnstage([path + '/']); }));
+		return nodes;
 	}
-	const entry = row.entry;
-	const fileStaged = staged;
+	nodes.push(iconButtonNode('丢弃此文件夹的改动', busy, IconTrashOutlineRegular, () => { onDiscardFolder(path); }));
+	nodes.push(iconButtonNode('暂存此文件夹', busy, IconPlusOutlineRegular, () => { onStage([path + '/']); }));
+	return nodes;
+}
+
+/**
+ * 一个变更文件行的外壳参数。
+ *
+ * @param node - 文件节点。
+ * @param fields - 见 {@link WorktreeRowFields}。
+ * @returns 文件行的标题、点击与行尾内容。
+ */
+function worktreeFileNode(
+	node: Extract<NestedChangeRow, { kind: 'file' }>,
+	fields: WorktreeRowFields,
+): Omit<ChangeFileShellProps, 'name' | 'depth'> {
+	const { busy, staged, onStage, onUnstage, onDiscard, onOpen, onAddToChat, menu } = fields;
+	const entry = node.row.entry;
 	const type = staged ? entry.index : (entry.worktree === '?' ? 'U' : entry.worktree);
 	const untracked = entry.index === '?' && entry.worktree === '?';
 	// 未跟踪文件没有可比差异，按普通文件打开；已暂存的新增 A 仍走差异视图。
 	const isNew = isUntrackedFile(entry);
-	const { name } = splitPath(entry.path);
-	const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
-		openFileChangeMenu(event, menu, entry);
-	};
-	// 整行可点：点击文件行即打开该文件；悬停按钮只留暂存/丢弃这类会改状态的动作。
-	const handleClick = (event: React.MouseEvent<HTMLDivElement>): void => {
-		if (busy) return;
-		event.preventDefault();
-		onOpen(entry, isNew);
-	};
-	return React.createElement(
-		ChangeFileShell,
-		{
-			name, depth: row.depth, title: entry.path,
-			onClick: handleClick, onContextMenu: handleContextMenu,
+	return {
+		// 整行可点：点击文件行即打开该文件；悬停按钮只留会改状态或引用该行的动作。
+		onClick: (event) => {
+			if (busy) return;
+			event.preventDefault();
+			onOpen(entry, isNew);
 		},
-		// 悬停按钮排在状态字符之前：不悬停时状态字符落在最右列，与文件夹数量同列。
-		fileStaged
-			? changeButtonNode('取消暂存', busy, IconCloseOutlineRegular, () => { onUnstage([entry.path]); })
-			: React.createElement(
-				React.Fragment,
-				null,
-				changeButtonNode('丢弃改动', busy, IconTrashOutlineRegular, () => { onDiscard([entry.path], untracked); }),
-				changeButtonNode('暂存改动', busy, IconPlusOutlineRegular, () => { onStage([entry.path]); }),
-			),
-		React.createElement('span', { className: cx(css.rowTail, css.status), 'data-type': type }, type),
-	);
+		onContextMenu: (event) => { openFileChangeMenu(event, menu, entry); },
+		children: [
+			// 悬停按钮排在状态字符之前：不悬停时状态字符落在最右列，与文件夹数量同列。
+			addToChatButton(busy, () => { onAddToChat(entry.path, false); }),
+			staged
+				? iconButtonNode('取消暂存', busy, IconCloseOutlineRegular, () => { onUnstage([entry.path]); })
+				: React.createElement(
+					React.Fragment,
+					null,
+					iconButtonNode('丢弃改动', busy, IconTrashOutlineRegular, () => { onDiscard([entry.path], untracked); }),
+					iconButtonNode('暂存改动', busy, IconPlusOutlineRegular, () => { onStage([entry.path]); }),
+				),
+			React.createElement('span', { key: 'status', className: cx(css.rowTail, css.status), 'data-type': type }, type),
+		],
+	};
 }
 
-export const ChangeNodeRow = React.memo(ChangeNodeRowView);
+/**
+ * 一个变更分组的全部行。
+ *
+ * @param rows - 该分组的嵌套行。
+ * @param fields - 见 {@link WorktreeRowFields}。
+ * @returns 行元素序列。
+ */
+export function worktreeChangeNodes(
+	rows: readonly NestedChangeRow[],
+	fields: WorktreeRowFields,
+): React.ReactElement[] {
+	return changeTreeNodes(
+		rows,
+		(node) => worktreeFileNode(node, fields),
+		(node) => ({
+			onToggle: (path) => { fields.toggleChange(fields.groupKey, path); },
+			onContextMenu: (event) => { openFolderChangeMenu(event, fields.menu, node.row); },
+			actions: folderRowActions(node.row, fields),
+		}),
+	);
+}
 
 /** 提交展开块里的改动文件列表。 */
 export interface CommitDetailProps {
@@ -374,7 +536,7 @@ export interface CommitDetailProps {
  */
 function CommitDetailView({ files, busy, loading, truncated, collapsed, onToggle, onOpen }: CommitDetailProps): React.ReactElement {
 	// 记忆化必须在提前返回之前：它也是 hook。
-	const rows = React.useMemo<ChangeRow<CommitFile>[]>(() => changeRowsOf(files, collapsed), [files, collapsed]);
+	const rows = React.useMemo<NestedChangeRow<CommitFile>[]>(() => nestedRowsOf(changeRowsOf(files, collapsed)), [files, collapsed]);
 	if (files.length === 0) {
 		// 读取中与「确实没有改动」必须分开：空提交（如 --allow-empty）不是加载中。
 		return React.createElement('div', { className: shared.hint },
@@ -383,30 +545,26 @@ function CommitDetailView({ files, busy, loading, truncated, collapsed, onToggle
 	return React.createElement(
 		'div',
 		{ className: cx(css.changes, css.detailChanges) },
-		...rows.map((row) => {
-			if (row.kind === 'folder') return folderChangeNode(row, onToggle);
-			const entry = row.entry;
-			const { name } = splitPath(entry.path);
-			const stat = entry.additions !== null;
-			// 提交里的 `A` 有旧侧（空文件），差异可算：只有未跟踪的 `U` 没有可比内容。
-			const isNew = entry.type === 'U';
-			return React.createElement(
-				'div',
-				{
-					key: `e:${entry.path}`, className: cx(css.change, css.changeOpenable), title: entry.path,
+		...changeTreeNodes(
+			rows,
+			(node) => {
+				const entry = node.row.entry;
+				const stat = entry.additions !== null;
+				// 提交里的 `A` 有旧侧（空文件），差异可算：只有未跟踪的 `U` 没有可比内容。
+				const isNew = entry.type === 'U';
+				return {
 					onClick: () => { if (!busy) onOpen(entry.path, isNew); },
-				},
-				...fileRowLead(row.depth, name),
-				React.createElement('span', { className: css.status, 'data-type': entry.type }, entry.type),
-				fileNameNode(name),
-				stat && React.createElement(
-					'span',
-					{ className: css.detailStat },
-					React.createElement('span', { className: css.detailAdd }, `+${entry.additions}`),
-					React.createElement('span', { className: css.detailDel }, `-${entry.deletions}`),
-				),
-			);
-		}),
+					lead: React.createElement('span', { className: css.status, 'data-type': entry.type }, entry.type),
+					children: stat && React.createElement(
+						'span',
+						{ className: css.detailStat },
+						React.createElement('span', { className: css.detailAdd }, `+${String(entry.additions)}`),
+						React.createElement('span', { className: css.detailDel }, `-${String(entry.deletions)}`),
+					),
+				};
+			},
+			() => ({ onToggle }),
+		),
 		// 宿主侧按完整深度截断改动列表：保留下来的是浅层那一段，须说明。
 		truncated && React.createElement('div', { className: shared.hint }, '改动过多，仅列出较浅层的改动'),
 	);
@@ -454,6 +612,8 @@ export function ChangeGroupShell({ title, count, open, onToggleGroup, onContextM
 
 /** 一个变更分组：暂存的更改 / 更改。 */
 export interface ChangeGroupProps extends ChangeActions, ChangeTreeGroupFields {
+	/** 把该目标写成 `@` 引用插进对话输入框。 */
+	readonly onAddToChat: (path: string, folder: boolean) => void;
 	readonly staged: boolean;
 	/** 工作区条目是否已在上限处截断：为 true 时计数只是下限。 */
 	readonly truncated: boolean;
@@ -475,14 +635,14 @@ export interface ChangeGroupProps extends ChangeActions, ChangeTreeGroupFields {
  */
 function ChangeGroupView({
 	staged, truncated, entries, busy, workingTreePath, collapsed, toggleChange, groupKey, open, onToggleGroup, run,
-	stagePaths, unstagePaths, discardPaths, openDiff, onAddToGitignore, onAddToLocalExclude, forceShow,
+	stagePaths, unstagePaths, discardPaths, openDiff, onAddToGitignore, onAddToLocalExclude, onAddToChat, forceShow,
 }: ChangeGroupProps): React.ReactElement | [] {
 	// 分组白名单：未合并条目的两列不属于任一侧，因此只出现在「合并冲突」分组里。
 	const visible = React.useMemo(
 		() => entries.filter((entry) => (staged ? indexGroupOf(entry) : worktreeGroupOf(entry))),
 		[entries, staged],
 	);
-	const rows = React.useMemo<ChangeRow[]>(() => changeRowsOf(visible, collapsed), [visible, collapsed]);
+	const rows = React.useMemo<NestedChangeRow[]>(() => nestedRowsOf(changeRowsOf(visible, collapsed)), [visible, collapsed]);
 	const allPaths = React.useMemo(() => visible.map((entry) => entry.path), [visible]);
 	const title = staged ? '暂存的更改' : '更改';
 	// 暂存与取消暂存只改工作区条目，不动引用与提交历史：对账只重取工作区快照。
@@ -582,10 +742,10 @@ function ChangeGroupView({
 	const menu = React.useMemo<ChangeMenuDeps>(() => ({
 		busy, staged, truncated, onStage, onUnstage, onStageAll, onUnstageAll, onDiscard, onDiscardFolder,
 		onDiscardGroup: onDiscardAll,
-		onOpenFile, onAddToGitignore, onAddToLocalExclude,
+		onOpenFile, onAddToGitignore, onAddToLocalExclude, onAddToChat,
 		// 菜单里的路径相对仓库根；复制时给出绝对路径，便于直接粘进终端或编辑器。
 		onCopyPath: (path: string) => { void writeClipboard(absolutePathOf(workingTreePath, path)); },
-	}), [busy, staged, truncated, onStage, onUnstage, onStageAll, onUnstageAll, onDiscard, onDiscardFolder, onDiscardAll, onOpenFile, onAddToGitignore, onAddToLocalExclude, workingTreePath]);
+	}), [busy, staged, truncated, onStage, onUnstage, onStageAll, onUnstageAll, onDiscard, onDiscardFolder, onDiscardAll, onOpenFile, onAddToGitignore, onAddToLocalExclude, onAddToChat, workingTreePath]);
 	const handleHeadContextMenu = React.useCallback((event: React.MouseEvent<HTMLDivElement>): void => {
 		openChangeTargetMenu(event, {
 			target: 'group', deps: menu, path: null, paths: [], count: allPaths.length,
@@ -600,13 +760,10 @@ function ChangeGroupView({
 		onToggleGroup,
 		onContextMenu: handleHeadContextMenu,
 	},
-		...rows.map((row) => React.createElement(ChangeNodeRow, {
-			key: row.kind === 'folder' ? 'f:' + row.path : 'e:' + row.entry.path,
-			row, busy,
-			open: row.kind === 'folder' && !collapsed.has(row.path),
-			staged, groupKey, toggleChange,
-			onStage, onUnstage, onDiscard, onOpen, menu,
-		})),
+		...worktreeChangeNodes(rows, {
+			busy, staged, groupKey, toggleChange,
+			onStage, onUnstage, onDiscard, onDiscardFolder, onOpen, onAddToChat, menu,
+		}),
 	);
 }
 

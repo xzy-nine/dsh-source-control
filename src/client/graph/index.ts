@@ -31,6 +31,7 @@ import {
 	avatarUrlsOf, groupText, labelsOf, titleOf,
 } from './row-model.ts';
 import { useGraphWindowing } from './use-graph-windowing.ts';
+import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/use-stuck-folders.ts';
 
 /** MarkdownText 所需的本地化标签。 */
 const MD_LABELS = { code: { copyLabel: '复制', copiedLabel: '已复制' }, footnotes: '脚注' };
@@ -388,7 +389,7 @@ function renderSubject(message, issueLinking) {
 function CommitRowView({
 	commit, row, head, selected, onSelect, onContextMenu, formatDate, formatDetail, issueLinking,
 	markdown, showAvatars, muteMergeCommits,
-	stats, message, onHover, widthAnchorRef,
+	stats, message, onHover, widthAnchorRef, stickyHead,
 	translation, translatedFrom, translating, translateReady, onTranslateCommit, onCancelTranslateCommit,
 }) {
 	const isUncommitted = commit.hash === '*';
@@ -404,7 +405,7 @@ function CommitRowView({
 	const anchor = React.createElement(
 		'div',
 		{
-			className: cx(css.row, selected && css.isSelected, isUncommitted && css.rowUncommitted, isMuted && css.rowMuted),
+			className: cx(css.row, selected && css.isSelected, isUncommitted && css.rowUncommitted, isMuted && css.rowMuted, stickyHead && css.rowStickyHead),
 			'data-hash': commit.hash,
 			// Ctrl/Cmd 点击进入与已展开提交的对比；普通点击展开自身详情。
 			onClick: (event: React.MouseEvent<HTMLDivElement>) => onSelect(commit.hash, event.ctrlKey || event.metaKey),
@@ -443,6 +444,11 @@ function CommitRowView({
 	// 未提交行没有可展示的提交信息，直接用行本身，不套悬停卡片。
 	// 贮藏行同理：它不是提交，不显示提交浮动卡片。
 	if (isUncommitted || stashSelector !== null) return anchor;
+	/*
+	 * 展开行不套悬停卡片：HoverCard 把行包在一个 span 里，光标位因此固定在行高上，
+	 * 这一行就没有可移动范围，吸顶失效。展开本身是点击产生的，卡片让位给吸顶。
+	 */
+	if (stickyHead) return anchor;
 	return React.createElement(HoverCard, {
 		anchor,
 		content: React.createElement(CommitCard, {
@@ -575,6 +581,16 @@ function CommitGraphView({
 	const { graphRef, offsets, range, loadingMore, handleScroll, measureDetail, hoverOrDefer } = useGraphWindowing({
 		rows, selectedIndex, commits, moreCommitsAvailable, onLoadMore, onHoverCommit, scrollTo,
 	});
+	/*
+	 * 展开块里的文件夹行与更改区共用同一套吸顶判定：同一份 hook。
+	 * 图形区没有分组标题，但展开中的提交行本身也钉在容器上沿，文件夹行的吸顶线因此
+	 * 要让开那一行的高度，否则会被它压住。
+	 */
+	const foldersSignature = React.useMemo(
+		() => `${String(range.first)}-${String(range.last)}-${String(selectedHash ?? '')}`,
+		[range.first, range.last, selectedHash],
+	);
+	useStuckFolders(graphRef, foldersSignature, ROW_HEIGHT_FOR_STICKY);
 
 	// 上报可见窗口内的提交：标题栏的批量翻译按这一批下发。
 	const visibleCommits = React.useMemo(() => {
@@ -606,12 +622,16 @@ function CommitGraphView({
 		}
 		const commit = commitByHash.get(row.hash);
 		if (commit === undefined) continue;
-		items.push(React.createElement(CommitRow, {
+		// 本提交的改动块展开时，这一行钉在图形区顶部：翻滚动的文件列表时提交信息仍可见。
+		const openDetail = renderDetail?.({ commit, row }) ?? null;
+		/** 这一条提交：行与它的展开块包成同一棵子树，行只在自己子树范围内吸住。 */
+		const nodeItems: React.ReactNode[] = [React.createElement(CommitRow, {
 			key: commit.hash,
 			commit,
 			row,
 			head,
 			selected: commit.hash === selectedHash,
+			stickyHead: openDetail !== null,
 			onSelect,
 			onContextMenu,
 			formatDate: dateFmt,
@@ -630,17 +650,20 @@ function CommitGraphView({
 			onCancelTranslateCommit,
 			onHover: hoverOrDefer,
 			widthAnchorRef: graphRef,
-		}));
+		})];
 		// 改动文件区是图形区的一部分：展开在该提交行下方。
-		const detail = renderDetail?.({ commit, row });
-		if (detail !== null && detail !== undefined) {
-			items.push(React.createElement(
+		if (openDetail !== null) {
+			nodeItems.push(React.createElement(
 				'div',
 				{ key: `${commit.hash}:detail`, className: css.detailInline, ref: measureDetail },
 				React.createElement(DetailGutter, { row }),
-				React.createElement('div', { className: css.detailBody }, detail),
+				React.createElement('div', { className: css.detailBody }, openDetail),
 			));
 		}
+		// 展开块存在时两者同属一棵子树：行在该子树内吸住，滚动完展开块后被推走。
+		items.push(nodeItems.length === 1
+			? nodeItems[0]
+			: React.createElement('div', { key: `${commit.hash}:node`, className: css.commitNode }, ...nodeItems));
 	}
 	return React.createElement(
 		'div',
@@ -658,3 +681,6 @@ function CommitGraphView({
 }
 
 export const CommitGraph = React.memo(CommitGraphView);
+
+/** 提交图样式映射的对外出口：渲染测试要按作用域化后的真实类名查询元素。 */
+export const graphStyles = css;

@@ -40,6 +40,7 @@ import type { RefreshBaseline } from './refresh-status.ts';
 import { useRepositoryWriteEvents } from './use-repository-write-events.ts';
 import { useRepos } from './use-repos.ts';
 import { findNodeByPath } from './repo-tree.ts';
+import { mentionPathOf } from './change-tree.ts';
 import { workspaceEmptyOf } from './workspace-empty.ts';
 import { addBusy, busyFlagsOf, removeBusy, setBusyLabel } from './busy.ts';
 import { primaryActionOf } from './submit-state.ts';
@@ -82,6 +83,12 @@ export interface GitGraphPanelProps extends Pick<ExternalOpenHandlers, 'onReveal
 	 * 异步结果（AI 生成的提交信息）只在它为真时写进提交框，否则暂存到所属仓库。
 	 */
 	readonly onScreen?: boolean | undefined;
+	/**
+	 * 把一段文本插进当前会话输入框，不发送；成功时返回 true。未装载对话时省略。
+	 *
+	 * 变更区的 `@` 引用走这条路径：插入的是官方的纯文本文件引用。
+	 */
+	readonly onInsertText?: ((text: string) => boolean) | undefined;
 }
 
 /** 提交信息中的 Issue 是否开启链接（依赖设置）。 */
@@ -95,7 +102,7 @@ function issueLinkingConfigOf(settings: Settings): unknown {
  * @param props - 见 {@link GitGraphPanelProps}。
  * @returns 面板元素。
  */
-export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, getSessions, onScreen = true }: GitGraphPanelProps): React.ReactElement {
+export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, getSessions, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
 	const [settings, setSettings] = React.useState<Settings>(() => loadSettings());
 	const [settingsOpen, setSettingsOpen] = React.useState(false);
 	/** 打开设置时直接落位的页签；仓库区标题行与反馈入口各自指定。 */
@@ -693,6 +700,23 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		})();
 	}, [run, workingTreePath, notify]);
 
+	/**
+	 * 把变更区的一行写成 `@` 文件引用插进对话输入框。
+	 *
+	 * 路径按工作区根换算：工作区内的目标写相对路径，工作区外的目标写绝对路径。
+	 * 插入被拒时给一条提示，避免点了没有反应。
+	 *
+	 * @param path - 目标路径，相对仓库根。
+	 * @param folder - 目标是文件夹时为 true。
+	 * @returns 无。
+	 */
+	const handleAddToChat = React.useCallback((path: string, folder: boolean): void => {
+		const target = workingTreePath;
+		if (target === null || onInsertText === undefined) return;
+		const accepted = onInsertText(mentionPathOf(cwd ?? '', target, path, folder));
+		if (!accepted) showToast('输入框当前不接受插入', { tone: 'info' });
+	}, [cwd, workingTreePath, onInsertText]);
+
 	/** 中止进行中的合并，把工作区恢复到合并前。已解决的冲突改动会一并丢弃，因此先确认。 */
 	const handleAbortMerge = React.useCallback(() => {
 		void (async () => {
@@ -1064,6 +1088,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			onOpenConflict: handleOpenConflict,
 			stagePaths, unstagePaths, discardPaths: handleDiscardPaths, openDiff,
 			onAddToGitignore: repoCommands.handleAddToGitignore, onAddToLocalExclude: repoCommands.handleAddToLocalExclude,
+			onAddToChat: onInsertText === undefined ? undefined : handleAddToChat,
 			hasLocalExclude: (repoCommands.localExclude?.entries.length ?? 0) > 0, onShowLocalExclude: repoCommands.handleShowLocalExclude,
 			merging: state.merging, onAbortMerge: handleAbortMerge,
 			refreshing: backgroundFlags.entries, lastRefresh: lastRefreshText,

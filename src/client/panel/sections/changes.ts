@@ -16,6 +16,7 @@ import type { AiStats, BusyFlags, ChangeActions, ConflictAction, ConflictStages,
 import { ConflictGroup } from '../conflict-group.ts';
 import { indexGroupOf } from '../conflicts.ts';
 import { absolutePathOf } from '../change-tree.ts';
+import { useStuckFolders } from '../use-stuck-folders.ts';
 import type { ChangeMenuDeps } from '../change-menu.ts';
 import { WorkspaceEmpty, refreshButton, SectionHead, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
 
@@ -91,6 +92,8 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 	readonly refreshing: boolean;
 	/** 「上次刷新」文案；为空串时不显示。 */
 	readonly lastRefresh: string;
+	/** 把文件或文件夹写成 `@` 引用插进对话输入框；不可用时为 undefined。 */
+	readonly onAddToChat?: ((path: string, folder: boolean) => void) | undefined;
 	/**
 	 * 读不到仓库数据时的空态；为 null 时照常渲染提交框与变更列表。
 	 *
@@ -264,6 +267,14 @@ const CommitBox = React.memo(CommitBoxView);
  */
 export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 	const { entries, busy, phase, refreshing, lastRefresh, onRefresh, empty, emptyBusy, onEmptyAction } = props;
+	// 变更列表的滚动容器：吸顶显隐按它的上沿判定。
+	const scrollRef = React.useRef<HTMLDivElement | null>(null);
+	/** 行集合签名：条目或折叠状态变化后重新挂上判定。 */
+	const stuckSignature = React.useMemo(
+		() => `${String(entries.length)}|${[...props.collapsedByGroup.staged, ...props.collapsedByGroup.unstaged, ...props.collapsedByGroup.conflict].sort().join(',')}|${String(props.groupExpanded.staged)}|${String(props.groupExpanded.unstaged)}|${String(props.groupExpanded.conflict)}`,
+		[entries.length, props.collapsedByGroup, props.groupExpanded],
+	);
+	useStuckFolders(scrollRef, stuckSignature);
 	return React.createElement(
 		'div',
 		{ className: cx(css.sec, css.workspace) },
@@ -300,7 +311,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 				// 提交框与两个分组分开：提交框固定，只有变更列表滚动。
 				React.createElement(
 					'div',
-					{ className: css.changesScroll },
+					{ className: css.changesScroll, ref: scrollRef },
 					/*
 					 * 加载占位：切换仓库时条目已清空，快照返回前显示占位，避免空白一片。
 					 * 有条目时不显示——刷新期间保留旧数据正是 reconcile 模式的目的。
@@ -318,7 +329,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 export type ChangeListsProps = Pick<ChangesSectionProps,
 	| 'entries' | 'entriesTruncated' | 'busy' | 'workingTreePath' | 'collapsedByGroup' | 'groupExpanded'
 	| 'toggleChange' | 'toggleGroup' | 'run' | 'stagePaths' | 'unstagePaths' | 'discardPaths'
-	| 'openDiff' | 'onAddToGitignore' | 'onAddToLocalExclude'
+	| 'openDiff' | 'onAddToGitignore' | 'onAddToLocalExclude' | 'onAddToChat'
 	| 'resolveConflict' | 'conflictStages' | 'onOpenConflict' | 'onResolveConflict'>;
 
 /**
@@ -329,14 +340,24 @@ export type ChangeListsProps = Pick<ChangesSectionProps,
  */
 function ChangeListsView({
 	entries, entriesTruncated, busy, workingTreePath, collapsedByGroup, groupExpanded, toggleChange, toggleGroup, run,
-	stagePaths, unstagePaths, discardPaths, openDiff, onAddToGitignore, onAddToLocalExclude,
+	stagePaths, unstagePaths, discardPaths, openDiff, onAddToGitignore, onAddToLocalExclude, onAddToChat,
 	resolveConflict, conflictStages, onOpenConflict, onResolveConflict,
 }: ChangeListsProps): React.ReactElement {
+	/** 「插入对话引用」可用时给出回调；宿主未提供输入框时不出现该入口。 */
+	const addToChat = React.useCallback((path: string, folder: boolean): void => {
+		onAddToChat?.(path, folder);
+	}, [onAddToChat]);
 	// 已暂存一侧有条目时，未暂存分组即使为空也显示：折叠标题上的分组菜单仍需可达。
 	const forceShow = React.useMemo(() => entries.some(indexGroupOf), [entries]);
 	const toggleStaged = React.useCallback(() => { toggleGroup('staged'); }, [toggleGroup]);
 	const toggleUnstaged = React.useCallback(() => { toggleGroup('unstaged'); }, [toggleGroup]);
 	const toggleConflict = React.useCallback(() => { toggleGroup('conflict'); }, [toggleGroup]);
+	/** 暂存与未暂存两个分组共用的属性：两者只差分组键、折叠状态与强制显示。 */
+	const groupFields = {
+		truncated: entriesTruncated, entries, busy: busy.commit, workingTreePath: workingTreePath as string, toggleChange,
+		run, stagePaths, unstagePaths, discardPaths, openDiff,
+		onAddToGitignore, onAddToLocalExclude, onAddToChat: addToChat, resolveConflict,
+	};
 	/**
 	 * 冲突行的右键菜单依赖面。
 	 *
@@ -359,11 +380,12 @@ function ChangeListsView({
 		onAddToLocalExclude,
 		// 菜单里的路径相对仓库根；复制时给出绝对路径。
 		onCopyPath: (path) => { void writeClipboard(absolutePathOf(workingTreePath as string, path)); },
+		onAddToChat: addToChat,
 		conflictStages,
 		onResolveConflict: (paths, action) => {
 			if (workingTreePath !== null) void resolveConflict(workingTreePath, paths, action);
 		},
-	}), [busy, entriesTruncated, onOpenConflict, onAddToGitignore, onAddToLocalExclude, workingTreePath, conflictStages, resolveConflict]);
+	}), [busy, entriesTruncated, onOpenConflict, onAddToGitignore, onAddToLocalExclude, addToChat, workingTreePath, conflictStages, resolveConflict]);
 	return React.createElement(
 		React.Fragment,
 		null,
@@ -373,21 +395,15 @@ function ChangeListsView({
 			open: groupExpanded.conflict, onToggleGroup: toggleConflict, stagesByPath: conflictStages, onOpen: onOpenConflict,
 			onResolve: onResolveConflict,
 			run, stagePaths, unstagePaths, discardPaths, openDiff,
-			onAddToGitignore, onAddToLocalExclude, resolveConflict, menu: conflictMenu,
+			onAddToGitignore, onAddToLocalExclude, resolveConflict, menu: conflictMenu, onAddToChat: addToChat,
 		}),
 		React.createElement(ChangeGroup, {
-			staged: true, truncated: entriesTruncated, entries, busy: busy.commit, workingTreePath: workingTreePath as string,
-			groupKey: 'staged', collapsed: collapsedByGroup.staged, toggleChange,
+			...groupFields, staged: true, groupKey: 'staged', collapsed: collapsedByGroup.staged,
 			open: groupExpanded.staged, onToggleGroup: toggleStaged,
-			run, stagePaths, unstagePaths, discardPaths, openDiff,
-			onAddToGitignore, onAddToLocalExclude, resolveConflict,
 		}),
 		React.createElement(ChangeGroup, {
-			staged: false, truncated: entriesTruncated, entries, busy: busy.commit, workingTreePath: workingTreePath as string,
-			groupKey: 'unstaged', collapsed: collapsedByGroup.unstaged, toggleChange,
+			...groupFields, staged: false, groupKey: 'unstaged', collapsed: collapsedByGroup.unstaged,
 			open: groupExpanded.unstaged, onToggleGroup: toggleUnstaged,
-			run, stagePaths, unstagePaths, discardPaths, openDiff,
-			onAddToGitignore, onAddToLocalExclude, resolveConflict,
 			forceShow,
 		}),
 	);
