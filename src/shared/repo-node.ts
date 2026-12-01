@@ -17,8 +17,6 @@ export interface RepoNode {
 	readonly name: string;
 	/** 节点种类。 */
 	readonly kind: RepoNodeKind;
-	/** 展示缩进层级。 */
-	readonly depth: number;
 	/** 当前分支；分离头指针为 null。 */
 	readonly branch: string | null;
 	/** 分离头指针时的提交短哈希；已检出的子模块同样提供。 */

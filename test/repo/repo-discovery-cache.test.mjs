@@ -119,27 +119,27 @@ test('discoverRepositories：knownRepos 快路径与全部失效时回退完整�
 });
 
 /**
- * 记录既有差异：完整扫描的仓库 depth 是目录层数，knownRepos 快路径的仓库 depth 恒为 0。
+ * 记录既有差异：完整扫描的仓库节点带工作树与子模块，knownRepos 快路径同样补齐。
  *
- * 快路径按已知路径构造节点，不经过层序遍历，因此拿不到目录层数；客户端不消费该字段
- * （仓库树的缩进由 flattenVisible 按嵌套层级自算），故不作为缺陷处理。
+ * 两条路都不产出层级字段：仓库树的缩进由 flattenVisible 按嵌套层级自算。
  */
-test('discoverRepositories：快路径 depth 恒 0，客户端不消费该字段', async () => {
+test('discoverRepositories：快路径与完整扫描的节点字段一致', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
 	const tree = makeTree();
 
 	const found = await discoverRepositories(tree.root);
-	const depthByPath = new Map(found.nodes.filter((node) => node.kind === 'repo').map((node) => [node.path, node.depth]));
-	assert.equal(depthByPath.get(tree.top), 1, '完整扫描：工作区根下的仓库 depth 为目录层数 1');
-	assert.equal(depthByPath.get(tree.mid), 2, '完整扫描：第 2 层目录下的仓库 depth 为目录层数 2');
+	const kindByPath = new Map(found.nodes.map((node) => [node.path, node.kind]));
+	assert.equal(kindByPath.get(tree.top), 'repo');
+	assert.equal(kindByPath.get(tree.mid), 'repo');
 
 	clearDiscoveryCache();
 	const fast = await discoverRepositories(tree.root, { knownRepos: [tree.top, tree.mid] });
 	const fastRepos = fast.nodes.filter((node) => node.kind === 'repo');
 	assert.equal(fastRepos.length, 2);
-	assert.ok(
-		fastRepos.every((node) => node.depth === 0),
-		'快路径 depth 恒 0，客户端不消费该字段',
+	assert.deepEqual(
+		fastRepos.map((node) => shapeOf(node)),
+		[tree.mid, tree.top].map((path) => shapeOf(found.nodes.find((node) => node.path === path))),
+		'快路径的节点与完整扫描同形',
 	);
 });

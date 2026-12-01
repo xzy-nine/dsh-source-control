@@ -142,7 +142,6 @@ test('enrichRepositories：链接工作树路径不再返回空，且与发现�
 	assert.equal(resolve(enriched[0].path), resolve(tree.linked));
 	assert.equal(enriched[0].kind, 'repo');
 	assert.equal(enriched[0].branch, 'linked', '`.git` 为文件时仍解析出分支');
-	assert.equal(enriched[0].depth, 0);
 	assert.deepEqual(
 		enriched.map((node) => shapeOf(node)),
 		[shapeOf(enclosing)],
@@ -223,8 +222,7 @@ test('enrichRepositories：已检出的子模块按自己的声明列出嵌套�
 	assert.equal(nested.length, 1, '已检出的子模块按自己的 .gitmodules 列出嵌套子模块');
 	assert.equal(nested[0].kind, 'submodule');
 	assert.equal(resolve(nested[0].path), resolve(join(submodule, 'nested')));
-	assert.equal(outer.depth, 1, '外层子模块是仓库的下一层');
-	assert.equal(nested[0].depth, 2, '内层子模块按树内相对层数再下一层');
+
 	assert.deepEqual(submodulesOf(nested[0]), []);
 
 	// 未检出的子模块没有工作树，读不到它那份声明：只保留自身一行。

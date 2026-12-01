@@ -142,7 +142,7 @@ test('补齐仓库：空列表不发请求，非空列表按路径下发并读�
 		globalThis.fetch = original;
 	}
 
-	const node = { id: '/root/a', path: '/root/a', name: 'a', kind: 'repo', depth: 0, branch: 'main', head: null, available: true, children: [] };
+	const node = { id: '/root/a', path: '/root/a', name: 'a', kind: 'repo', branch: 'main', head: null, available: true, children: [] };
 	const result = await withCapturedFetch(
 		makeResponse(true, 200, JSON.stringify({ command: 'enrichRepositories', nodes: [node] })),
 		() => enrichRepositories('/root', ['/root/a']),

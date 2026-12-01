@@ -9,7 +9,7 @@ import { workspaceEmptyOf } from '../../src/client/panel/workspace-empty.ts';
 
 /** 造一个节点。 */
 function node(kind, available, path = '/ws/sub') {
-	return { id: path, path, name: path.split('/').pop(), kind, depth: 1, branch: 'main', head: null, available, children: [] };
+	return { id: path, path, name: path.split('/').pop(), kind, branch: 'main', head: null, available, children: [] };
 }
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */

@@ -104,16 +104,12 @@ export function createRepoFixture(temps, statePath) {
 
 	/**
 	 * 节点的比较用形状：去掉对象身份，只留可跨实现比较的字段。
-	 *
-	 * 顶层 depth 不参与比较：按已知路径构造的节点不经过层序遍历，depth 恒为 0，与既有
-	 * `knownRepos` 快路径的已记录差异相同；子节点的 depth 照常比较。
 	 */
-	function shapeOf(node, top = true) {
+	function shapeOf(node) {
 		return {
 			id: node.id, path: node.path, name: node.name, kind: node.kind,
-			depth: top ? undefined : node.depth,
 			branch: node.branch, head: node.head, available: node.available,
-			children: (node.children ?? []).map((child) => shapeOf(child, false)),
+			children: (node.children ?? []).map((child) => shapeOf(child)),
 		};
 	}
 

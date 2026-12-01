@@ -77,5 +77,5 @@ test('discoverRepositories：同层目录多时结果与串行语义一致', asy
 	assert.deepEqual(paths, [...paths].sort((left, right) => left.localeCompare(right)), '节点按 path 升序');
 	assert.deepEqual(paths, expected, '同层 30 个仓库全部发现');
 	assert.equal(result.truncated, false);
-	assert.ok(result.nodes.every((node) => node.depth === 1 && node.kind === 'repo'), '同层仓库 depth 均为 1');
+	assert.ok(result.nodes.every((node) => node.kind === 'repo'), '同层仓库都是仓库节点');
 });

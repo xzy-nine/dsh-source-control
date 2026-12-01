@@ -25,9 +25,9 @@ Status: implemented
 
 **主按钮只在合并期间让位。** `primaryActionOf` 与 `canSubmitOf` 仍收布尔，由调用点按 `operation === 'merge'` 折算：合并能靠提交结束（空信息即沿用 `MERGE_MSG`），拣选、还原与变基停下时提交只应用当前这一步，收尾由各自的 `--continue` 接着做，让位给提交反而会让「同步」这类与当前操作无关的入口消失。
 
-**子模块逐层枚举，只读已检出的。** `submodulesOf` 收一个展示层级，对已检出的子模块用它自己的 `.gitmodules` 递归一层；未检出的止于自身一行。未检出的子模块没有工作树，磁盘上读不到它那份声明；要覆盖它必须起 git 读父仓库索引里的 gitlink，代价是多一层子进程，而那一行本来也没有可展开的内容。
+**子模块逐层枚举，只读已检出的。** `submodulesOf` 对已检出的子模块用它自己的 `.gitmodules` 递归一层；未检出的止于自身一行。未检出的子模块没有工作树，磁盘上读不到它那份声明；要覆盖它必须起 git 读父仓库索引里的 gitlink，代价是多一层子进程，而那一行本来也没有可展开的内容。
 
-层级按树内相对层数推（顶层仓库的直接子模块为 1），与顶层仓库位于工作区第几层无关：树上的缩进表达的是父子关系，不是目录深度。
+**节点不再带层级字段。** `RepoNode.depth` 删除：仓库树的缩进由 `flattenVisible` 沿 `children` 现算，该字段只写不读，且与显示层级同名不同义——保留它会让「改它就能改缩进」成为错觉。递归层数另用一个只在 `submodulesOf` 内部传递的计数（`nesting`），与显示无关。
 
 递归有上限（`MAX_SUBMODULE_NESTING`）：`.gitmodules` 是仓库内可改写的普通文件，声明互相指向或经符号链接形成的环会让递归不终止。
 
@@ -43,7 +43,7 @@ Status: implemented
 
 **子模块递归时也展开未检出的。** 否决：声明只在工作树里，未检出时读不到；从父仓库索引补出声明要多起一层 git 子进程，而那些节点展开后也只有空行——它们连 `.git` 都没有。
 
-**层级用目录深度而非树内层数。** 否决：顶层仓库可能位于工作区第 2 层，用它作父层级会让同一棵树里两个仓库的子模块缩进不同，而它们的父子关系是一样的。
+**保留 `RepoNode.depth`，让数据层也带一份层级。** 否决：显示层的 `flattenVisible` 已按 `children` 算出层级，数据层的这一份没有任何读取方；两份同名不同义的层级只会让人以为改数据字段能改缩进。
 
 **监视侧也递归读下一层的 `.gitmodules`。** 否决：已检出的子模块自身就是被监视仓库，重复读同一份声明只是把同一事实收两遍，还会让父仓库的句柄数随嵌套层数增长。
 
@@ -61,5 +61,5 @@ Status: implemented
 ## Testing
 
 - `test/snapshot/snapshot.test.mjs`「操作状态：拣选、还原与变基停下都判出具体操作」：四种操作各自停下后 `operation` 的取值、拣选停下时 `operation` 不是 `merge`、以及 `abortOperation` 对三种非合并操作的中止结局；「apply 后端的变基与 git am 共用目录名，只认变基」锁定 `rebase-apply` 的两个分支。把 `REBASE_MARKERS` 里的 `rebase-apply/rebasing` 读成目录本身后，`git am` 那条断言转红。
-- `test/repo/repo-submodule.test.mjs`「已检出的子模块按自己的声明列出嵌套子模块，未检出的止于自身」：嵌套节点的种类、路径与层级，以及未检出子模块的 `children` 为空。去掉 `children` 的递归后该断言转红。
+- `test/repo/repo-submodule.test.mjs`「已检出的子模块按自己的声明列出嵌套子模块，未检出的止于自身」：嵌套节点的种类、路径与 `children`，以及未检出子模块的 `children` 为空。去掉 `children` 的递归后该断言转红。
 - `test/tool/submit-state.test.mjs`、`test/diff/graph-state.test.mjs`、`test/state/*.test.mjs`：状态形状从 `merging` 改成 `operation` 后的合并与判据回归。

@@ -15,12 +15,12 @@ import {
 
 /** 造一个仓库节点。 */
 function repo(id, children = []) {
-	return { id, path: id, name: id.split('/').pop(), kind: 'repo', depth: 0, branch: 'main', head: null, available: true, children };
+	return { id, path: id, name: id.split('/').pop(), kind: 'repo', branch: 'main', head: null, available: true, children };
 }
 
 /** 造一个工作树节点。 */
 function worktree(id) {
-	return { id, path: id, name: id.split('/').pop(), kind: 'worktree', depth: 1, branch: 'wt', head: 'abc1234', available: true, children: [] };
+	return { id, path: id, name: id.split('/').pop(), kind: 'worktree', branch: 'wt', head: 'abc1234', available: true, children: [] };
 }
 
 
@@ -116,13 +116,13 @@ parallel('存储库树', (t) => {
 	});
 
 	t.test('去重递归进入子节点：同一路径的重复子模块只留一行', () => {
-		const sub = { id: '/a/sub', path: '/a/sub', name: 'sub', kind: 'submodule', depth: 1, branch: 'main', head: null, available: true, children: [] };
+		const sub = { id: '/a/sub', path: '/a/sub', name: 'sub', kind: 'submodule', branch: 'main', head: null, available: true, children: [] };
 		const deduped = dedupeNodes([repo('/a', [sub, sub, worktree('/a-wt')])]);
 		assert.deepEqual(deduped[0].children.map((node) => node.id), ['/a/sub', '/a-wt']);
 	});
 
 	t.test('合流后的树按 id 去重：补齐记录与节点自带的 children 重复时只画一行', () => {
-		const sub = { id: '/a/sub', path: '/a/sub', name: 'sub', kind: 'submodule', depth: 1, branch: 'main', head: null, available: true, children: [] };
+		const sub = { id: '/a/sub', path: '/a/sub', name: 'sub', kind: 'submodule', branch: 'main', head: null, available: true, children: [] };
 		const recorded = new Map([['/a', [sub, sub]]]);
 		const attached = attachChildren([repo('/a'), repo('/a')], recorded);
 		assert.equal(attached.length, 1, '顶层仓库不重复');

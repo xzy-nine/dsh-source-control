@@ -82,7 +82,7 @@ test('discoverRepositories：shallow 只产出顶层仓库节点，children 一�
 	const full = await discoverRepositories(tree.root);
 	assert.notEqual(full, shallow, 'shallow 与完整发现不共用缓存');
 	const scalarOf = (node) => ({
-		id: node.id, path: node.path, name: node.name, kind: node.kind, depth: node.depth,
+		id: node.id, path: node.path, name: node.name, kind: node.kind,
 		branch: node.branch, head: node.head, available: node.available,
 	});
 	assert.deepEqual(

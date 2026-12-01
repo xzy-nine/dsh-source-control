@@ -52,7 +52,7 @@ async function worktreesOf(dir: string): Promise<RepoNode[]> {
 			if (worktree.bare || nodeId(worktree.path) === selfId) continue;
 			nodes.push({
 				id: nodeId(worktree.path), path: worktree.path, name: basename(worktree.path),
-				kind: 'worktree', depth: 1, branch: worktree.branch, head: worktree.head,
+				kind: 'worktree', branch: worktree.branch, head: worktree.head,
 				available: await gitDirAt(worktree.path) !== null, shallowClone, children: [],
 			});
 		}
@@ -87,17 +87,17 @@ export async function linkedWorktreePresence(repo: string): Promise<'none' | 'so
  * 枚举指定仓库下在 `.gitmodules` 中声明的子模块（实际打开/检出）。
  *
  * 已检出的子模块按自己的 `.gitmodules` 继续向下列出嵌套声明的子模块，未检出的止于自身一行：
- * 它的工作树不在磁盘上，读不到那份声明。层级按树内相对层数，每向下一层加一。
+ * 它的工作树不在磁盘上，读不到那份声明。展示层级由渲染按 `children` 现算，节点不带层级字段。
  *
  * @param dir - 仓库根或工作树根。
- * @param depth - 子模块节点自身的展示层级；被枚举仓库的直接子模块为 1。
+ * @param nesting - 当前节点在子模块嵌套里的层数；被枚举仓库的直接子模块为 1。
  * @param submoduleIds - 收集到的子模块路径标识，供递归跳过。
  * @returns 子模块节点列表。
  */
-async function submodulesOf(dir: string, depth: number, submoduleIds: Set<string>): Promise<RepoNode[]> {
+async function submodulesOf(dir: string, nesting: number, submoduleIds: Set<string>): Promise<RepoNode[]> {
 	const nodes: RepoNode[] = [];
-	// 深度到顶即返回空列表：更深的层可能是声明互相指向或符号链接造成的循环。
-	if (depth > MAX_SUBMODULE_NESTING) return nodes;
+	// 层数到顶即返回空列表：更深的层可能是声明互相指向或符号链接造成的循环。
+	if (nesting > MAX_SUBMODULE_NESTING) return nodes;
 	try {
 		const source = await readTextAt(join(dir, '.gitmodules'));
 		for (const relativePath of submodulePathsWithin(dir, parseSubmodulePaths(source))) {
@@ -108,10 +108,10 @@ async function submodulesOf(dir: string, depth: number, submoduleIds: Set<string
 			// 已检出的子模块照常读自己的 HEAD：未展开时那一行也要显示它当前检出的分支或提交。
 			const head = present ? await headOf(path) : { branch: null, head: null };
 			nodes.push({
-				id: nodeId(path), path, name: basename(path), kind: 'submodule', depth,
+				id: nodeId(path), path, name: basename(path), kind: 'submodule',
 				branch: head.branch, head: head.head,
 				available: present, shallowClone: present && await isShallowClone(path),
-				children: present ? await submodulesOf(path, depth + 1, submoduleIds) : [],
+				children: present ? await submodulesOf(path, nesting + 1, submoduleIds) : [],
 			});
 		}
 	} catch {
@@ -125,27 +125,25 @@ async function submodulesOf(dir: string, depth: number, submoduleIds: Set<string
  * 工作树节点自身也会枚举其子模块（如果有 `.gitmodules`）。
  *
  * @param dir - 仓库根。
- * @param depth - 展示层级（仓库平级 depth=0）。
  * @param submoduleIds - 收集子模块路径标识，供递归跳过。
  * @param shallow - 只产出顶层节点时为 true，不枚举工作树与子模块。
  * @returns 仓库节点。
  */
 export async function repoNodeOf(
 	dir: string,
-	depth: number,
 	submoduleIds: Set<string>,
 	shallow = false,
 ): Promise<RepoNode> {
 	const head = await headOf(dir);
 	const node: RepoNode = {
-		id: nodeId(dir), path: dir, name: basename(dir) || dir, kind: 'repo', depth,
+		id: nodeId(dir), path: dir, name: basename(dir) || dir, kind: 'repo',
 		branch: head.branch, head: head.head, available: true, shallowClone: await isShallowClone(dir), children: [],
 	};
 	if (shallow) return node;
 	// 枚举工作树
 	const worktrees = await worktreesOf(dir);
 	for (const wt of worktrees) {
-		// 工作树也枚举子模块：层级按树内相对层数，与顶层仓库位于目录第几层无关。
+		// 工作树也枚举子模块
 		wt.children.push(...await submodulesOf(wt.path, 1, submoduleIds));
 	}
 	node.children.push(...worktrees);
@@ -191,5 +189,5 @@ export async function enrichRepositories(repos: readonly string[]): Promise<Repo
 	const repoDirs = candidates.filter((dir, index) => entries[index]);
 	const trivial = await Promise.all(repoDirs.map((dir) => hasNoChildSources(dir)));
 	const targets = repoDirs.map((dir, index) => ({ dir, trivial: trivial[index] }));
-	return Promise.all(targets.map((target) => repoNodeOf(target.dir, 0, submoduleIds, target.trivial)));
+	return Promise.all(targets.map((target) => repoNodeOf(target.dir, submoduleIds, target.trivial)));
 }

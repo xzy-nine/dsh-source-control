@@ -17,7 +17,7 @@ import {
 function repoNode(path, children = []) {
 	return {
 		id: path.toLowerCase(), path, name: path.split('/').pop() ?? path, kind: 'repo',
-		depth: 0, branch: 'main', head: null, available: true, children,
+		branch: 'main', head: null, available: true, children,
 	};
 }
 
@@ -25,7 +25,7 @@ function repoNode(path, children = []) {
 function worktreeNode(path) {
 	return {
 		id: path.toLowerCase(), path, name: path.split('/').pop() ?? path, kind: 'worktree',
-		depth: 1, branch: 'linked', head: null, available: true, children: [],
+		branch: 'linked', head: null, available: true, children: [],
 	};
 }
 
@@ -348,7 +348,7 @@ test('子模块从「未检出」变成「已检出」时重新取领先/落后'
 		enrichRepositories: () => ({
 			command: 'enrichRepositories',
 			nodes: [repoNode(repo, [{
-				id: sub.toLowerCase(), path: sub, name: 'dep', kind: 'submodule', depth: 1,
+				id: sub.toLowerCase(), path: sub, name: 'dep', kind: 'submodule',
 				branch: null, head: null, available: state.available, children: [],
 			}])],
 		}),
@@ -397,7 +397,7 @@ test('rescanWorkspace：绕开持久化位置做完整扫描，且不清空已�
 		enrichRepositories: () => ({
 			command: 'enrichRepositories',
 			nodes: [repoNode(repo, state.declared ? [{
-				id: sub.toLowerCase(), path: sub, name: 'dep', kind: 'submodule', depth: 1,
+				id: sub.toLowerCase(), path: sub, name: 'dep', kind: 'submodule',
 				branch: 'main', head: null, available: true, children: [],
 			}] : [])],
 		}),
