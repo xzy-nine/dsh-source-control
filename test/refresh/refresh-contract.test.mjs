@@ -117,7 +117,7 @@ async function mount(initialDelays = {}, overrides = {}) {
 		 */
 		const payload = body.command === 'loadCommits' ? graphPayload(body)
 			: body.command === 'loadWorkingTreeSnapshot' ? (fail.snapshot
-				? { command: body.command, error: 'fatal: not a git repository: x/.git/modules/y', entries: [], head: null, branch: null, upstream: null, upstreamRef: null, ahead: 0, behind: 0, merging: false, truncated: false }
+				? { command: body.command, error: 'fatal: not a git repository: x/.git/modules/y', entries: [], head: null, branch: null, upstream: null, upstreamRef: null, ahead: 0, behind: 0, operation: null, truncated: false }
 				: { ...SNAPSHOT_PAYLOAD, entries: snapshot.entries })
 				: body.command === 'loadRepoInfo' ? { command: body.command, error: null, branches: ['main'], head: 'main', remotes: [], stashes: [] }
 					: { command: body.command, error: null };

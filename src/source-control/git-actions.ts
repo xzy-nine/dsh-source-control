@@ -12,6 +12,7 @@ import { upstreamShortName } from './git-parse.js';
 import { runGit } from './working-tree.js';
 import { isShallowClone } from './worktree-branches.js';
 import { errorText } from '../shared/error-text.js';
+import type { RepoOperation } from '../shared/repo-operation.js';
 
 /**
  * 把 `<远程>/<分支>` 短名写成完整的远程跟踪引用。
@@ -667,15 +668,17 @@ export async function merge(repo: string, obj: string, actionOn: string, createN
 }
 
 /**
- * 中止进行中的合并，把工作区恢复到合并前。
+ * 中止进行中的操作，把工作区恢复到操作前。
  *
- * 已解决的冲突文件会随 `--abort` 一并回到合并前的状态；无冲突但 `--no-commit` 的合并同样适用。
+ * 已解决的冲突文件会随 `--abort` 一并回到操作前的状态；无冲突但 `--no-commit` 的合并与
+ * 从提交区间开始的拣选同样适用：`cherry-pick --abort` 回退整个区间，不只是当前那一条。
  *
  * @param repo - 仓库路径。
+ * @param operation - 要中止的操作。
  * @returns 成功为 null；失败为 git 的 stderr 文本。
  */
-export async function abortMerge(repo: string): Promise<ErrorInfo> {
-	return gitErrorInfo(['merge', '--abort'], repo);
+export async function abortOperation(repo: string, operation: RepoOperation): Promise<ErrorInfo> {
+	return gitErrorInfo([operation, '--abort'], repo);
 }
 
 /**

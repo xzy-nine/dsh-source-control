@@ -73,7 +73,7 @@ export interface CommitComposerDeps {
 	readonly settings: Settings;
 	/** 已加载的提交列表：修补时取上一条提交的信息。 */
 	readonly commits: readonly Commit[];
-	/** 是否处于未完成的合并。 */
+	/** 是否停在未完成的合并上：只有它靠提交结束。 */
 	readonly merging: boolean;
 	/** 工作区条目：据此推算已暂存路径数。 */
 	readonly entries: readonly WorkingTreeEntry[];

@@ -37,7 +37,7 @@ function graphValue(head = 'aaa') {
 
 /** 一个工作区快照值。 */
 function snapshotValue(head) {
-	return { entries: [], head, branch: 'main', upstream: null, ahead: 0, behind: 0, merging: false, error: null };
+	return { entries: [], head, branch: 'main', upstream: null, ahead: 0, behind: 0, operation: null, error: null };
 }
 
 

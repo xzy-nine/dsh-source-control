@@ -9,9 +9,10 @@ import React from 'react';
 import { errorText } from '../../shared/error-text.ts';
 import {
 	cancelOperation, discardPaths, fetchRepo, initRepository, initSubmodule, loadBranchBase, loadRefs,
-	abortMerge, pushStash, stagePaths, unstagePaths,
+	abortOperation, pushStash, stagePaths, unstagePaths,
 	resolveConflict as resolveConflictCommand, loadConflictStagesOf, CONFLICT_ACTION_TEXT,
 } from '../api/index.ts';
+import { REPO_OPERATION_TEXT } from '../../shared/repo-operation.ts';
 import { unresolvedConflictCountOf } from './conflicts.ts';
 import { showCheckbox, showError, showText } from '../ui/dialog.ts';
 import { RefFilterDialog } from './ref-filter-dialog.ts';
@@ -54,7 +55,7 @@ import { CancelDialog, CancelRow } from './cancel-banner.ts';
 import { cancellableEntriesOf } from './busy.ts';
 import { openRepoBranchMenu, openRepoMenu } from './repo-menu.ts';
 import { PLUGIN_VERSION } from '../shared/version.ts';
-import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoSync, Settings } from '../shared/types.ts';
+import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
 import css from '../css/panel.module.css';
 import shared from '../css/shared.module.css';
 
@@ -534,7 +535,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 
 	/* 提交框：草稿、钩子勾选、AI 生成、翻译与提交。 */
 	const composer = useCommitComposer({
-		workingTreePath, settings, commits: state.commits, merging: state.merging,
+		workingTreePath, settings, commits: state.commits, merging: state.operation === 'merge',
 		entries: state.entries, translateReady, commitBusy: busyFlags.commit, onScreen, run,
 		notify,
 	});
@@ -717,18 +718,19 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		if (!accepted) showToast('输入框当前不接受插入', { tone: 'info' });
 	}, [cwd, workingTreePath, onInsertText]);
 
-	/** 中止进行中的合并，把工作区恢复到合并前。已解决的冲突改动会一并丢弃，因此先确认。 */
-	const handleAbortMerge = React.useCallback(() => {
+	/** 中止停下的操作，把工作区恢复到操作前。已解决的冲突改动与未应用的拣选会一并丢弃，因此先确认。 */
+	const handleAbortOperation = React.useCallback((operation: RepoOperation) => {
 		void (async () => {
+			const name = REPO_OPERATION_TEXT[operation];
 			const ok = await showCheckbox({
-				title: '取消合并',
-				message: '中止当前合并，把工作区恢复到合并前的状态。\n已解决的冲突改动会一并丢弃。',
-				checkboxLabel: '确认取消合并', danger: true,
+				title: `取消${name}`,
+				message: `中止当前${name}，把工作区恢复到${name}前的状态。\n已解决的冲突改动会一并丢弃。`,
+				checkboxLabel: `确认取消${name}`, danger: true,
 			});
 			if (!ok) return;
 			await run('history', async () => {
-				await abortMerge(workingTreePath as string);
-			}, undefined, undefined, { intent: '中止合并' });
+				await abortOperation(workingTreePath as string, operation);
+			}, undefined, undefined, { intent: `中止${name}` });
 		})();
 	}, [run, workingTreePath]);
 
@@ -806,7 +808,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	/*
 	 * 主按钮的动作：待合并状态与修补期间固定为提交，其余按有无暂存改动、领先落后与是否已发布决定。
 	 */
-	const primaryAction = primaryActionOf({ workAreaEmpty, hasRemoteDiff, isUnpublishedBranch, amend: composer.amend, merging: state.merging });
+	const primaryAction = primaryActionOf({ workAreaEmpty, hasRemoteDiff, isUnpublishedBranch, amend: composer.amend, merging: state.operation === 'merge' });
 	const showSyncButton = primaryAction === 'sync';
 	const showPublishButton = primaryAction === 'publish';
 	/*
@@ -1090,7 +1092,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			onAddToGitignore: repoCommands.handleAddToGitignore, onAddToLocalExclude: repoCommands.handleAddToLocalExclude,
 			onAddToChat: onInsertText === undefined ? undefined : handleAddToChat,
 			hasLocalExclude: (repoCommands.localExclude?.entries.length ?? 0) > 0, onShowLocalExclude: repoCommands.handleShowLocalExclude,
-			merging: state.merging, onAbortMerge: handleAbortMerge,
+			operation: state.operation, onAbortOperation: handleAbortOperation,
 			refreshing: backgroundFlags.entries, lastRefresh: lastRefreshText,
 			empty: workspaceEmpty, emptyBusy: emptyActionBusy,
 			onEmptyAction: () => { if (workspaceEmpty !== null) runEmptyAction(workspaceEmpty); },

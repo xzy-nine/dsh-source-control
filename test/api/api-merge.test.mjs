@@ -277,7 +277,7 @@ test('合并到选中分支：空合并可用空提交信息结束，沿用 git 
 		assert.equal(merged.conflicted, false);
 
 		const snapshot = await call({ command: 'loadWorkingTreeSnapshot' });
-		assert.equal(snapshot.merging, true, '应处于待合并状态');
+		assert.equal(snapshot.operation, 'merge', '应处于待合并状态');
 		assert.deepEqual(snapshot.entries, [], '两侧内容一致时索引没有改动');
 
 		const commit = await call({ command: 'commitStaged', message: '', amend: false });
@@ -287,7 +287,7 @@ test('合并到选中分支：空合并可用空提交信息结束，沿用 git 
 		assert.equal(git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ').length, 3, '合并提交应有两个父提交');
 
 		const after = await call({ command: 'loadWorkingTreeSnapshot' });
-		assert.equal(after.merging, false, '提交后不再处于合并中');
+		assert.equal(after.operation, null, '提交后不再处于合并中');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}

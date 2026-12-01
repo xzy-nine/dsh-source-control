@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -194,4 +194,58 @@ test('enrichRepositories：子模块路径与发现层一致，bare 仓库两处
 		'发现层不把 bare 仓库当作仓库节点',
 	);
 	assert.deepEqual(await enrichRepositories([bare]), [], '补齐层同样不认 bare 仓库');
+});
+test('enrichRepositories：已检出的子模块按自己的声明列出嵌套子模块，未检出的止于自身', async () => {
+	const { enrichRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
+	clearDiscoveryCache();
+	const tree = makeTree();
+	const submodule = join(tree.mid, 'sub');
+
+	// 造一个子模块来源仓库，再从子模块目录里把它作为子模块挂进去：嵌套只由各自 .gitmodules 表达。
+	const innerSource = makeTemp('gg-disc-inner-');
+	gitIn(innerSource, 'init', '-q', '-b', 'main');
+	gitIn(innerSource, 'config', 'user.email', 'inner@example.com');
+	gitIn(innerSource, 'config', 'user.name', 'Inner');
+	writeFileSync(join(innerSource, 'i.txt'), 'i\n');
+	gitIn(innerSource, 'add', '-A');
+	gitIn(innerSource, 'commit', '-q', '-m', 'inner');
+	const innerBare = makeTemp('gg-disc-innerbare-');
+	gitIn(tmpdir(), 'clone', '-q', '--bare', innerSource, innerBare);
+	gitIn(submodule, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', innerBare, 'nested');
+	gitIn(submodule, 'commit', '-q', '-m', 'add nested');
+
+	const [node] = await enrichRepositories([tree.mid]);
+	const [outer] = submodulesOf(node);
+	assert.equal(submodulesOf(node).length, 1, '外层仍只有一个子模块');
+	assert.deepEqual(outer.path, submodule);
+
+	const nested = outer.children;
+	assert.equal(nested.length, 1, '已检出的子模块按自己的 .gitmodules 列出嵌套子模块');
+	assert.equal(nested[0].kind, 'submodule');
+	assert.equal(resolve(nested[0].path), resolve(join(submodule, 'nested')));
+	assert.equal(outer.depth, 1, '外层子模块是仓库的下一层');
+	assert.equal(nested[0].depth, 2, '内层子模块按树内相对层数再下一层');
+	assert.deepEqual(submodulesOf(nested[0]), []);
+
+	// 未检出的子模块没有工作树，读不到它那份声明：只保留自身一行。
+	const absentSource = makeTemp('gg-disc-absent-');
+	gitIn(absentSource, 'init', '-q', '-b', 'main');
+	gitIn(absentSource, 'config', 'user.email', 'absent@example.com');
+	gitIn(absentSource, 'config', 'user.name', 'Absent');
+	writeFileSync(join(absentSource, 'x.txt'), 'x\n');
+	gitIn(absentSource, 'add', '-A');
+	gitIn(absentSource, 'commit', '-q', '-m', 'absent');
+	const absentBare = makeTemp('gg-disc-absentbare-');
+	gitIn(tmpdir(), 'clone', '-q', '--bare', absentSource, absentBare);
+	gitIn(submodule, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', absentBare, 'missing');
+	gitIn(submodule, 'commit', '-q', '-m', 'add missing');
+	gitIn(submodule, 'rm', '-q', '--cached', 'missing');
+	rmSync(join(submodule, 'missing'), { recursive: true, force: true });
+
+	clearDiscoveryCache();
+	const [after] = await enrichRepositories([tree.mid]);
+	const missing = submodulesOf(submodulesOf(after)[0]).find((child) => child.name === 'missing');
+	assert.ok(missing !== undefined, '未检出的子模块照常列出');
+	assert.equal(missing.available, false);
+	assert.deepEqual(missing.children, [], '未检出的子模块不展开内部声明');
 });

@@ -33,6 +33,14 @@ export function parseSubmodulePaths(source: string): string[] {
 }
 
 /**
+ * 子模块嵌套的枚举层数上限。
+ *
+ * 每一层都是一次 `.gitmodules` 读取与一次 `.git` 探测；层级由声明的目录关系构成，正常仓库
+ * 远不到这个深度，上限只用来截断符号链接或声明互相指向造成的死循环。
+ */
+export const MAX_SUBMODULE_NESTING = 8;
+
+/**
  * 判定一个声明的子模块路径是否落在仓库根之内。
  *
  * `.gitmodules` 是仓库内可被改写的普通文件，其中的路径不保证相对仓库根：越界的写法

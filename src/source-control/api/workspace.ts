@@ -8,7 +8,7 @@ import { initSubmodule } from '../submodule-ops.js';
 import { detectHooks } from '../hooks.js';
 import { addToGitignore, addToLocalExclude, localExcludeState } from '../ignore.js';
 import { readHooksPath, readSnapshot, writeHooksPath, writeSnapshot } from '../host-cache.js';
-import { getWorkingTreeSnapshot } from '../git-query.js';
+import { emptySnapshot, getWorkingTreeSnapshot } from '../git-query.js';
 import type { WorkingTreeSnapshot } from '../status-parse.js';
 import { branchesOfOtherWorktrees } from '../repo-discovery.js';
 import { gitOrThrow, runGit, whenLocalSettled } from '../git-exec.js';
@@ -31,20 +31,6 @@ function pathChangeLog(verb: string, repo: string, paths: readonly string[]): st
 	const head = paths.slice(0, 5).join('、');
 	return `${verb} ${String(paths.length)} 个路径：${head}${paths.length > 5 ? ' 等' : ''}`;
 }
-
-/** 非仓库路径上返回的空工作区快照。 */
-const EMPTY_SNAPSHOT = {
-	entries: [] as unknown[],
-	head: null,
-	branch: null,
-	upstream: null,
-	upstreamRef: null,
-	ahead: 0,
-	behind: 0,
-	merging: false,
-	truncated: false,
-	error: null,
-};
 
 /** 在途的工作区快照读取：同仓库并发请求共享一次 git status，避免多面板各起一遍。 */
 const inFlightSnapshots = new Map<string, Promise<WorkingTreeSnapshot>>();
@@ -94,7 +80,7 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 			 */
 			if (!(await isRepoPath(repo))) {
 				logDebug('repo', `目标路径不是 git 仓库，按空工作区返回：${repo}`);
-				respond({ command: 'loadWorkingTreeSnapshot', repo, ...EMPTY_SNAPSHOT });
+				respond({ command: 'loadWorkingTreeSnapshot', repo, ...emptySnapshot(null) });
 				break;
 			}
 			/*

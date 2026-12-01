@@ -103,6 +103,9 @@ export function onRepositoryTreeChange(listener: (repo: string) => void): () => 
 /**
  * 读取一个仓库在 `.gitmodules` 里声明的子模块目录。
  *
+ * 每个已检出的子模块自身也是被监视的仓库（见 `api/repos.ts` 的路径收集），它声明的下一层由它
+ * 自己的这份声明覆盖，因此这里只读当前仓库的这一份。
+ *
  * @param repo - 仓库根。
  * @returns 子模块目录的绝对路径；没有 `.gitmodules` 时为 null。
  */

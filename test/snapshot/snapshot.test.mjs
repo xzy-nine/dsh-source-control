@@ -342,7 +342,7 @@ test('非仓库：不起子进程，直接回空快照', async () => {
 	assert.equal(snap.upstream, null);
 	assert.equal(snap.ahead, 0);
 	assert.equal(snap.behind, 0);
-	assert.equal(snap.merging, false);
+	assert.equal(snap.operation, null);
 	assert.equal((snap.entries ?? []).length, 0, '非仓库没有工作区条目');
 });
 
@@ -364,16 +364,19 @@ test('合并状态：冲突合并与无冲突 --no-commit 合并都判为合并�
 		git('commit', '-q', '-am', 'main');
 
 		const call = await makeCaller(repo);
-		assert.equal((await freshSnapshot(call)).merging, false, '未合并时为 false');
+		assert.equal((await freshSnapshot(call)).operation, null, '未合并时没有停下的操作');
 
 		// 冲突合并：git 以非零退出，合并状态仍建立。
 		try { git('merge', 'feat'); } catch { /* 冲突时 git 非零退出 */ }
-		assert.equal((await freshSnapshot(call)).merging, true, '冲突合并应判为合并中');
+		assert.equal((await freshSnapshot(call)).operation, 'merge', '冲突合并应判为合并中');
 
-		const aborted = await call({ command: 'abortMerge' });
+		assert.equal((await freshSnapshot(call)).operation, 'merge', '冲突合并判为合并');
+
+		const aborted = await call({ command: 'abortOperation', operation: 'merge' });
 		assert.equal(aborted.error, null, '中止合并应成功');
 		const after = await freshSnapshot(call);
-		assert.equal(after.merging, false, '中止后不再处于合并中');
+		assert.equal(after.operation, null, '中止后不再处于合并中');
+		assert.equal(after.operation, null, '中止后没有停下的操作');
 		assert.equal(after.entries.length, 0, '中止后工作区恢复干净');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
@@ -399,7 +402,7 @@ test('合并状态：无冲突的 --no-commit 合并也判为合并中', async (
 		const call = await makeCaller(repo);
 		const snap = await snapshot(call);
 		assert.equal(snap.entries.some((entry) => entry.index === 'U' || entry.worktree === 'U'), false, '没有冲突记录');
-		assert.equal(snap.merging, true, '仍应判为合并中');
+		assert.equal(snap.operation, 'merge', '仍应判为合并中');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
@@ -424,7 +427,7 @@ test('合并状态：冲突合并后不作废缓存也能读到合并状态', as
 
 		const call = await makeCaller(repo);
 		const before = await snapshot(call);
-		assert.equal(before.merging, false);
+		assert.equal(before.operation, null);
 		assert.deepEqual(before.entries, []);
 
 		const merged = await call({ command: 'merge', obj: 'feat', actionOn: 'Branch', createNewCommit: true });
@@ -432,8 +435,95 @@ test('合并状态：冲突合并后不作废缓存也能读到合并状态', as
 
 		// 不作废缓存：写命令结束时的通知应已清空宿主快照缓存。
 		const after = await snapshot(call);
-		assert.equal(after.merging, true, '冲突合并后应读到合并中');
+		assert.equal(after.operation, 'merge', '冲突合并后应读到合并中');
 		assert.equal(after.entries.some((entry) => entry.index === 'U'), true, '冲突条目应出现');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+/** 跑一条预期非零退出的 git，冲突时 git 以非零结束。 */
+function gitAllowingFailure(repo, ...args) {
+	try {
+		execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: 'pipe' });
+	} catch {
+		/* 冲突与中止都以非零退出，状态看快照而非退出码 */
+	}
+}
+
+test('操作状态：拣选、还原与变基停下都判出具体操作', async () => {
+	const { repo, git, write } = makeRepo();
+	try {
+		write('a.txt', 'one\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'c1');
+		git('checkout', '-q', '-b', 'feat');
+		write('a.txt', 'feat\n');
+		git('commit', '-q', '-am', 'f2');
+		git('checkout', '-q', 'main');
+		write('a.txt', 'main\n');
+		git('commit', '-q', '-am', 'main2');
+
+		const call = await makeCaller(repo);
+		assert.equal((await snapshot(call)).operation, null, '干净工作区没有停下的操作');
+
+		gitAllowingFailure(repo, 'cherry-pick', 'feat');
+		const picked = await freshSnapshot(call);
+		assert.equal(picked.operation, 'cherry-pick', '拣选冲突停下判为拣选');
+		assert.equal(picked.operation, 'cherry-pick', '拣选停下是一步拣选，不是合并');
+
+		const abortedPick = await call({ command: 'abortOperation', operation: 'cherry-pick' });
+		assert.equal(abortedPick.error, null, '中止拣选应成功');
+		assert.equal((await freshSnapshot(call)).operation, null, '中止拣选后没有停下的操作');
+
+		// 还原一次改动同一行的提交同样停在冲突上。
+		write('a.txt', 'two\n');
+		git('commit', '-q', '-am', 'c2');
+		write('a.txt', 'three\n');
+		git('commit', '-q', '-am', 'c3');
+		gitAllowingFailure(repo, 'revert', '--no-edit', 'HEAD~1');
+		assert.equal((await freshSnapshot(call)).operation, 'revert', '还原冲突停下判为还原');
+		const abortedRevert = await call({ command: 'abortOperation', operation: 'revert' });
+		assert.equal(abortedRevert.error, null, '中止还原应成功');
+		assert.equal((await freshSnapshot(call)).operation, null, '中止还原后没有停下的操作');
+
+		// 变基停下写的是 rebase-merge 目录，与合并、拣选的登记项都不同。
+		git('checkout', '-q', '-b', 'side', 'HEAD~1');
+		write('a.txt', 'side\n');
+		git('commit', '-q', '-am', 'side1');
+		git('checkout', '-q', 'main');
+		gitAllowingFailure(repo, 'rebase', 'side');
+		assert.equal((await freshSnapshot(call)).operation, 'rebase', '变基停下判为变基');
+		const abortedRebase = await call({ command: 'abortOperation', operation: 'rebase' });
+		assert.equal(abortedRebase.error, null, '中止变基应成功');
+		assert.equal((await freshSnapshot(call)).operation, null, '中止变基后没有停下的操作');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('操作状态：apply 后端的变基与 git am 共用目录名，只认变基', async () => {
+	const { repo, git, write } = makeRepo();
+	try {
+		write('a.txt', 'one\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'c1');
+		git('format-patch', '-1', '-o', 'patches');
+		write('a.txt', 'two\n');
+		git('commit', '-q', '-am', 'c2');
+
+		const call = await makeCaller(repo);
+		// git am 停在 rebase-apply 目录上，但那份目录里没有 rebasing 标记。
+		gitAllowingFailure(repo, 'am', join(repo, 'patches', '0001-c1.patch'));
+		assert.equal((await freshSnapshot(call)).operation, null, 'git am 不算仓库操作');
+		gitAllowingFailure(repo, 'am', '--abort');
+
+		git('config', 'rebase.backend', 'apply');
+		git('checkout', '-q', '-b', 'side', 'HEAD~1');
+		write('a.txt', 'side\n');
+		git('commit', '-q', '-am', 'side1');
+		git('checkout', '-q', 'main');
+		gitAllowingFailure(repo, 'rebase', 'side');
+		assert.equal((await freshSnapshot(call)).operation, 'rebase', 'apply 后端的变基同样判为变基');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}

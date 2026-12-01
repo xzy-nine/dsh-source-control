@@ -96,6 +96,9 @@ export interface CommitFile {
 export type MergeMode = 'default' | 'no-ff' | 'squash';
 
 export type { RepoNode, RepoNodeKind } from '../../shared/repo-node.ts';
+import type { RepoOperation } from '../../shared/repo-operation.ts';
+
+export type { RepoOperation };
 
 /** 仓库领先/落后信息。 */
 export interface RepoSync {
@@ -420,8 +423,8 @@ export interface PanelState {
 	remotes: Remote[];
 	/** 被别的工作树检出的本地分支：照常显示，但不可在本工作树检出、删除或重命名。 */
 	foreignBranches: readonly string[];
-	/** 是否处于未完成的合并：有冲突待解决，或无冲突但尚未提交。 */
-	merging: boolean;
+	/** 停在工作区里等待收尾的操作；没有时为 null。合并即 `operation === 'merge'`。 */
+	operation: RepoOperation | null;
 	/** 后台刷新登记；事件驱动、宿主写事件、兜底轮询与定时抓取都走这里。 */
 	background: readonly BackgroundRefresh[];
 	/** 最近一次后台刷新完成的时刻；从未刷新时为 0。 */

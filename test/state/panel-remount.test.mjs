@@ -18,7 +18,7 @@ function state(head = 'main') {
 		phase: 'ready', entriesPhase: 'ready', error: null,
 		commits: [], head, headHash: null, upstream: null, ahead: 0, behind: 0,
 		more: false, nextSkip: 0, entries: [], entriesTruncated: false,
-		selectedHash: null, detail: null, busy: [], remotes: [], foreignBranches: [], merging: false,
+		selectedHash: null, detail: null, busy: [], remotes: [], foreignBranches: [], operation: null,
 		background: [], lastRefreshAt: 0,
 	};
 }

@@ -67,7 +67,8 @@ export function mergeSnapshot(previous: PanelState, snapshot: WorkingTreeSnapsho
 		: mergeCommits(previous.commits, withUncommittedCount(previous.commits, snapshot.entries.length, parent));
 	return {
 		// 已有该轮快照：变更列表那一路就是就绪的，与提交图是否还在取数无关。
-		...previous, error: null, entriesPhase: 'ready', merging: snapshot.merging, entriesTruncated: snapshot.truncated,
+		...previous, error: null, entriesPhase: 'ready',
+		operation: snapshot.operation, entriesTruncated: snapshot.truncated,
 		...branchFieldsOf(snapshot),
 		entries: entriesSame ? previous.entries : mergeEntries(previous.entries, snapshot.entries),
 		commits,

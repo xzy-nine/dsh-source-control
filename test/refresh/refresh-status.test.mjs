@@ -25,7 +25,7 @@ const withCount = (template, n) => template.replace('{n}', String(n));
 const stateOf = (background = [], lastRefreshAt = 0) => ({
 	phase: 'ready', error: null, commits: [], head: null, more: false, nextSkip: 0,
 	entries: [], selectedHash: null, detail: null, busy: [], remotes: [], foreignBranches: [],
-	merging: false, background, lastRefreshAt,
+	operation: null, background, lastRefreshAt,
 });
 
 

@@ -10,6 +10,8 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { PublishIcon, TranslateIcon } from '../../ui/ref-icons.ts';
 import { ChangeGroup } from '../changes.ts';
+import { REPO_OPERATION_TEXT } from '../../../shared/repo-operation.ts';
+import type { RepoOperation } from '../../../shared/repo-operation.ts';
 import { anyBusy } from '../busy.ts';
 import { commitButtonDisabledOf } from '../submit-state.ts';
 import type { AiStats, BusyFlags, ChangeActions, ConflictAction, ConflictStages, SectionPhase, WorkingTreeEntry } from '../../shared/types.ts';
@@ -84,10 +86,14 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 	readonly onOpenConflict: (entry: WorkingTreeEntry) => void;
 	/** 执行一个冲突解决动作并给出失败原因。 */
 	readonly onResolveConflict: (paths: readonly string[], action: ConflictAction) => void;
-	/** 是否处于未完成的合并：为真时显示取消合并入口。 */
-	readonly merging: boolean;
-	/** 中止当前合并。 */
-	readonly onAbortMerge: () => void;
+	/**
+	 * 停在工作区里等待收尾的操作；没有时为 null。
+	 *
+	 * 非 null 时提交框右侧给出对应的中止入口，提示行说明当前停在哪一步。
+	 */
+	readonly operation: RepoOperation | null;
+	/** 中止一个停下的操作。 */
+	readonly onAbortOperation: (operation: RepoOperation) => void;
 	/** 工作区快照是否正在后台刷新；标题栏据此给出进行中指示。 */
 	readonly refreshing: boolean;
 	/** 「上次刷新」文案；为空串时不显示。 */
@@ -104,10 +110,10 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 /** 提交框的属性：更改分区属性中与提交信息、AI 与主按钮有关的部分。 */
 export type CommitBoxProps = Pick<ChangesSectionProps,
 	| 'entries' | 'busy' | 'phase' | 'head' | 'message' | 'onMessageChange' | 'amend' | 'onToggleAmend'
-	| 'hooksActive' | 'runHooks' | 'onToggleRunHooks' | 'onStash' | 'onAbortMerge'
+	| 'hooksActive' | 'runHooks' | 'onToggleRunHooks' | 'onStash' | 'onAbortOperation'
 	| 'showTranslate' | 'translateBusy' | 'onTranslate' | 'aiBusy' | 'aiWarning' | 'aiStats' | 'onAiCommit' | 'onOpenAiSettings'
 	| 'showSyncButton' | 'syncBehind' | 'syncAhead' | 'onSync' | 'showPublishButton' | 'onPublish'
-	| 'canSubmit' | 'onSubmit' | 'hasLocalExclude' | 'onShowLocalExclude' | 'merging' | 'unresolvedConflicts' | 'onSyncContextMenu'>;
+	| 'canSubmit' | 'onSubmit' | 'hasLocalExclude' | 'onShowLocalExclude' | 'operation' | 'unresolvedConflicts' | 'onSyncContextMenu'>;
 
 /**
  * 提交框：提交信息、AI 入口与主按钮；只随这些属性重渲染。
@@ -117,10 +123,12 @@ export type CommitBoxProps = Pick<ChangesSectionProps,
  */
 function CommitBoxView({
 	entries, busy, phase, head, message, onMessageChange, amend, onToggleAmend, hooksActive, runHooks, onToggleRunHooks,
-	onStash, onAbortMerge, showTranslate, translateBusy, onTranslate, aiBusy, aiWarning, aiStats, onAiCommit,
+	onStash, onAbortOperation, showTranslate, translateBusy, onTranslate, aiBusy, aiWarning, aiStats, onAiCommit,
 	onOpenAiSettings, showSyncButton, syncBehind, syncAhead, onSync, showPublishButton, onPublish, canSubmit, onSubmit,
-	hasLocalExclude, onShowLocalExclude, merging, unresolvedConflicts, onSyncContextMenu,
+	hasLocalExclude, onShowLocalExclude, operation, unresolvedConflicts, onSyncContextMenu,
 }: CommitBoxProps): React.ReactElement {
+	/** 停着的合并：此时提交是结束合并的唯一动作，提交框据此放宽信息为空与主按钮的判据。 */
+	const merging = operation === 'merge';
 	/** AI 生成设置菜单的展开状态；两项都跳到全局设置里的同一分区。 */
 	const [aiMenuOpen, setAiMenuOpen] = React.useState(false);
 	/*
@@ -147,13 +155,15 @@ function CommitBoxView({
 			title: '把提交信息翻译为当前语言', 'aria-label': '翻译',
 		}, React.createElement(TranslateIcon)));
 	}
-	if (merging) {
+	if (operation !== null) {
+		// 入口文案按停在哪一步给出，动作照操作名落到对应的 `--abort`。
+		const name = REPO_OPERATION_TEXT[operation];
 		rightActions.push(React.createElement(Button, {
-			key: 'abort-merge',
+			key: 'abort-operation',
 			variant: 'ghost', size: 'sm', disabled: busy.commit || busy.history,
-			className: css.abortMergeBtn, onClick: onAbortMerge,
-			title: '中止当前合并，恢复到合并前的状态', 'aria-label': '取消合并',
-		}, React.createElement(IconCloseOutlineRegular, { size: 14 }), '取消合并'));
+			className: css.abortMergeBtn, onClick: () => { onAbortOperation(operation); },
+			title: `中止当前${name}，恢复到${name}前的状态`, 'aria-label': `取消${name}`,
+		}, React.createElement(IconCloseOutlineRegular, { size: 14 }), `取消${name}`));
 	}
 	rightActions.push(React.createElement(Button, {
 		key: 'stash',
@@ -206,12 +216,15 @@ function CommitBoxView({
 		),
 		aiWarning !== '' && React.createElement('div', { className: css.commitAiWarning }, aiWarning),
 		/*
-		 * 冲突提示优先于合并提示：拣选与变基停在冲突时没有 MERGE_HEAD，只判 merging 会漏掉。
-		 * 冲突清零后回到合并中那条说明。
+		 * 冲突提示优先于操作提示：各操作停下时都会有未解决条目，只留一条说明就不必并列。
+		 * 冲突清零后回到当前停在哪一步那条说明。
 		 */
 		unresolvedConflicts > 0
 			? React.createElement('div', { className: css.mergeHint }, `还有 ${String(unresolvedConflicts)} 个冲突未解决：解决后才能提交。`)
-			: merging && React.createElement('div', { className: css.mergeHint }, '合并中：提交即结束合并，提交信息留空时沿用 git 生成的合并信息。'),
+			: merging
+				? React.createElement('div', { className: css.mergeHint }, '合并中：提交即结束合并，提交信息留空时沿用 git 生成的合并信息。')
+				: operation !== null && React.createElement('div', { className: css.mergeHint },
+					`${REPO_OPERATION_TEXT[operation]}中：解决冲突并提交后由 git 接着走下一步；右侧可中止这一步。`),
 		aiStats !== null && React.createElement('div', { className: css.commitAiStats },
 			String(aiStats.tps) + ' tok/s',
 			' · 输入 ' + String(aiStats.inputTokens),
@@ -297,7 +310,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 				head: props.head, message: props.message, onMessageChange: props.onMessageChange,
 				amend: props.amend, onToggleAmend: props.onToggleAmend,
 				hooksActive: props.hooksActive, runHooks: props.runHooks, onToggleRunHooks: props.onToggleRunHooks,
-				onStash: props.onStash, onAbortMerge: props.onAbortMerge,
+				onStash: props.onStash, onAbortOperation: props.onAbortOperation,
 				showTranslate: props.showTranslate, translateBusy: props.translateBusy, onTranslate: props.onTranslate,
 				aiBusy: props.aiBusy, aiWarning: props.aiWarning, aiStats: props.aiStats, onAiCommit: props.onAiCommit,
 				onOpenAiSettings: props.onOpenAiSettings,
@@ -305,7 +318,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 				showPublishButton: props.showPublishButton, onPublish: props.onPublish,
 				canSubmit: props.canSubmit, onSubmit: props.onSubmit,
 				hasLocalExclude: props.hasLocalExclude, onShowLocalExclude: props.onShowLocalExclude,
-				merging: props.merging, onSyncContextMenu: props.onSyncContextMenu,
+				operation: props.operation, onSyncContextMenu: props.onSyncContextMenu,
 				unresolvedConflicts: props.unresolvedConflicts,
 				}),
 				// 提交框与两个分组分开：提交框固定，只有变更列表滚动。

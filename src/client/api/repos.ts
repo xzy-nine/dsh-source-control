@@ -1,6 +1,8 @@
 /**
  * 仓库发现、仓库同步状态与提交图查询。
  */
+import { repoOperationOf } from '../../shared/repo-operation.ts';
+import type { WorkingTreeStateFields } from '../../shared/working-tree-state.ts';
 import type { Commit, RefItem, Remote, RepoNode, RepoSync, WorkingTreeEntry } from '../shared/types.ts';
 import type { StashEntry } from '../../shared/stash.ts';
 import { recordListOf } from '../../shared/record-list.ts';
@@ -134,20 +136,10 @@ export async function initRepository(cwd: string): Promise<void> {
 }
 
 /** 工作区快照：变更条目与仓库同步状态。 */
-export interface WorkingTreeSnapshot {
+export interface WorkingTreeSnapshot extends WorkingTreeStateFields {
 	readonly entries: WorkingTreeEntry[];
-	/** 读取时的 HEAD 提交哈希；尚无提交时为 null。 */
-	readonly head: string | null;
-	readonly branch: string | null;
-	readonly upstream: string | null;
 	/** 上游的完整引用；无上游时为 null。 */
 	readonly upstreamRef: string | null;
-	readonly ahead: number;
-	readonly behind: number;
-	/** 是否处于未完成的合并：有冲突待解决，或无冲突但尚未提交。 */
-	readonly merging: boolean;
-	/** 是否因条目上限而截断：为 true 时 entries 只是前一部分。 */
-	readonly truncated: boolean;
 }
 
 /**
@@ -158,7 +150,7 @@ export interface WorkingTreeSnapshot {
  * @param noCache - 跳过宿主快照缓存，强制读当前值；兜底轮询用它，否则命中缓存会让签名
  *   永远不变，外部改动再也发现不了。
  * @param refreshId - 刷新编号；宿主按它把同一轮命令归成一组记耗时。
- * @returns 变更条目与分支、上游、领先/落后数与合并状态。
+ * @returns 变更条目与分支、上游、领先/落后数与停下的操作。
  */
 export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal, noCache = false, refreshId?: number): Promise<WorkingTreeSnapshot> {
 	const payload = await callApi(cwd, withRefreshId({ command: 'loadWorkingTreeSnapshot', noCache }, refreshId), signal);
@@ -177,7 +169,7 @@ export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal,
 		upstreamRef: typeof payload.upstreamRef === 'string' ? payload.upstreamRef : null,
 		ahead: typeof payload.ahead === 'number' ? payload.ahead : 0,
 		behind: typeof payload.behind === 'number' ? payload.behind : 0,
-		merging: payload.merging === true,
+		operation: repoOperationOf(payload.operation),
 		truncated: payload.truncated === true,
 	};
 }

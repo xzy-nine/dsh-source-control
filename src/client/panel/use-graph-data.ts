@@ -144,7 +144,8 @@ function mergedGraphState(
 	const remotesSame = keep && remotesListEqual(settled.remotes, graph.remotes);
 	const foreignSame = keep && branchNamesEqual(settled.foreignBranches, graph.foreignBranches);
 	return {
-		...settled, phase: 'ready', entriesPhase: 'ready', error: null, merging: snapshot.merging, entriesTruncated: snapshot.truncated,
+		...settled, phase: 'ready', entriesPhase: 'ready', error: null,
+		operation: snapshot.operation, entriesTruncated: snapshot.truncated,
 		commits: commitsSame ? settled.commits : mergeCommits(settled.commits, commits),
 		head: graph.head,
 		...branchFieldsOf(snapshot),
@@ -223,7 +224,8 @@ export function useGraphData({
 			phase: 'loading', entriesPhase: 'loading', error: null, commits: [], head: headHint, headHash: null, upstream: upstreamHint, upstreamRef: upstreamRefHint,
 			ahead: 0, behind: 0,
 			more: false, nextSkip: 0,
-			entries: [], entriesTruncated: false, selectedHash: null, detail: null, busy: [], remotes: [], foreignBranches: [], merging: false,
+			entries: [], entriesTruncated: false, selectedHash: null, detail: null, busy: [], remotes: [], foreignBranches: [],
+			operation: null,
 			background: [], lastRefreshAt: 0,
 		};
 	});

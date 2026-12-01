@@ -3,7 +3,7 @@
  * 标签增删、抓取与远程配置。
  */
 import {
-	abortMerge, addRemote, addTag, checkoutBranch, checkoutCommit, cherrypickCommit, createBranch,
+	abortOperation, addRemote, addTag, checkoutBranch, checkoutCommit, cherrypickCommit, createBranch,
 	deleteBranch, deleteRemote, deleteRemoteBranch, deleteTag, dropCommit, editRemote, fetch, fetchRemoteBranch,
 	applyStash, branchFromStash, dropStash, fetchIntoLocalBranch, merge, mergeCurrentIntoBranch, popStash, pruneRemote, pullBranch, pushBranchToMultipleRemotes,
 	pushStash, pushTag, pushUpstream, rebase, renameBranch, resetToCommit, restoreFullHistory, revertCommit,
@@ -13,6 +13,7 @@ import type { MergeMode } from '../git-actions.js';
 import { notifyRepositoryWrite, runGit } from '../git-exec.js';
 import { shareCancellable } from '../host-runtime.js';
 import { logDebug, logInfo } from '../logger.js';
+import { repoOperationOf } from '../../shared/repo-operation.js';
 import type { ApiContext } from './context.js';
 
 /** 合并方式的取值集合。 */
@@ -172,13 +173,16 @@ export async function handleHistoryCommand(ctx: ApiContext): Promise<boolean> {
 			});
 			break;
 		}
-		case 'abortMerge':
-			await respondResult('abortMerge', async () => {
-				const error = await abortMerge(repo);
+		case 'abortOperation': {
+			// 未知取值按合并处理：调用方只在中止入口可见时发这条命令，而合并是最常见的形态。
+			const operation = repoOperationOf(msg.operation) ?? 'merge';
+			await respondResult('abortOperation', async () => {
+				const error = await abortOperation(repo, operation);
 				if (error !== null) throw new Error(error);
-				return { repo };
+				return { repo, operation };
 			});
 			break;
+		}
 		case 'mergeIntoBranch': {
 			const branchName = str('branchName');
 			const commitHash = str('commitHash');
