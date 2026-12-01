@@ -108,11 +108,15 @@ test('每层只有一个文件夹行，不额外插入吸顶占位行', async ()
 	});
 });
 
-test('文件夹行显示从仓库根起的完整路径', async () => {
+test('文件夹行常态显示自身名字，吸顶那一段是同一条完整路径', async () => {
 	await withDom(async () => {
 		const container = await mountTree([{ path: 'src/client/a.ts' }, { path: 'test/b.mjs' }]);
-		const names = [...container.querySelectorAll(`.${changesStyles.folder}`)]
-			.map((row) => row.querySelector(`.${changesStyles.changeName}`).textContent);
-		assert.deepEqual(names.sort(), ['src/client/', 'test/'], '各行给各自的完整路径');
+		const rows = [...container.querySelectorAll(`.${changesStyles.stickyFolder}`)];
+		const names = rows.map((row) => row.querySelector(`.${changesStyles.folderName}`).textContent);
+		// 层次已由缩进表达，常态再重复完整路径只是噪声。
+		assert.deepEqual(names.sort(), ['src/client', 'test'], '常态显示行自身的名字');
+		const sticky = rows.map((row) => row.querySelector(`.${changesStyles.folderStickyName}`).textContent);
+		// 吸顶时上游各级被压到该行上方，只有完整路径读得出它在哪里。
+		assert.deepEqual(sticky.sort(), ['src/client/', 'test/'], '吸顶改用带尾斜杠的完整路径');
 	});
 });
