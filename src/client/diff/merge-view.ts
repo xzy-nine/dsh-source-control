@@ -7,13 +7,14 @@
  * 不是完整的合并编辑器，因此不提供并集、基线或两边都丢弃。区间之外未改动的行
  * 按整行显示。
  *
- * 行选区与评论复用差异页的同一套机制：每行带行号属性，拖动选连续行后可在本页
- * 直接写评论，评论按「哪一份内容第几行」插进对话输入框。
+ * 行选区复用差异页的同一套机制：每行带行号属性，拖动选连续行后选区旁浮出
+ * 「加入对话」按钮，点击把「哪一份内容第几行」的定位引用插进对话输入框。
  */
 import React from 'react';
 import { walkRanges } from '../../shared/merge-ranges.js';
 import type { MergeAnalysis, MergeChoice, MergeRange } from '../../shared/merge-ranges.js';
-import { gutterPressed, markRange, ROW_SELECTOR, rowAt, rowIndexAt, type LineRange } from './line-range.ts';
+import { gutterPressed, markRange, ROW_SELECTOR, rowAt, rowIndexAt, selectionRange, type LineRange } from './line-range.ts';
+import { placeAction, sameBox, type ActionBox } from './action-placement.ts';
 import css from '../css/merge-view.module.css';
 
 /** 一个区间的覆盖方向。 */
@@ -50,8 +51,8 @@ export interface MergeViewProps {
 	readonly onChoose: (index: number, choice: MergeChoice) => void;
 	/** 动作进行中。 */
 	readonly busy: boolean;
-	/** 选中一段连续行后调用；`body` 为评论正文。 */
-	readonly onComment: (range: LineRange, body: string) => void;
+	/** 选中一段连续行后点「加入对话」时调用。 */
+	readonly onComment: (range: LineRange) => void;
 }
 
 /** 视图里显示的一行：普通行或区间。 */
@@ -142,8 +143,12 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 	const host = React.useRef<HTMLDivElement | null>(null);
 	const anchor = React.useRef<number | null>(null);
 	const head = React.useRef<number | null>(null);
-	const [selection, setSelection] = React.useState<LineRange | null>(null);
-	const [body, setBody] = React.useState('');
+	const [selection, setSelection] = React.useState<{
+		readonly range: LineRange;
+		readonly low: number;
+		readonly high: number;
+		readonly forward: boolean;
+	} | null>(null);
 
 	/** 容器里可选中的行，按显示顺序。 */
 	const selectable = React.useCallback((): Element[] => {
@@ -183,12 +188,22 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 	React.useEffect(() => {
 		const element = host.current;
 		if (element === null) return undefined;
-		/** 从行号列按下才开始选行；正文区交给浏览器做文本选区与复制。 */
+		/**
+		 * 行号列上按下进入拖动选行；正文区不拦截，交给浏览器做原生文本选区。
+		 *
+		 * 两条路都通向同一个按钮：正文区的选区在松手时按两端所在的行反推。
+		 */
 		const down = (event: PointerEvent): void => {
 			if (event.button !== 0) return;
 			const row = rowAt(event, element);
 			if (row === null) return;
-			if (!gutterPressed(event.target as Element, row)) return;
+			if (!gutterPressed(event.target as Element, row)) {
+				anchor.current = null;
+				head.current = null;
+				paint(null, null);
+				setSelection(null);
+				return;
+			}
 			const index = selectable().indexOf(row);
 			if (index < 0) return;
 			event.preventDefault();
@@ -207,13 +222,23 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 		const up = (): void => {
 			const from = anchor.current;
 			anchor.current = null;
-			if (from === null) return;
+			if (from === null) {
+				// 正文区起手：读浏览器自己的文本选区，按两端所在的行反推区间。
+				const list = selectable();
+				const picked = selectionRange(element, list);
+				if (picked === null) return;
+				const range = rangeOf(picked.low, picked.high);
+				paint(range === null ? null : picked.low, range === null ? null : picked.high);
+				setSelection(range === null ? null : { range, low: picked.low, high: picked.high, forward: picked.forward });
+				return;
+			}
 			const to = head.current ?? from;
 			head.current = null;
 			const range = rangeOf(from, to);
 			paint(range === null ? null : Math.min(from, to), range === null ? null : Math.max(from, to));
-			setSelection(range);
-			if (range !== null) setBody('');
+			setSelection(range === null ? null : {
+				range, low: Math.min(from, to), high: Math.max(from, to), forward: to >= from,
+			});
 		};
 		element.addEventListener('pointerdown', down);
 		element.addEventListener('pointerover', over);
@@ -225,12 +250,43 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 		};
 	}, [paint, rangeOf, selectable]);
 
-	/** 取消评论：清掉选区与正文。 */
+	/** 取消选区：清掉高亮与按钮。 */
 	const clear = React.useCallback((): void => {
 		paint(null, null);
 		setSelection(null);
-		setBody('');
+		// 正文区起手的选区由浏览器持有，一并取消，免得复制时还留着上次的选区。
+		window.getSelection()?.removeAllRanges();
 	}, [paint]);
+
+	// 按钮按 fixed 定位到视口；位置由选区与拖动方向算出。
+	const [box, setBox] = React.useState<ActionBox | null>(null);
+	const [forward, setForward] = React.useState(true);
+	React.useLayoutEffect(() => {
+		if (selection !== null) setForward(selection.forward);
+	}, [selection]);
+	React.useLayoutEffect(() => {
+		const element = host.current;
+		if (element === null || selection === null) { setBox(null); return undefined; }
+		/** 重排一次；结果没变时不写状态，避免自己触发自己。 */
+		const measure = (): void => {
+			const next = placeAction({
+				host: element,
+				rows: [...element.querySelectorAll(ROW_SELECTOR)],
+				range: { low: selection.low, high: selection.high },
+				forward,
+			});
+			setBox((previous) => (sameBox(previous, next) ? previous : next));
+		};
+		measure();
+		window.addEventListener('resize', measure);
+		return () => { window.removeEventListener('resize', measure); };
+	}, [selection, forward]);
+	/** 把当前选区写成定位引用，随后清掉选区。 */
+	const insert = React.useCallback((): void => {
+		if (selection === null) return;
+		onComment(selection.range);
+		clear();
+	}, [onComment, selection, clear]);
 
 	const chosenCount = React.useMemo(
 		() => analysis.ranges.filter((range) => choices.has(range.index)).length,
@@ -312,22 +368,20 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 		),
 		selection === null ? null : React.createElement(
 			'div',
-			{ className: css.composer, 'data-sc-merge-comment': '' },
-			React.createElement('div', { className: css.composerHead },
-				`评论：${selection.side === 'R' ? '传入的更改' : '当前更改'}第 ${String(selection.startLine)}${selection.startLine === selection.endLine ? '' : `-${String(selection.endLine)}`} 行`),
-			React.createElement('textarea', {
-				className: css.composerInput,
-				value: body,
-				placeholder: '写下要改什么；这条评论会带着定位插进对话输入框',
-				onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => { setBody(event.currentTarget.value); },
-			}),
-			React.createElement('div', { className: css.composerActions },
-				React.createElement('button', { type: 'button', className: css.composerButton, onClick: clear }, '取消'),
-				React.createElement('button', {
-					type: 'button', className: `${css.composerButton} ${css.primary}`,
-					'data-sc-comment-submit': '',
-					onClick: () => { onComment(selection, body); clear(); },
-				}, '插入对话')),
+			{
+				className: css.composer,
+				'data-sc-action': '',
+				'data-sc-side': box?.side ?? (forward ? 'above' : 'below'),
+				style: box === null ? { visibility: 'hidden' } : { top: box.top, left: box.left },
+			},
+			React.createElement('button', {
+				type: 'button',
+				className: `${css.composerButton} ${css.primary}`,
+				'data-sc-add-to-input': '',
+				// 按下不夺焦点：选区与滚动位置都保持到点击落定。
+				onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => { event.preventDefault(); },
+				onClick: insert,
+			}, '加入对话'),
 		),
 	);
 }

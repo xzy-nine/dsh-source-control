@@ -179,48 +179,44 @@ test('松开鼠标后区间保持，不塌回起始行', async () => {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		third.dispatchEvent(new dom.window.PointerEvent('pointerover', { bubbles: true, buttons: 1, pointerId: 1 }));
 		await new Promise((resolve) => setTimeout(resolve, 20));
-		// 拖动过程中应有多行高亮，但不应出现评论框——评论框只在松手后出现。
+		// 拖动过程中应有多行高亮，但不应出现按钮——按钮只在松手后出现。
 		assert.equal(document.querySelectorAll('[data-sc-range]').length, 3, '拖动中应选中三行');
-		assert.equal(document.querySelector('[data-forge-comment]'), null, '拖动中不应显示评论框');
+		assert.equal(document.querySelector('[data-sc-add-to-input]'), null, '拖动中不应显示按钮');
 		window.dispatchEvent(new dom.window.PointerEvent('pointerup', { bubbles: true, buttons: 0, pointerId: 1 }));
 		await new Promise((resolve) => setTimeout(resolve, 60));
 
 		// 松开后区间必须保持三行，而不是退回一行。
 		assert.equal(document.querySelectorAll('[data-sc-range]').length, 3, '松开后区间应保持三行');
 
-		// forge 的评论框给出区间，行号跨越首尾。
-		const composer = document.querySelector('[data-forge-comment]');
-		assert.ok(composer !== null, '应弹出 forge 的评论框');
-		assert.equal(composer.getAttribute('data-forge-comment'), 'R10-12', '评论框应显示跨多行的区间');
+		// 浮层里只有一个「加入对话」按钮，不带任何输入框。
+		const action = document.querySelector('[data-sc-action]');
+		assert.ok(action !== null, '应浮出操作层');
+		assert.ok(action.querySelector('[data-sc-add-to-input]') !== null, '浮层内应有「加入对话」按钮');
+		assert.equal(action.querySelector('textarea'), null, '不再有评论输入框');
 
-		// 评论框是悬浮层：绝对定位贴在选区靠指针反侧的那条边上。
 		const host = document.querySelector('[data-sc-host]');
 		assert.ok(host !== null, '外层应带标记以便断言布局');
 		assert.equal(host.firstElementChild?.hasAttribute('data-forge-diff-file') ?? false, true, '第一个子元素应是文件段');
-		const floating = document.querySelector('[data-sc-composer]');
-		assert.ok(floating !== null, '评论框应有悬浮容器');
-		assert.ok(floating.contains(composer), '评论框应在悬浮容器内');
-		assert.equal(floating.style.top === '', false, '悬浮位置应已量出并写入');
-		// 向下拖：指针停在选区下方，评论框浮在选区上缘。
-		const side = floating.getAttribute('data-sc-side');
-		assert.equal(side, 'above', '向下拖时评论框应浮在选区上方，实际 ' + side + ' top=' + floating.style.top);
+		assert.equal(action.style.top === '', false, '悬浮位置应已量出并写入');
+		// 向下拖：指针停在选区下方，按钮浮在选区上缘。
+		const side = action.getAttribute('data-sc-side');
+		assert.equal(side, 'above', '向下拖时按钮应浮在选区上方，实际 ' + side + ' top=' + action.style.top);
 	} finally {
 		await dispose();
 	}
 });
 
-test('向上拖动时评论框浮在选区下方', async () => {
+test('向上拖动时按钮浮在选区下方', async () => {
 	const { dom, rows, drag, dispose } = await mountDiff();
 	try {
 		assert.ok(rows.length >= 3, `行应已绘制，实际 ${rows.length}`);
 		// 从第三行向上拖到第一行：指针停在选区上方。
 		await drag(rows[2], rows[0]);
 		assert.equal(document.querySelectorAll('[data-sc-range]').length, 3, '向上拖也应选中三行');
-		const floating = document.querySelector('[data-sc-composer]');
-		assert.ok(floating !== null, '评论框应有悬浮容器');
-		assert.equal(floating.getAttribute('data-sc-side'), 'below', '向上拖时评论框应浮在选区下方');
-		assert.equal(floating.style.top === '', false, 'fixed 定位下位置由适配层算好后写入');
-		assert.equal(floating.style.maxHeight === '', false, '高度上限应一并写入，保证整块在视口内');
+		const action = document.querySelector('[data-sc-action]');
+		assert.ok(action !== null, '应浮出操作层');
+		assert.equal(action.getAttribute('data-sc-side'), 'below', '向上拖时按钮应浮在选区下方');
+		assert.equal(action.style.top === '', false, 'fixed 定位下位置由适配层算好后写入');
 	} finally {
 		await dispose();
 	}

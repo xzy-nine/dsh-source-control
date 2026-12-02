@@ -95,11 +95,14 @@ function GitGraphTab(props) {
 	 * 变更区的 `@` 引用终点：把官方文件引用写进当前会话输入框，不发送。
 	 *
 	 * 走 `insertText`，插入的是普通文本：`@` 加路径就是输入框认的文件引用，用户在其后继续
-	 * 编辑。引用与后续文字之间留一个空格，免得下一次输入接在路径尾巴上。
+	 * 编辑。两侧各留一个空格：引用前面没有空白时不会被识别成引用，引用与后续文字之间
+	 * 也要分开，免得下一次输入接在路径尾巴上。光标已在草稿开头时不加前导空格。
 	 */
 	const insertText = React.useCallback((text: string): boolean => {
 		if (inputActions === undefined || typeof inputActions.insertText !== 'function') return false;
-		return inputActions.insertText(`${text} `, inputActions.captureInsertion());
+		const span = inputActions.captureInsertion();
+		const lead = span.start === 0 ? '' : ' ';
+		return inputActions.insertText(`${lead}${text} `, span);
 	}, [inputActions]);
 	const hook = typeof useSessions === 'function' ? useSessions : EMPTY_SESSIONS;
 	const cwd = hook((sessions) => {
@@ -419,16 +422,15 @@ function GitDiffTab(props) {
 		});
 	}, []);
 	/**
-	 * 把合并视图里的一段评论插进对话输入框。
+	 * 把合并视图里的一段行选区插进对话输入框。
 	 *
-	 * 评论带着「哪一份内容第几行」的定位：模型据此能自己去读对应版本，不必把代码抄进消息。
+	 * 引用带着「哪一份内容第几行」的定位：模型据此能自己去读对应版本，不必把代码抄进消息。
 	 *
 	 * @param range - 选区（当前更改或传入的更改的行号）。
-	 * @param body - 评论正文。
 	 * @returns 无。
 	 */
-	const handleMergeComment = React.useCallback((range: LineRange, body: string): void => {
-		addToInput(formatMergeComment(currentPath, range.side === 'R' ? 'theirs' : 'ours', range.startLine, range.endLine, body));
+	const handleMergeComment = React.useCallback((range: LineRange): void => {
+		addToInput(formatMergeComment(currentPath, range.side === 'R' ? 'theirs' : 'ours', range.startLine, range.endLine));
 	}, [addToInput, currentPath]);
 	/**
 	 * 把当前选择表写回工作区，并在没有任何冲突残留时标记为已解决。

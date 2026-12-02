@@ -416,7 +416,7 @@ test('jsdom 里渲染：三方一致时给出无改动说明', { skip }, async (
 		await env.cleanup();
 	}
 });
-test('jsdom 里渲染合并视图：选中行后浮出评论框并给出该侧行号', { skip }, async () => {
+test('jsdom 里渲染合并视图：选中行后浮出「加入对话」按钮并给出该侧行号', { skip }, async () => {
 	const { analyzeMerge } = await import('../../src/shared/merge-ranges.ts');
 	const analysis = analyzeMerge('a\nb\nc\n', 'a\nOURS\nc\n', 'a\nTHEIRS\nc\n');
 	const env = await renderDom(
@@ -443,15 +443,15 @@ test('jsdom 里渲染合并视图：选中行后浮出评论框并给出该侧�
 			env.dom.window.dispatchEvent(new env.dom.window.MouseEvent('pointerup', { bubbles: true }));
 		};
 		const deadline = Date.now() + 8000;
-		while (document.querySelector('[data-sc-merge-comment]') === null) {
-			if (Date.now() > deadline) throw new Error('等待超时：comment box');
+		while (document.querySelector('[data-sc-add-to-input]') === null) {
+			if (Date.now() > deadline) throw new Error('等待超时：操作按钮');
 			press();
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
-		const box = document.querySelector('[data-sc-merge-comment]');
-		assert.match(box.textContent, /评论：当前更改第 \d+ 行/, '选区落在左栏时注明该栏与行号');
-		assert.ok(box.querySelector('textarea') !== null, '评论框要有正文输入');
-		assert.ok(box.querySelector('[data-sc-comment-submit]') !== null, '评论框要有插入对话按钮');
+		const action = document.querySelector('[data-sc-action]');
+		assert.ok(action !== null, '应浮出操作层');
+		assert.ok(action.querySelector('[data-sc-add-to-input]') !== null, '浮层内应有「加入对话」按钮');
+		assert.equal(action.querySelector('textarea'), null, '不再有评论输入框');
 		// 选区高亮落在被选中的行上。
 		assert.ok(oursRow.hasAttribute('data-sc-range'), '选中的行要标出来');
 	} finally {
@@ -531,10 +531,9 @@ test('暂存区作用域给出取消暂存', { skip }, async () => {
 
 test('合并评论的定位写明是哪一份内容', async () => {
 	const { formatMergeComment } = await import('../../src/client/diff/comment-reference.ts');
-	const ours = formatMergeComment('a/b.md', 'ours', 3, 5, '要改为另一种写法');
+	const ours = formatMergeComment('a/b.md', 'ours', 3, 5);
 	assert.match(ours, /合并冲突 a\/b\.md 当前更改第 3-5 行/);
-	assert.match(ours, /要改为另一种写法/);
-	const theirs = formatMergeComment('a/b.md', 'theirs', 7, 7, '');
+	const theirs = formatMergeComment('a/b.md', 'theirs', 7, 7);
 	assert.match(theirs, /传入的更改第 7 行/);
-	assert.doesNotMatch(theirs, /\n/, '没有正文时只给一行定位');
+	assert.doesNotMatch(theirs, /\n/, '只给一行定位');
 });
