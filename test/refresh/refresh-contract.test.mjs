@@ -481,3 +481,59 @@ test('切换筛选会按新起点重取提交图', { skip }, async () => {
 	assert.deepEqual(lastBranches(harness), ['refs/heads/dev']);
 	await harness.teardown();
 });
+
+/**
+ * 取最近一次快照请求的 `noCache` 入参。
+ *
+ * @param harness - 挂载句柄。
+ * @returns 该字段；未给出时为 undefined。
+ */
+function lastSnapshotNoCache(harness) {
+	const last = [...harness.bodies].reverse().find((body) => body.command === 'loadWorkingTreeSnapshot');
+	return last === undefined ? undefined : last.noCache;
+}
+
+test('主动刷新：先作废宿主四层缓存，再取数', { skip }, async () => {
+	const harness = await mount();
+	await settleQuiescent(harness);
+	harness.calls.length = 0;
+	harness.bodies.length = 0;
+
+	await harness.act(async () => { await harness.latest.refresh('full'); });
+
+	// 宿主的图窗口有效期 30s：不作废时两次点击之间读到的仍是同一份旧数据。
+	assert.equal(harness.calls[0], 'invalidateCache', '主动刷新先作废宿主缓存');
+	const loads = harness.calls.findIndex((command) => command === 'loadCommits');
+	assert.ok(loads > 0, '取数发生在作废之后');
+	assert.equal(lastSnapshotNoCache(harness), true, '主动刷新的快照跳过宿主结果缓存');
+	await harness.teardown();
+});
+
+test('主动刷新：不收回已加载的分页', { skip }, async () => {
+	const harness = await mount();
+	harness.graph.records = recordsOf(250);
+	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
+	await harness.act(async () => { await harness.latest.loadMore(); });
+	const loaded = harness.latest.state.commits.length;
+	const recordsLoaded = harness.latest.state.nextSkip;
+	assert.ok(loaded > 200, '前提：已加载超过初始窗口');
+
+	await harness.act(async () => { await harness.latest.refresh('full'); });
+
+	assert.ok(lastLimit(harness) >= recordsLoaded, '主动刷新按已加载的记录数取窗口');
+	assert.ok(harness.latest.state.commits.length >= loaded, '主动刷新不丢已加载的提交');
+	await harness.teardown();
+});
+
+test('对账刷新不作废宿主缓存，也不跳过快照缓存', { skip }, async () => {
+	const harness = await mount();
+	await settleQuiescent(harness);
+	harness.calls.length = 0;
+	harness.bodies.length = 0;
+
+	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
+
+	assert.equal(harness.calls.includes('invalidateCache'), false, '后台对账沿用缓存');
+	assert.equal(lastSnapshotNoCache(harness) === true, false, '后台对账允许命中快照缓存');
+	await harness.teardown();
+});

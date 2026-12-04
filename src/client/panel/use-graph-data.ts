@@ -1,17 +1,9 @@
 /**
  * 提交图数据：按选中仓库加载提交图与工作区，并对外暴露重载函数。
  *
- * 外部变更的检测分两条：文件改动事件驱动见 ./use-file-change-refresh.ts；本模块另有兜底轮询，
- * 覆盖事件窗口之外的写入，页签可见时按快档、不可见时按慢档。
- *
- * 一次重载向宿主发两次请求：提交图窗口，以及一次工作区快照（条目 + 分支/上游）。写操作后的
- * 对账复用同一参数的提交图窗口，避免重复取数；仓库切换与用户主动刷新时缓存作废。
- *
- * 仓库信息（远程、贮藏、当前分支名）只在首次进入该仓库时随提交图批取回，此后刷新随请求传入
- * 已知值；写操作后作废，使贮藏这类会变的字段重新读取。
  */
 import React from 'react';
-import { loadGraph, loadWorkingTreeSnapshot, logClient, type WorkingTreeSnapshot } from '../api/index.ts';
+import { invalidateHostCache, loadGraph, loadWorkingTreeSnapshot, logClient, type WorkingTreeSnapshot } from '../api/index.ts';
 import { reportCaught, reportRefreshFailure } from './errors.ts';
 import { entriesSignature } from './optimistic.ts';
 import { beginBackground, endBackground } from './refresh-status.ts';
@@ -80,9 +72,6 @@ export interface UseGraphDataResult extends PanelStateAccess {
 
 /**
  * 组装一次提交图取数请求。
- *
- * 三处取数（首屏与对账刷新、翻页、轮询后的补取）用的是同一组设置与同一套「已知仓库信息」
- * 规则，集中在这里避免三份各自漂移：某处漏传 `remotes` 就会让宿主多取一次仓库信息。
  *
  * @param repo - 仓库路径。
  * @param maxCommits - 已加载的提交数上限。
@@ -160,12 +149,6 @@ function mergedGraphState(
 /**
  * 把一轮取回的窗口并入已有提交列表，保留窗口之外已加载的尾部。
  *
- * 窗口被夹到 {@link WINDOW_MAX} 后，对账刷新只重取这一段前缀；增量追加取回的那部分不在这份
- * 响应里。响应是窗口的权威内容，尾部按前缀关系拼回。
- *
- * 只在窗口仍是上一份列表的前缀时保留尾部：历史被改写（提交、变基、重置）后尾部已不属于这份
- * 历史，拼回去会让图形区接上一段不存在的父提交。
- *
  * @param previous - 上一份列表。
  * @param window - 本轮取回的窗口。
  * @returns 合并后的列表；未变化的提交复用上一份的对象。
@@ -205,16 +188,6 @@ const PAGE_SIZE = 200;
 /**
  * 对账刷新与轮询补取要请求的提交窗口。
  *
- * 触底加载取过的提交保留在客户端列表里：按已加载的日志记录数请求，后台刷新就不会把列表收回到
- * 初始窗口——收回去会让用户已看过的那段消失，提交数差值也会被误报。
- *
- * 记录数取自 `nextSkip`（宿主给出的下一页偏移，按 git log 记录计），不按提交列表长度推导：
- * 列表里还插着贮藏行与未提交伪提交行，它们不是日志记录。按列表长度算会让窗口每轮比上一轮多一
- * （宿主插入的贮藏行被当成日志记录），窗口大小因此逐轮变化；而窗口大小是宿主提交图窗口缓存键的
- * 一部分，每一轮因此都是未命中并真的重跑一次 git log，列表末尾还会多出一条旧提交，图形区整体重算。
- *
- * 窗口大小夹到 `WINDOW_MAX`：超过它的部分由增量追加承担，对账刷新只重取这一段前缀。
- *
  * @param maxCommits - 已加载的提交数上限。
  * @param nextSkip - 宿主给出的下一页偏移，即已加载的日志记录数。
  * @returns 本次请求的提交数上限。
@@ -225,9 +198,6 @@ function reconcileWindow(maxCommits: number, nextSkip: number): number {
 
 /**
  * 记下取回的远程与贮藏。
- *
- * 判据是响应确实带回了仓库信息且读取成功（`infoKnown`），不看内容是否为空：空远程与空贮藏
- * 同样是事实，记下它们才不会让下一次刷新再取一次仓库信息。
  *
  * @param repo - 仓库路径。
  * @param known - 取数前是否已有已知值；已有则无需重记。
@@ -400,7 +370,8 @@ export function useGraphData({
 		const branchesChanged = !repoChanged && loadedBranchesRef.current !== null && loadedBranchesRef.current !== requestKey;
 		loadedBranchesRef.current = requestKey;
 		// 同一仓库同一取数起点的对账保留已加载的分页；换仓库或换起点按初始窗口重取。
-		const requestMax = mode === 'reconcile' && !repoChanged && !branchesChanged
+		// 主动刷新同样按已加载的记录数取窗口：它要重读当前视图，不是把视图收回初始一页。
+		const requestMax = !repoChanged && !branchesChanged
 			? reconcileWindow(maxCommits, stateRef.current.nextSkip)
 			: maxCommits;
 		if (mode === 'full' || repoChanged) {
@@ -460,6 +431,13 @@ export function useGraphData({
 		} else {
 			setState((previous) => ({ ...previous, error: null }));
 		}
+		/*
+		 * 主动刷新作废宿主的全部四层缓存。
+		 *
+		 * 缓存的有效期按后台节奏定（图窗口 30s、钩子路径 60s、布局 10s、子进程结果 200ms）。
+		 */
+		const fresh = mode === 'full';
+		if (fresh) await invalidateHostCache(workingTreePath).catch(() => { /* 作废失败按未作废处理，仍然重新取数 */ });
 		try {
 			/*
 			 * 提交图与工作区快照互不依赖，两路并行：串行要等两组请求依次结束，并行只等最慢的一组。
@@ -482,7 +460,7 @@ export function useGraphData({
 				refreshId,
 				signal: controller.signal,
 			});
-			const snapshotSource = loadWorkingTreeSnapshot(workingTreePath, controller.signal, false, refreshId).then((snapshot) => {
+			const snapshotSource = loadWorkingTreeSnapshot(workingTreePath, controller.signal, fresh, refreshId).then((snapshot) => {
 				if (generation !== generationRef.current || controller.signal.aborted) return snapshot;
 				// 提交列表与快照同轮写入：HEAD 以快照为准，不从提交列表首条推导。
 				loadedHeadRef.current = snapshot.head;

@@ -94,10 +94,16 @@ export interface RepoSyncEntry extends RepoSync {
  * @param cwd - 会话工作区路径，作为 repo 传给宿主。
  * @param repos - 仓库路径列表；空列表时宿主直接返回空结果，不读仓库。
  * @param signal - 取消信号。
+ * @param noCache - 是否跳过宿主的只读结果缓存（用户主动重扫时用）。
  * @returns 按 `path` 与入参对齐的同步状态；宿主无法读取的仓库以空值兜底。
  */
-export async function loadReposSync(cwd: string, repos: readonly string[], signal?: AbortSignal): Promise<RepoSyncEntry[]> {
-	const payload = await callApi(cwd, { command: 'loadReposSync', repos }, signal);
+export async function loadReposSync(
+	cwd: string,
+	repos: readonly string[],
+	signal?: AbortSignal,
+	noCache = false,
+): Promise<RepoSyncEntry[]> {
+	const payload = await callApi(cwd, { command: 'loadReposSync', repos, ...(noCache ? { noCache: true } : {}) }, signal);
 	const entries: RepoSyncEntry[] = [];
 	for (const record of recordListOf(payload.results)) {
 		// path 缺失的记录无法与入参对齐，丢弃。

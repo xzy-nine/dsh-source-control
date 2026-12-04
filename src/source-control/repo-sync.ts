@@ -41,14 +41,16 @@ const syncLimiter = createLimiter(SYNC_CONCURRENCY);
  * 外层仓库，把外层仓库的分支与领先/落后当成这个节点的事实。
  *
  * @param repo - 仓库路径。
+ * @param noCache - 是否跳过只读结果缓存（用户主动重扫时用）。
  * @returns 分支、上游名与领先/落后数；无上游时两者为 0。
  */
-export async function loadRepoSync(repo: string): Promise<RepoSyncFields> {
+export async function loadRepoSync(repo: string, noCache = false): Promise<RepoSyncFields> {
 	if (!(await isRepoRoot(repo))) return EMPTY_SYNC;
-	const refs = await runGit(['for-each-ref', '--format=' + BRANCH_SYNC_FORMAT, 'refs/heads'], repo);
+	const options = noCache ? { noCache: true } : {};
+	const refs = await runGit(['for-each-ref', '--format=' + BRANCH_SYNC_FORMAT, 'refs/heads'], repo, options);
 	const sync = parseBranchSync(refs.stdout);
 	if (sync.branch !== null) return sync;
-	const head = await runGit(['symbolic-ref', '--short', '-q', 'HEAD'], repo);
+	const head = await runGit(['symbolic-ref', '--short', '-q', 'HEAD'], repo, options);
 	const branch = head.code === 0 ? head.stdout.trim() : '';
 	if (branch === '') return EMPTY_SYNC;
 	return { ...EMPTY_SYNC, branch };
@@ -60,9 +62,13 @@ export async function loadRepoSync(repo: string): Promise<RepoSyncFields> {
  * 入参按首次出现顺序去重，`path` 原样回显；单个仓库失败时以空状态兜底，不抛错。
  *
  * @param repos - 仓库路径。
+ * @param noCache - 是否跳过只读结果缓存（用户主动重扫时用）。
  * @returns 每个入参仓库的同步状态，顺序与去重后的入参一致。
  */
-export async function loadReposSync(repos: readonly string[]): Promise<Array<RepoSyncFields & { readonly path: string }>> {
+export async function loadReposSync(
+	repos: readonly string[],
+	noCache = false,
+): Promise<Array<RepoSyncFields & { readonly path: string }>> {
 	const unique: string[] = [];
 	const seen = new Set<string>();
 	for (const repo of repos) {
@@ -72,7 +78,7 @@ export async function loadReposSync(repos: readonly string[]): Promise<Array<Rep
 	}
 	return Promise.all(unique.map((path) => syncLimiter(async () => {
 		try {
-			return { path, ...(await loadRepoSync(path)) };
+			return { path, ...(await loadRepoSync(path, noCache)) };
 		} catch (error) {
 			logDebug('repo', `读取仓库同步状态失败，按无上游处理：${path}：${errorText(error)}`);
 			return { path, ...EMPTY_SYNC };

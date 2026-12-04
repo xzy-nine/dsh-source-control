@@ -60,11 +60,12 @@ export function rememberedMaxCommits(repoPath: string): number | undefined {
  * 从一份面板状态里取可复用的标量字段。
  *
  * 供两个调用方共用：记缓存时用它的返回值，面板的 `useMemo` 依赖也按同一组字段列。
+ * 入参只要求具备这些字段，因此既接受完整的 `PanelState`，也接受已经取好的标量。
  *
- * @param state - 面板状态。
+ * @param state - 面板状态或已取好的标量。
  * @returns 只含标量的渲染态。
  */
-export function rememberedFieldsOf(state: PanelState): RememberedPanelState {
+export function rememberedFieldsOf(state: RememberedPanelState): RememberedPanelState {
 	return {
 		head: state.head,
 		headHash: state.headHash,
@@ -91,7 +92,7 @@ export function rememberedFieldsOf(state: PanelState): RememberedPanelState {
 export function rememberPanelState(repoPath: string, state: RememberedPanelState, maxCommits: number): void {
 	const key = repoKeyOf(repoPath);
 	lastPanelState.delete(key);
-	lastPanelState.set(key, rememberedFieldsOf(state));
+	lastPanelState.set(key, rememberedFieldsOf(state));;
 	lastMaxCommits.delete(key);
 	lastMaxCommits.set(key, maxCommits);
 	while (lastPanelState.size > LAST_PANEL_STATE_LIMIT) {

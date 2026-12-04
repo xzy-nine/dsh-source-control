@@ -430,7 +430,7 @@ export function retryDelayMs(attempt: number): number {
  * @param controller - 本轮取消控制器。
  * @returns 无。
  */
-async function syncAll(entry: WorkspaceEntry, controller: AbortController): Promise<void> {
+async function syncAll(entry: WorkspaceEntry, controller: AbortController, fresh = false): Promise<void> {
 	const idsByPath = new Map<string, string[]>();
 	/*
 	 * 可用性变化的节点移出「已取过」集合。
@@ -454,7 +454,7 @@ async function syncAll(entry: WorkspaceEntry, controller: AbortController): Prom
 	});
 	const paths = [...idsByPath.keys()];
 	if (paths.length === 0) return;
-	const results = await loadReposSync(entry.root, paths, controller.signal);
+	const results = await loadReposSync(entry.root, paths, controller.signal, fresh);
 	if (controller.signal.aborted) return;
 	const next = new Map(entry.snapshot.syncById);
 	for (const result of results) {
@@ -583,7 +583,7 @@ function start(entry: WorkspaceEntry): void {
 			}
 			await enrichAll(entry, controller);
 			if (cancelled()) return;
-			await syncAll(entry, controller);
+			await syncAll(entry, controller, forced);
 		} catch (error) {
 			if (cancelled()) return;
 			publish(entry, {

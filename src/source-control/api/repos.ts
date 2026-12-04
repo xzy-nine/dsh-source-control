@@ -89,7 +89,8 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 				// 空列表不读仓库：results 为空数组。
 				if (repos.length === 0) return { repo, results: [] };
 				await whenLocalSettled(repo);
-				return { repo, results: await loadReposSync(repos) };
+				// 用户主动重扫时跳过只读结果缓存：这一轮要的是当前值，不是 200ms 内的那一份。
+				return { repo, results: await loadReposSync(repos, bool('noCache')) };
 			});
 			break;
 		default:
