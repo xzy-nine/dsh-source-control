@@ -16,6 +16,7 @@ import { onRepositoryWrite, type WriteSurface } from './working-tree.js';
 import type { WorkingTreeSnapshot } from './working-tree.js';
 import type { CommitNode, RepoInfo } from './git-types.js';
 import { LruMap, TRIM_RATIO } from '../shared/lru-map.js';
+import { logDebug } from './logger.js';
 
 /** 缓存值：提交图窗口。 */
 export interface CachedGraph {
@@ -66,10 +67,19 @@ const REPO_INFO_TTL_MS = 60_000;
 const SNAPSHOT_TTL_MS = 500;
 
 /** 各类缓存的容量上限；超出按最久未用淘汰。 */
-const GRAPH_LIMIT = 64;
+const GRAPH_LIMIT = 8;
 const REPO_INFO_LIMIT = 32;
 const SNAPSHOT_LIMIT = 32;
 const HOOKS_PATH_LIMIT = 32;
+
+/**
+ * 提交图窗口缓存里允许保留的提交条数之和。
+ *
+ * 条目数上限挡不住单个条目过大：一仓库一条整窗本身可以到窗口上限的数千条。第二个上限按条数
+ * 计，写入会让总条数越界时按最久未用淘汰整窗，仍越界则放弃该次写入 —— 缓存只加速，
+ * 不承担内存增长。
+ */
+const GRAPH_COMMIT_BUDGET = 20_000;
 
 /**
  * `core.hooksPath` 的存活毫秒数。
@@ -86,6 +96,34 @@ const repoInfos = new LruMap<string, CacheEntry<RepoInfo>>({ limit: REPO_INFO_LI
 const snapshots = new LruMap<string, CacheEntry<CachedSnapshot>>({ limit: SNAPSHOT_LIMIT, ratio: TRIM_RATIO });
 /** 钩子路径缓存：键为仓库。 */
 const hooksPaths = new LruMap<string, CacheEntry<string>>({ limit: HOOKS_PATH_LIMIT, ratio: TRIM_RATIO });
+
+/**
+ * 已触到提交图窗口上限的仓库。
+ *
+ * 一次取数被夹到上限即记下：客户端据此把后续对账刷新收成只取工作区快照。写命令按仓库作废 ——
+ * 写之后提交数可能已变，需要重新判断。
+ */
+const oversized = new Set<string>();
+
+/**
+ * 记下一个仓库已触到提交图窗口上限。
+ *
+ * @param repo - 仓库路径。
+ * @returns 无。
+ */
+export function noteOversizedRepo(repo: string): void {
+	oversized.add(keyOf(repo));
+}
+
+/**
+ * 判定一个仓库是否已触到提交图窗口上限。
+ *
+ * @param repo - 仓库路径。
+ * @returns 已触到时为 true。
+ */
+export function isOversizedRepo(repo: string): boolean {
+	return oversized.has(keyOf(repo));
+}
 
 /**
  * 影响仓库信息的取数参数。
@@ -184,13 +222,15 @@ export function getCached<T>(store: LruMap<string, CacheEntry<T>>, key: string):
  * 键里不含 HEAD 时，外部进程的提交（不经过本插件执行层、没有写事件）会让窗口继续命中旧数据，
  * 只能靠客户端察觉 HEAD 变化后主动请求作废来补救。
  *
+ * 偏移不参与：只有从起点开始的整窗会被缓存（见 `api/graph.ts` 的写入条件），带偏移的
+ * 增量页每次起点都不同，进键只会让每个偏移各占一个槽位。
+ *
  * @param repo - 仓库路径。
  * @param params - 影响提交集的全部取数参数。
  * @returns 缓存键。
  */
 export function graphKey(repo: string, params: {
 	readonly maxCommits: number;
-	readonly skip: number;
 	readonly ordering: string;
 	readonly showTags: boolean;
 	readonly showRemoteBranches: boolean;
@@ -205,7 +245,7 @@ export function graphKey(repo: string, params: {
 	readonly head: string | null;
 }): string {
 	return [
-		keyOf(repo), params.head ?? '*', params.maxCommits, params.skip, params.ordering,
+		keyOf(repo), params.head ?? '*', params.maxCommits, params.ordering,
 		params.showTags ? 1 : 0, params.showRemoteBranches ? 1 : 0, params.showStashes ? 1 : 0,
 		params.onlyFollowFirstParent ? 1 : 0, params.includeCommitsMentionedByReflogs ? 1 : 0,
 		listKey(params.hideRemotes), listKey(params.branches),
@@ -227,13 +267,42 @@ export function readGraph(repo: string, params: Parameters<typeof graphKey>[1]):
 /**
  * 写入一个提交图窗口。
  *
+ * 除了条目数上限，还按提交条数之和设第二重上限：单个窗口可以很大，条目数挡不住它。越界时
+ * 按最久未用淘汰整窗；淘汰到只剩这一条仍越界，就放弃写入 —— 缓存只加速，不作为内存增长点。
+ *
  * @param repo - 仓库路径。
  * @param params - 与 {@link graphKey} 相同的参数。
  * @param value - 窗口内容。
  * @returns 无。
  */
 export function writeGraph(repo: string, params: Parameters<typeof graphKey>[1], value: CachedGraph): void {
-	putCached(graphs, graphKey(repo, params), value, GRAPH_TTL_MS);
+	const key = graphKey(repo, params);
+	/**
+	 * 已缓存的提交条数之和，排除即将写入的那一条。
+	 *
+	 * @returns 条数之和。
+	 */
+	const othersTotal = (): number => {
+		let total = 0;
+		for (const [existing, entry] of graphs.entriesForBudget()) {
+			if (existing !== key) total += entry.value.commits.length;
+		}
+		return total;
+	};
+	const own = value.commits.length;
+	let total = own + othersTotal();
+	// 越界时从最久未用的一端淘汰；淘汰后重新按剩余条目算，直到装得下或已无可淘汰。
+	while (total > GRAPH_COMMIT_BUDGET && graphs.size > 0) {
+		const oldest = graphs.keys().next();
+		if (oldest.done === true) break;
+		if (!graphs.delete(oldest.value)) break;
+		total = own + othersTotal();
+	}
+	if (total > GRAPH_COMMIT_BUDGET) {
+		logDebug('cache', `提交图窗口超出条数预算（${String(GRAPH_COMMIT_BUDGET)}），本次不缓存：${repo}`);
+		return;
+	}
+	putCached(graphs, key, value, GRAPH_TTL_MS);
 }
 
 /**
@@ -365,6 +434,9 @@ export function invalidateRepo(repo: string): void {
 	dropAffected(repoInfos, key);
 	dropAffected(graphs, key);
 	dropAffected(hooksPaths, key);
+	for (const cached of [...oversized]) {
+		if (cached === key || key.startsWith(`${cached}/`) || cached.startsWith(`${key}/`)) oversized.delete(cached);
+	}
 }
 
 /**
@@ -378,6 +450,7 @@ export function clearHostCache(): void {
 	snapshots.clear();
 	hooksPaths.clear();
 	commonDirByRepo.clear();
+	oversized.clear();
 }
 
 /**
@@ -387,6 +460,9 @@ export function clearHostCache(): void {
  * 布局解析的调用方经 {@link noteRepoCommonDir} 登记，作废时据此找到另一半。
  */
 const commonDirByRepo = new Map<string, string>();
+
+/** 公共目录登记的条目上限；超限时整表重置。 */
+const COMMON_DIR_LIMIT = 256;
 
 /**
  * 登记一个仓库的公共目录。
@@ -398,7 +474,11 @@ const commonDirByRepo = new Map<string, string>();
  * @returns 无。
  */
 export function noteRepoCommonDir(repo: string, commonDir: string): void {
-	commonDirByRepo.set(keyOf(repo), keyOf(commonDir));
+	const key = keyOf(repo);
+	// 同一仓库重复登记只覆盖同一键；键集合随工作区里出现过的仓库增长，超限时整表重置
+	// （重置后只是失去「共享公共目录的其它工作树」这层失效覆盖，不影响正确性）。
+	if (commonDirByRepo.size >= COMMON_DIR_LIMIT && !commonDirByRepo.has(key)) commonDirByRepo.clear();
+	commonDirByRepo.set(key, keyOf(commonDir));
 }
 
 /**

@@ -2,22 +2,38 @@
  * 提交图的客户端渲染态与取数参数缓存。
  *
  * 这里只保存两类东西，都不含数据副本：
- * - 渲染态：上次画出来的面板状态与已加载提交数上限，供面板重新挂载时首帧呈现；
+ * - 渲染态：上次画出来的标量字段（分支、HEAD、选中项与分页位置），供面板重新挂载时首帧呈现；
  * - 取数参数：已知的远程与贮藏，随刷新请求回传宿主，使宿主跳过仓库信息批。
  *
  * 真正的数据缓存（提交图窗口、工作区快照）在宿主内存里，见 `source-control/host-cache.ts`。
+ * 这里不存 `commits` 与 `entries`：那是整份数据副本，按仓库数常驻会随滚动一直增长。
  */
 import type { PanelState, Remote } from '../shared/types.ts';
 import type { GraphStash } from '../api/index.ts';
 
+/** 重新挂载时可复用的渲染态：只有标量与小集合，不含提交与条目列表。 */
+export interface RememberedPanelState {
+	readonly head: string | null;
+	readonly headHash: string | null;
+	readonly upstream: string | null;
+	readonly upstreamRef: string | null;
+	readonly ahead: number;
+	readonly behind: number;
+	readonly more: boolean;
+	readonly nextSkip: number;
+	readonly selectedHash: string | null;
+	readonly operation: PanelState['operation'];
+	readonly lastRefreshAt: number;
+}
+
 /**
- * 各仓库最近一次渲染的面板状态。
+ * 各仓库最近一次渲染的标量状态。
  *
  * 这是**渲染态**，不是数据缓存：数据缓存（提交图窗口、仓库信息、工作区快照）在宿主内存里，
- * 见 `source-control/host-cache.ts`。这里只记住界面最后一次画出来的结果，供面板重新挂载时
+ * 见 `source-control/host-cache.ts`。这里只记住界面最后一次画出来的位置，供面板重新挂载时
  * 首帧呈现——侧栏页签按会话存储，切换会话会让面板整体重新挂载。
  */
-const lastPanelState = new Map<string, PanelState>();
+const lastPanelState = new Map<string, RememberedPanelState>();
 
 /**
  * 各仓库最近一次已加载的提交数上限。
@@ -41,17 +57,41 @@ export function rememberedMaxCommits(repoPath: string): number | undefined {
 }
 
 /**
- * 记下一个仓库最近一次渲染的面板状态。
+ * 从一份面板状态里取可复用的标量字段。
+ *
+ * 供两个调用方共用：记缓存时用它的返回值，面板的 `useMemo` 依赖也按同一组字段列。
+ *
+ * @param state - 面板状态。
+ * @returns 只含标量的渲染态。
+ */
+export function rememberedFieldsOf(state: PanelState): RememberedPanelState {
+	return {
+		head: state.head,
+		headHash: state.headHash,
+		upstream: state.upstream,
+		upstreamRef: state.upstreamRef,
+		ahead: state.ahead,
+		behind: state.behind,
+		more: state.more,
+		nextSkip: state.nextSkip,
+		selectedHash: state.selectedHash,
+		operation: state.operation,
+		lastRefreshAt: state.lastRefreshAt,
+	};
+}
+
+/**
+ * 记下一个仓库最近一次渲染的标量状态。
  *
  * @param repoPath - 仓库路径。
- * @param state - 面板状态。
+ * @param state - 渲染态；只取 {@link RememberedPanelState} 里的字段。
  * @param maxCommits - 该状态对应的提交数上限。
  * @returns 无。
  */
-export function rememberPanelState(repoPath: string, state: PanelState, maxCommits: number): void {
+export function rememberPanelState(repoPath: string, state: RememberedPanelState, maxCommits: number): void {
 	const key = repoKeyOf(repoPath);
 	lastPanelState.delete(key);
-	lastPanelState.set(key, state);
+	lastPanelState.set(key, rememberedFieldsOf(state));
 	lastMaxCommits.delete(key);
 	lastMaxCommits.set(key, maxCommits);
 	while (lastPanelState.size > LAST_PANEL_STATE_LIMIT) {
@@ -63,12 +103,12 @@ export function rememberPanelState(repoPath: string, state: PanelState, maxCommi
 }
 
 /**
- * 取一个仓库最近一次渲染的面板状态。
+ * 取一个仓库最近一次渲染的标量状态。
  *
  * @param repoPath - 仓库路径。
- * @returns 面板状态；从未渲染过时为 undefined。
+ * @returns 渲染态；从未渲染过时为 undefined。
  */
-export function rememberedPanelState(repoPath: string): PanelState | undefined {
+export function rememberedPanelState(repoPath: string): RememberedPanelState | undefined {
 	return lastPanelState.get(repoKeyOf(repoPath));
 }
 

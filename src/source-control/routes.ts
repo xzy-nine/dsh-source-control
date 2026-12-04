@@ -9,7 +9,7 @@ import { errorText } from '../shared/error-text.js';
 import { onRepositoryWrite } from './git-exec.js';
 import { AI_COMMIT_PROMPTS, fillPrompt } from './ai-commit-prompts.js';
 import { clearDiscoveryCache } from './repo-discovery.js';
-import { closeRepositoryWatchers, onRepositoryTreeChange } from './repo-watcher.js';
+import { closeRepositoryWatchers, muteRepositoryEvents, noteContextTouch, onRepositoryTreeChange, onRepositoryWorktreeChange } from './repo-watcher.js';
 import { isRepoRoot } from './worktree-branches.js';
 import { logError, logInfo, logWarn } from './logger.js';
 import { recordCommandCost } from './api/cost.js';
@@ -54,6 +54,9 @@ const REPO_PATH_TTL_MS = 5000;
 /** 仓库判定缓存：规范化路径 → 结果与过期时刻。 */
 const repoPathChecks = new Map<string, { value: boolean; expiresAt: number }>();
 
+/** 仓库判定缓存的条目上限；超限时先清过期项，仍超限则整表重置。 */
+const REPO_PATH_CACHE_LIMIT = 256;
+
 /**
  * 处理一条 API 命令。
  *
@@ -67,7 +70,17 @@ const repoPathChecks = new Map<string, { value: boolean; expiresAt: number }>();
  * @returns 无。
  */
 async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, aiDeps?: AiCommitDeps): Promise<void> {
-	const scope = createRefreshScope();
+	/*
+	 * 请求方断开即中止该轮：客户端刷新时中止上一轮请求，中止信号让该轮起的子进程与
+	 * 文件系统读一并停下。
+	 */	const controller = new AbortController();
+	// 最小面：调用方给出的响应对象可能不是真实 `ServerResponse`（测试与内嵌调用），没有 `on`。
+	if (typeof res.on === 'function') {
+		res.on('close', () => {
+			if (!res.writableEnded) controller.abort();
+		});
+	}
+	const scope = createRefreshScope(controller.signal);
 	await runInRefreshScope(scope, () => handleApiInScope(req, res, aiDeps, scope));
 }
 
@@ -171,6 +184,14 @@ async function handleApiInScope(req: http.IncomingMessage, res: http.ServerRespo
 		const cached = repoPathChecks.get(key);
 		if (cached !== undefined && cached.expiresAt > Date.now()) return cached.value;
 		const value = await isRepoRoot(target);
+		// 长会话里工作区路径会不断换：超限时先清掉过期项，仍超限则整表重置。
+		if (repoPathChecks.size >= REPO_PATH_CACHE_LIMIT) {
+			const now = Date.now();
+			for (const [existing, entry] of repoPathChecks) {
+				if (entry.expiresAt <= now) repoPathChecks.delete(existing);
+			}
+			if (repoPathChecks.size >= REPO_PATH_CACHE_LIMIT) repoPathChecks.clear();
+		}
 		repoPathChecks.set(key, { value, expiresAt: Date.now() + REPO_PATH_TTL_MS });
 		return value;
 	};
@@ -314,7 +335,54 @@ function getAgentDefaultSelection(getAgentDefaultModel?: () => unknown): { provi
 	}
 }
 
-export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDeps): Array<() => void> {
+/**
+ * 订阅上下文里的文件写入与删除事件，把已解析的目标路径折算成「哪个仓库变了」。
+ *
+ * 三个 `*-intent` 是 waterfall：本插件只旁听并原样 `next()`，不接管决定。目标路径已由
+ * `ctx.fs` 解析，判定归属不需要任何文件系统读。
+ *
+ * `ctx` 缺失或事件未提供时不订阅：这类部署只能靠目录句柄与兜底轮询。
+ *
+ * @param ctx - cordis 上下文；测试可传最小面。
+ * @returns 取消订阅；无可订阅事件时为 null。
+ */
+function registerContextTouches(ctx: ContextTouchesLike | undefined): () => void {
+	if (ctx === undefined || typeof ctx.on !== 'function') return () => {};
+	const on = ctx.on.bind(ctx);
+	const disposers: Array<() => void> = [];
+	/** 取事件目标里的展示路径；形状不符时返回空串。 */
+	const pathOf = (target: unknown): string => {
+		const value = (target as { displayPath?: unknown } | null | undefined)?.displayPath;
+		return typeof value === 'string' ? value : '';
+	};
+	/** 旁听一个事件：拿到路径后原样转交下一个监听者，不接管决定。 */
+	const listen = (event: string): void => {
+		const off = on(event, (target, _actor, next) => {
+			const path = pathOf(target);
+			if (path !== '') noteContextTouch(path);
+			return next();
+		});
+		if (typeof off === 'function') disposers.push(off);
+	};
+	for (const event of ['fs/write-intent', 'fs/edit-intent', 'fs/delete-intent']) {
+		try {
+			listen(event);
+		} catch {
+			/* 该部署没有这个事件：跳过 */
+		}
+	}
+	return () => { for (const off of disposers) off(); };
+}
+
+/** 上下文事件订阅的最小面：只要求 `on`。 */
+interface ContextTouchesLike {
+	on(
+		event: string,
+		listener: (target: unknown, actor: unknown, next: () => unknown) => unknown,
+	): (() => void) | void;
+}
+
+export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDeps, ctx?: ContextTouchesLike): Array<() => void> {
 	const disposers: Array<() => void> = [];
 
 	/**
@@ -349,11 +417,19 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 		);
 	};
 
-	logInfo('source-control', '开始登记仓库监视：写事件、结构变化与事件流');
+	logInfo('source-control', '开始登记仓库监视：写事件、上下文事件、结构变化与事件流');
 
 	// 仓库写操作（含别的会话、别的工作区与外部进程触发的）推给所有面板。
 	// 两个影响面都要广播：面板无论哪种写都要重取工作区，影响面只决定宿主作废哪些缓存。
-	disposers.push(onRepositoryWrite((repo) => { broadcastRepositoryWrite(repo); }));
+	// 同时进入自触发静音：写命令自己产生的目录事件不该再触发一轮刷新。
+	disposers.push(onRepositoryWrite((repo) => {
+		muteRepositoryEvents(repo);
+		broadcastRepositoryWrite(repo);
+	}));
+
+	// 上下文事件：agent 经 `ctx.fs` 的写入与删除直接给出已解析的路径，零文件系统读。
+	// 这是「工作区内文件被改动」的主要发现路径。
+	disposers.push(registerContextTouches(ctx));
 
 	// 工作树登记、子模块目录与 `.gitmodules` 的变化推给所有面板：这类变化不经过执行层。
 	disposers.push(onRepositoryTreeChange((repo) => {
@@ -361,6 +437,9 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 		clearDiscoveryCache();
 		broadcastRepositoryTree(repo);
 	}));
+
+	// 仓库内容或引用变化（目录句柄发现）：与写事件同一条通道，客户端按仓库过滤后重载。
+	disposers.push(onRepositoryWorktreeChange((repo) => { broadcastRepositoryWrite(repo); }));
 	disposers.push(closeRepositoryWatchers);
 	logInfo('source-control', '仓库监视已登记，正在注册事件流与命令路由');
 

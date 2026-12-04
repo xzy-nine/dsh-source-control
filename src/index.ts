@@ -78,7 +78,7 @@ export function apply(ctx: Context, config: Partial<DevGitGraphPluginConfig> = {
 		const getAgentDefaultModel = () => (ctx as unknown as { get(name: string): unknown }).get('agentDefaultModel');
 		// 翻译走官方 translator 服务；未装载时该服务取不到，翻译入口据此提示降级。
 		const getTranslator = () => (ctx as unknown as { get(name: string): unknown }).get('translator');
-		const disposers = registerGgRoutes(webServer, { getLlm, getAgentDefaultModel, getTranslator });
+		const disposers = registerGgRoutes(webServer, { getLlm, getAgentDefaultModel, getTranslator }, ctx as unknown as { on(event: string, listener: (...args: never[]) => unknown): (() => void) | void });
 		// 清理与预扫都依赖已持久化的工作区根，因此排在域打开之后；不 await，失败也不影响路由。
 		void ready.then(() => {
 			try { pruneWorkspaces(); } catch { /* 清理失败时下次启动重试 */ }

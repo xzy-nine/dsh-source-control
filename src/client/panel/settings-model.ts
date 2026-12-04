@@ -7,7 +7,7 @@ import type { DateFormat, Settings } from '../shared/types.ts';
 import {
 	AUTO_FETCH_PERIOD_SECONDS_DEFAULT,
 	CLEANUP_PERIOD_SECONDS_DEFAULT,
-	FALLBACK_POLL_ACTIVE_SECONDS_DEFAULT, FALLBACK_POLL_INTERVAL_SECONDS_DEFAULT,
+	FALLBACK_POLL_INTERVAL_SECONDS_DEFAULT,
 } from './change-events.ts';
 import { getSettings, setSettings } from './storage.ts';
 
@@ -53,7 +53,6 @@ export function defaultSettings(): Settings {
 		autoRefresh: true,
 		autoFetch: true,
 		autoFetchPeriod: AUTO_FETCH_PERIOD_SECONDS_DEFAULT,
-		pollActiveSeconds: FALLBACK_POLL_ACTIVE_SECONDS_DEFAULT,
 		pollIdleSeconds: FALLBACK_POLL_INTERVAL_SECONDS_DEFAULT,
 		cleanupSeconds: CLEANUP_PERIOD_SECONDS_DEFAULT,
 		onRepoLoadScrollToHead: false,

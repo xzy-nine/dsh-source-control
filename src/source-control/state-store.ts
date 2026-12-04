@@ -754,13 +754,53 @@ function mergeDrafts(base: { readonly commitMessages: Record<string, string> } |
 function save(next: StateDocument): void {
 	stateDoc = { ...next, writtenAt: Date.now() };
 	if (domainGlobal === null) {
-		// 域未就绪：写入进入队列，同时写一份回退文件，防止进程退出丢失改动。
+		// 域未就绪：写入进入队列，同时排一次回退文件写，防止进程退出丢失改动。
 		if (pendingWrites.length === 0) pendingWrites.push(() => { void persist(); });
-		writeLegacyFile(stateDoc);
+		scheduleLegacyWrite(stateDoc);
 		return;
 	}
 	void persist();
 }
+
+/** 回退文件写的合并窗口（毫秒）：拖动分界线会连续触发，逐次同步落盘会卡住主线程。 */
+const LEGACY_WRITE_COALESCE_MS = 250;
+
+/** 已排队的回退文件写；没有排队时为 null。 */
+let legacyWriteTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * 排一次回退文件写。
+ *
+ * 合并到一次异步写：域未就绪时每次选中、展开或拖动都会触发 {@link save}，同步
+ * `JSON.stringify` 整份文档加 `writeFileSync` 会把这些交互变成可感知的卡顿。
+ * 进程退出时由 {@link flushLegacyWrite} 补上最后一次。
+ *
+ * @param doc - 待写的文档。
+ * @returns 无。
+ */
+function scheduleLegacyWrite(doc: StateDocument): void {
+	if (legacyWriteTimer !== null) clearTimeout(legacyWriteTimer);
+	legacyWriteTimer = setTimeout(() => {
+		legacyWriteTimer = null;
+		writeLegacyFile(doc);
+	}, LEGACY_WRITE_COALESCE_MS);
+	if (typeof legacyWriteTimer.unref === 'function') legacyWriteTimer.unref();
+}
+
+/**
+ * 立即写出排队的回退文件；没有排队时不做任何事。
+ *
+ * @returns 无。
+ */
+export function flushLegacyWrite(): void {
+	if (legacyWriteTimer === null) return;
+	clearTimeout(legacyWriteTimer);
+	legacyWriteTimer = null;
+	if (stateDoc !== null) writeLegacyFile(stateDoc);
+}
+
+/* 合并窗口会推迟落盘：进程退出前补上最后一次，避免窗口内的改动丢失。 */
+process.once('exit', () => { flushLegacyWrite(); });
 
 /**
  * 把内存文档交给域落盘。
@@ -1040,6 +1080,8 @@ export function readSnapshot(): {
  * @returns 无。
  */
 export function resetStateCache(): void {
+	// 排队的回退文件写要先落盘：重置会丢掉内存文档，未落盘的那一份就读不回来了。
+	flushLegacyWrite();
 	stateDoc = null;
 	legacyPath = null;
 	domainGlobal = null;

@@ -5,8 +5,9 @@
  * 仓库写事件都在本模块。上层的工作区操作与子模块操作共用这里的 {@link runGit}。
  */
 import { cancellableKeys, runCollect, terminateAllChildren, terminateCancellable } from './host-runtime.js';
-import { countSpawnInScope } from './api/refresh-scope.js';
+import { countSpawnInScope, currentAbortSignal } from './api/refresh-scope.js';
 import { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt } from './submodule-failure.js';
+import { createLimiter } from './limiter.js';
 import { logDebug, logInfo, logTrace, logWarn } from './logger.js';
 import { failureLogTail } from './log-format.js';
 import { errorText } from '../shared/error-text.js';
@@ -354,26 +355,41 @@ function kindOf(args: readonly string[]): GitOperationKind {
 const CALL_WINDOW_MS = 1000;
 const CALL_WARN_THRESHOLD = 100;
 const CALL_WARN_COOLDOWN_MS = 10000;
+
+/** 调用率诊断的采样间隔：每这么多次 git 调用才取一次调用栈。 */
+const CALL_SAMPLE_EVERY = 20;
+
+/** 已观察到的 git 调用数；采样判据按它取模。 */
+let callSample = 0;
+
 const callTimestamps = new Map<string, number[]>();
 const lastWarnAt = new Map<string, number>();
 
 /**
  * 记一次调用；超阈值时按调用点输出一条告警。
  *
+ * 这是诊断代码，不是热路径的职责：取调用栈要构造 `Error` 并切分字符串，按每次 git 调用执行
+ * 会成为可观的开销。因此每 {@link CALL_SAMPLE_EVERY} 次才真正采样一次，计数按采样次数换算。
+ *
  * @param args - 完整参数数组。
  * @returns 无。
  */
 function checkCallRate(args: readonly string[]): void {
+	callSample += 1;
+	if (callSample % CALL_SAMPLE_EVERY !== 0) return;
 	const caller = new Error().stack?.split('\n')[3]?.trim() ?? 'unknown';
 	const now = Date.now();
 	const recent = (callTimestamps.get(caller) ?? []).filter((at) => now - at < CALL_WINDOW_MS);
 	recent.push(now);
+	// 调用点数有界（按源码里的调用点计），但长会话里仍可能积累到上百条：超限时整表重置。
+	if (callTimestamps.size > 64 && !callTimestamps.has(caller)) callTimestamps.clear();
 	callTimestamps.set(caller, recent);
-	if (recent.length < CALL_WARN_THRESHOLD) return;
+	// 阈值按采样次数折算回真实调用数：采样间隔为 N 时，M 个样本对应 M×N 次调用。
+	if (recent.length * CALL_SAMPLE_EVERY < CALL_WARN_THRESHOLD) return;
 	const warnedAt = lastWarnAt.get(caller) ?? 0;
 	if (now - warnedAt < CALL_WARN_COOLDOWN_MS) return;
 	lastWarnAt.set(caller, now);
-	logWarn('git', `git 调用过于频繁（1 秒内 ${String(recent.length)} 次），调用点 ${caller}：git ${describeGitArgs(args)}`);
+	logWarn('git', `git 调用过于频繁（1 秒内约 ${String(recent.length * CALL_SAMPLE_EVERY)} 次），调用点 ${caller}：git ${describeGitArgs(args)}`);
 }
 
 /** 只读子命令的结果缓存：键为仓库与参数，值为结果与过期时间。 */
@@ -527,6 +543,30 @@ function invalidateRepo(repo: string): void {
 const inFlightGit = new Map<string, Promise<GitResult>>();
 
 /**
+ * 只读命令的全局并发上限。
+ *
+ * 发现、补齐与同步三处扇出会同时压上大量文件系统读与 git 子进程，而 libuv 线程池只有 4 个
+ * 线程。上限取 8：够覆盖一次多仓库刷新，又不至于让等待队列长到用户可感知。写命令不入此闸门。
+ */
+const READ_CONCURRENCY = 8;
+
+/** 只读命令的全局闸门。 */
+const readGate = createLimiter(READ_CONCURRENCY);
+
+/**
+ * 作废一个仓库的只读结果缓存。
+ *
+ * 供「按外部变化作废全部缓存」的调用方使用：写命令的失效在 {@link runGit} 里已经自动发生，
+ * 但插件之外的写（别的进程、编辑器、外部命令）不经过执行层，只有显式调用才能让这一层跟上。
+ *
+ * @param repo - 仓库路径。
+ * @returns 无。
+ */
+export function invalidateReadCache(repo: string): void {
+	invalidateRepo(normalizeRepo(repo));
+}
+
+/**
  * 仓库写操作的观察者：参数为仓库路径（调用方给出的原样写法）。
  *
  * 面板订阅它来即时反映别的会话、别的工作区或外部进程对同一仓库的改动 —— 那些改动不产生
@@ -635,16 +675,22 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 		if (pending !== undefined) return pending;
 	}
 
-	// 只记录不阻断：并发限制会把正常的多仓库刷新串行化，稀疏化靠刷新侧的门控与冷却。
+	// 只记录不阻断的调用率诊断：采样，见 checkCallRate。
 	checkCallRate(args);
 	const operation = startOperation(repo, kindOf(args));
-	const task = (async (): Promise<GitResult> => {
+	/*
+	 * 只读命令的首次执行过全局闸门：发现、补齐与同步三处扇出会同时压上数百个 `stat` 与几十个
+	 * git，而 libuv 线程池只有 4 个线程。在途复用命中时直接返回，不占额度。写命令不入队：
+	 * 它们互不冲突，串行化会让多仓库刷新停摆。
+	 */
+	const run = async (): Promise<GitResult> => {
 		try {
 			return await spawnGit(args, cwd, options.cancelKey);
 		} finally {
 			endOperation(repo, operation);
 		}
-	})();
+	};
+	const task = readOnly ? readGate(run) : run();
 
 	// 写操作先失效该仓库的只读缓存：否则「写 → 立刻读」的序列会命中写前缓存。
 	// 所有 git 调用都经这里，因此无需在二十余处写操作里各自挂失效。
@@ -769,15 +815,20 @@ export function isProbeCommand(args: readonly string[]): boolean {
  * 不设时长上限：钩子由仓库自身的脚本决定时长，联网命令等不到响应时也不该由插件替用户
  * 判定放弃。挂住的命令由用户手动停止，见 {@link cancelGitOperation}。
  *
+ * 请求已中止时直接返回失败：已无人会读这一轮的输出。
+ *
  * @param args - 参数数组。
  * @param cwd - 工作目录。
  * @returns 子进程结果。
  */
 function spawnGit(args: readonly string[], cwd: string, cancelKey?: string): Promise<GitResult> {
+	const signal = currentAbortSignal();
+	if (signal?.aborted === true) return Promise.resolve({ code: -1, stdout: '', stderr: '请求已中止' });
 	countSpawnInScope();
 	return runCollect({
 		command: 'git', args, cwd, env: gitEnvironment(isReadOnly(args)),
 		...(cancelKey === undefined ? {} : { cancelKey }),
+		...(signal === undefined ? {} : { abortSignal: signal }),
 	});
 }
 

@@ -14,6 +14,7 @@ export type { GitResult, GitOptions, GitOperationKind, WriteSurface } from './gi
 export {
 	gitEnvironment, killRunningGit, isGitIdle, isLocalSettled, whenGitIdle, whenLocalSettled,
 	onRepositoryWrite, notifyRepositoryWrite, runGit, describeGitArgs, isProbeCommand, gitOrThrow,
+	invalidateReadCache,
 } from './git-exec.js';
 export type { WorkingTreeEntry, StatusRecord, WorkingTreeSnapshot } from './status-parse.js';
 export { STATUS_LIMIT, forEachStatusRecord, parseStatus, parseStatusSnapshot } from './status-parse.js';

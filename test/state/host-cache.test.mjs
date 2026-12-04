@@ -7,12 +7,11 @@ import { parallel } from '../harness.mjs';
 
 const cache = await importHostModule('source-control/host-cache.js');
 
-/** 一组默认的提交图取数参数。 */
+/** 一组默认的提交图取数参数。偏移不参与缓存键，因此不出现在参数里。 */
 function graphParams(overrides = {}) {
 	return {
 		head: 'aaa',
 		maxCommits: 100,
-		skip: 0,
 		ordering: 'topo',
 		showTags: true,
 		showRemoteBranches: true,
@@ -70,16 +69,17 @@ parallel('宿主缓存', (t) => {
 
 	t.test('提交图窗口：命中即最近使用，容量淘汰落在最久未用的一项', () => {
 		cache.clearHostCache();
-		const limit = 64;
+		// 窗口按「仓库 + 取数参数」区分；这里用 maxCommits 造出容量上限那么多条不同的窗口。
+		const limit = 8;
 		for (let index = 0; index < limit; index += 1) {
-			cache.writeGraph('/repo/a', graphParams({ skip: index }), graphValue(`h${index}`));
+			cache.writeGraph('/repo/a', graphParams({ maxCommits: 10 + index }), graphValue(`h${index}`));
 		}
 		// 命中第一项，使其成为最近使用。
-		assert.notEqual(cache.readGraph('/repo/a', graphParams({ skip: 0 })), undefined);
+		assert.notEqual(cache.readGraph('/repo/a', graphParams({ maxCommits: 10 })), undefined);
 		// 再写入一项，淘汰应落在第二项而不是第一项。
-		cache.writeGraph('/repo/a', graphParams({ skip: limit }), graphValue('hnew'));
-		assert.notEqual(cache.readGraph('/repo/a', graphParams({ skip: 0 })), undefined, '刚访问过的窗口保留');
-		assert.equal(cache.readGraph('/repo/a', graphParams({ skip: 1 })), undefined, '最久未用的窗口被淘汰');
+		cache.writeGraph('/repo/a', graphParams({ maxCommits: 10 + limit }), graphValue('hnew'));
+		assert.notEqual(cache.readGraph('/repo/a', graphParams({ maxCommits: 10 })), undefined, '刚访问过的窗口保留');
+		assert.equal(cache.readGraph('/repo/a', graphParams({ maxCommits: 11 })), undefined, '最久未用的窗口被淘汰');
 	});
 
 	t.test('invalidateRepo：只清目标仓库，别的仓库保留', () => {

@@ -203,14 +203,7 @@ export function SettingsPanel({
 				onChange: (autoFetchPeriod) => { patch({ autoFetchPeriod }); },
 			}),
 			React.createElement(NumberRow, {
-				label: '校对间隔·页签可见（秒）',
-				value: settings.pollActiveSeconds,
-				min: FALLBACK_POLL_SECONDS_MIN,
-				max: FALLBACK_POLL_SECONDS_MAX,
-				onChange: (pollActiveSeconds) => { patch({ pollActiveSeconds }); },
-			}),
-			React.createElement(NumberRow, {
-				label: '校对间隔·页签不可见（秒）',
+				label: '校对间隔（秒）',
 				value: settings.pollIdleSeconds,
 				min: FALLBACK_POLL_SECONDS_MIN,
 				max: FALLBACK_POLL_SECONDS_MAX,

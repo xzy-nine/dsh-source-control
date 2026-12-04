@@ -194,7 +194,6 @@ function GitGraphTab(props) {
 		onRevealPath: revealPath,
 		pickDirectory,
 		runInTerminal,
-		getSessions: props.getSessions,
 		onScreen,
 	});
 }
@@ -1064,7 +1063,6 @@ export function apply(ctx) {
 	};
 	const gitGraphTab = (props) => React.createElement(GitGraphTab, {
 		...props,
-		getSessions: () => ctx.get?.('sessions'),
 		revealPath,
 		uiWorkspace: ctx.get?.('uiWorkspace'),
 		terminals: ctx.get?.('webTerminals'),

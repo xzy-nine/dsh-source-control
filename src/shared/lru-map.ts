@@ -117,12 +117,32 @@ export class LruMap<K, V> {
 		return this.entries.keys();
 	}
 
-	/** 淘汰到 `ceil(limit * ratio)`。 */
-	private trim(): void {
-		const target = Math.max(1, Math.ceil(this.maxSize * this.ratio));
+	/**
+	 * 按键的新旧顺序（旧到新）遍历条目。
+	 *
+	 * 供按值预算做淘汰的调用方使用：`keys()` 只能拿到键，淘汰时还要按值算总量。
+	 *
+	 * @returns 条目的迭代器。
+	 */
+	entriesForBudget(): IterableIterator<[K, V]> {
+		return this.entries.entries();
+	}
+
+	/**
+	 * 淘汰到给定条目数。
+	 *
+	 * 目标条目数在进入循环前取定，删够即停：与逐项重算等价，但只走一遍迭代器。
+	 *
+	 * @param target - 目标条目数；不小于当前条目数时不做任何事。
+	 * @returns 无。
+	 */
+	trim(target: number = Math.max(1, Math.ceil(this.maxSize * this.ratio))): void {
+		if (this.entries.size <= target) return;
+		let remove = this.entries.size - target;
 		for (const key of this.entries.keys()) {
-			if (this.entries.size <= target) return;
+			if (remove <= 0) return;
 			this.entries.delete(key);
+			remove -= 1;
 		}
 	}
 }

@@ -28,8 +28,8 @@ import type { BusyEntry, Commit, PanelState, Settings } from '../shared/types.ts
 import type { PanelStateAccess } from './panel-state-access.ts';
 import type { GraphData } from '../api/index.ts';
 import {
-	dropGraphWindows, dropRenderedGraph, getActiveGraphRepo, nextRefreshId, rememberPanelState, rememberRepoInfo,
-	rememberedPanelState, rememberedRepoInfo, setActiveGraphRepo,
+	dropGraphWindows, dropRenderedGraph, getActiveGraphRepo, nextRefreshId, rememberPanelState, rememberedFieldsOf,
+	rememberRepoInfo, rememberedPanelState, rememberedRepoInfo, setActiveGraphRepo,
 } from './graph-window-cache.ts';
 import type { KnownRepoInfo } from './graph-window-cache.ts';
 
@@ -146,7 +146,7 @@ function mergedGraphState(
 	return {
 		...settled, phase: 'ready', entriesPhase: 'ready', error: null,
 		operation: snapshot.operation, entriesTruncated: snapshot.truncated,
-		commits: commitsSame ? settled.commits : mergeCommits(settled.commits, commits),
+		commits: commitsSame ? settled.commits : mergeWithTail(settled.commits, commits),
 		head: graph.head,
 		...branchFieldsOf(snapshot),
 		more: graph.moreCommitsAvailable, nextSkip: graph.nextSkip,
@@ -156,6 +156,51 @@ function mergedGraphState(
 		detail: next.detail,
 	};
 }
+
+/**
+ * 把一轮取回的窗口并入已有提交列表，保留窗口之外已加载的尾部。
+ *
+ * 窗口被夹到 {@link WINDOW_MAX} 后，对账刷新只重取这一段前缀；增量追加取回的那部分不在这份
+ * 响应里。响应是窗口的权威内容，尾部按前缀关系拼回。
+ *
+ * 只在窗口仍是上一份列表的前缀时保留尾部：历史被改写（提交、变基、重置）后尾部已不属于这份
+ * 历史，拼回去会让图形区接上一段不存在的父提交。
+ *
+ * @param previous - 上一份列表。
+ * @param window - 本轮取回的窗口。
+ * @returns 合并后的列表；未变化的提交复用上一份的对象。
+ */
+function mergeWithTail(previous: readonly Commit[], window: readonly Commit[]): Commit[] {
+	const windowed = mergeCommits(previous, window);
+	if (previous.length <= window.length) return windowed;
+	const isPrefix = window.every((commit, index) => previous[index]?.hash === commit.hash);
+	if (!isPrefix) return windowed;
+	return [...windowed, ...previous.slice(window.length)];
+}
+
+/**
+ * 记一条刷新耗时。
+ *
+ * @param level - 日志级别。
+ * @param label - 刷新的种类描述。
+ * @param repo - 仓库路径。
+ * @param startedAt - 开始时刻（毫秒）。
+ * @returns 无。
+ */
+function logRefreshDone(level: 'I' | 'D', label: string, repo: string, startedAt: number): void {
+	logClient(level, 'refresh', `${label}，仓库 ${repo}，耗时 ${String(Date.now() - startedAt)} ms`);
+}
+
+/**
+ * 一次整窗取数的提交数上限。
+ *
+ * 与宿主 `api/graph.ts` 的 `MAX_WINDOW` 同值：上限内按整窗替换取数，超过它的部分按增量追加取。
+ * 整窗替换让缓存条目数不随翻页增长；超过上限后继续整窗会让每次触底的代价随滚动线性上升。
+ */
+const WINDOW_MAX = 2000;
+
+/** 增量追加时一页的条数。 */
+const PAGE_SIZE = 200;
 
 /**
  * 对账刷新与轮询补取要请求的提交窗口。
@@ -168,12 +213,14 @@ function mergedGraphState(
  * （宿主插入的贮藏行被当成日志记录），窗口大小因此逐轮变化；而窗口大小是宿主提交图窗口缓存键的
  * 一部分，每一轮因此都是未命中并真的重跑一次 git log，列表末尾还会多出一条旧提交，图形区整体重算。
  *
+ * 窗口大小夹到 `WINDOW_MAX`：超过它的部分由增量追加承担，对账刷新只重取这一段前缀。
+ *
  * @param maxCommits - 已加载的提交数上限。
  * @param nextSkip - 宿主给出的下一页偏移，即已加载的日志记录数。
  * @returns 本次请求的提交数上限。
  */
 function reconcileWindow(maxCommits: number, nextSkip: number): number {
-	return Math.max(maxCommits, nextSkip);
+	return Math.min(WINDOW_MAX, Math.max(maxCommits, nextSkip));
 }
 
 /**
@@ -204,10 +251,13 @@ export function useGraphData({
 	filter = DEFAULT_REF_FILTER, branchBase = null, headHint = null, upstreamHint = null, upstreamRefHint = null,
 }: UseGraphDataOptions): UseGraphDataResult {
 	/*
-	 * 初始状态直接取该仓库上一次的结果。
+	 * 初始状态取该仓库上一次渲染的标量字段。
 	 *
 	 * 侧栏页签按会话存储，切换会话会让面板整体重新挂载；从空占位开始会先闪一次占位，
 	 * 表现为「切换会话要重新加载」。
+	 *
+	 * 只复用标量：提交与条目列表不进客户端缓存（那是整份数据副本），因此重新挂载时列表从空开始，
+	 * 由首轮取数填充；分支、HEAD 与选中项直接沿用，界面不会退回占位。
 	 *
 	 * 没有渲染态时用调用方给出的分支与上游作为首帧取值：自动筛选据此在第一轮就带上起点，
 	 * 无需先取全部引用即可取数。
@@ -216,9 +266,11 @@ export function useGraphData({
 		const remembered = workingTreePath === null ? undefined : rememberedPanelState(workingTreePath);
 		if (remembered !== undefined) {
 			return {
-			...remembered,
-			headHash: remembered.headHash ?? null, upstream: remembered.upstream ?? null, upstreamRef: remembered.upstreamRef ?? null,
-		};
+				...remembered,
+				phase: 'loading', entriesPhase: 'loading', error: null,
+				commits: [], entries: [], entriesTruncated: false, detail: null, busy: [],
+				remotes: [], foreignBranches: [], background: [],
+			};
 		}
 		return {
 			phase: 'loading', entriesPhase: 'loading', error: null, commits: [], head: headHint, headHash: null, upstream: upstreamHint, upstreamRef: upstreamRefHint,
@@ -366,9 +418,27 @@ export function useGraphData({
 		 */
 		const background = mode === 'reconcile';
 		if (background) setState((previous) => beginBackground(beginBackground(previous, 'graph'), 'entries'));
-		if (mode === 'full') {
+		/**
+		 * 清空取数结果。
+		 *
+		 * `entries` 为真时连条目、分支与上游一起清（换仓库与全量刷新）；为假时只清提交列表，
+		 * 分支与上游保持原值 —— 它们正是取数起点的输入，清掉会让起点翻转、再触发一轮多余刷新。
+		 */
+		const clearGraph = (entries: boolean): void => {
 			setState((previous) => ({
-				...previous, phase: 'loading', entriesPhase: 'loading', error: null, commits: [], entries: [], detail: null, selectedHash: null,
+				...previous, phase: 'loading', error: null,
+				commits: [], detail: null, selectedHash: null, more: false, nextSkip: 0,
+				...(entries ? { entriesPhase: 'loading', entries: [], head: null, headHash: null, upstream: null, upstreamRef: null } : {}),
+			}));
+		};
+		if (mode === 'full') {
+			/*
+			 * 全量刷新只清提交列表与条目，不动分支与上游：它们不会因为一次刷新而变化，清掉会让
+			 * 取数起点从「当前分支」翻成「全部引用」，从而再发一轮请求。
+			 */
+			setState((previous) => ({
+				...previous, phase: 'loading', entriesPhase: 'loading', error: null,
+				commits: [], entries: [], detail: null, selectedHash: null, more: false, nextSkip: 0,
 			}));
 		} else if (repoChanged) {
 			/*
@@ -379,23 +449,14 @@ export function useGraphData({
 			 * 内容，用户会把它当成新仓库的数据。分支、上游与 HEAD 一并清掉：它们是上一个仓库
 			 * 的事实，取数起点已按新仓库的提示单独算过。
 			 */
-			setState((previous) => ({
-				...previous,
-				phase: 'loading', entriesPhase: 'loading', error: null,
-				commits: [], entries: [], head: null, headHash: null, upstream: null, upstreamRef: null, more: false, nextSkip: 0,
-				detail: null, selectedHash: null,
-			}));
+			clearGraph(true);
 		} else if (branchesChanged) {
 			/*
 			 * 换筛选或换分支：提交列表按新的引用起点重取，旧列表对新起点没有意义。
 			 * 只清图形区，更改区与条目不受筛选影响，保留可省一次重绘；分支与上游要保持原值，
 			 * 它们正是取数起点的输入。
 			 */
-			setState((previous) => ({
-				...previous, phase: 'loading', error: null,
-				commits: [], more: false, nextSkip: 0,
-				detail: null, selectedHash: null,
-			}));
+			clearGraph(false);
 		} else {
 			setState((previous) => ({ ...previous, error: null }));
 		}
@@ -462,7 +523,7 @@ export function useGraphData({
 				settled: background ? endBackground(endBackground(previous, 'graph'), 'entries') : previous,
 				detail: mode === 'full' ? null : previous.detail,
 			}));
-			logClient('I', 'refresh', `${mode === 'full' ? '主动刷新' : '对账刷新'}完成，仓库 ${workingTreePath}，耗时 ${String(Date.now() - startedAt)} ms`);
+			logRefreshDone('I', mode === 'full' ? '主动刷新完成' : '对账刷新完成', workingTreePath, startedAt);
 		} catch (error) {
 			if (generation !== generationRef.current || controller.signal.aborted) return;
 			// 完整刷新两路都走过，两处分区一并收回。
@@ -504,7 +565,7 @@ export function useGraphData({
 			if (controller.signal.aborted || repo !== loadedRepoRef.current) return;
 			setState((previous) => mergeSnapshot(endBackground(previous, 'entries'), snapshot));
 	
-			logClient('D', 'refresh', `只取工作区快照完成，仓库 ${repo}，耗时 ${String(Date.now() - startedAt)} ms`);
+			logRefreshDone('D', '只取工作区快照完成', repo, startedAt);
 		} catch (error) {
 			// 与成功分支同一判据：换仓库后该失败属于旧请求，不影响当前仓库。
 			if (controller.signal.aborted || repo !== loadedRepoRef.current) return;
@@ -562,9 +623,13 @@ export function useGraphData({
 	/**
 	 * 追加下一页。
 	 *
-	 * 偏移分页：下一页的起点是已加载条数。客户端保留从最新提交开始的完整前缀，因此向上滚动不需要
-	 * 再取数 —— 反向取回只在「从头部淘汰」时才需要，而这里不做淘汰。窗口缓存由宿主维护，
-	 * 回看已取过的一段不重跑 git。
+	 * 两种取数路径按窗口大小切换：
+	 * - 窗口未超过 {@link WINDOW_MAX}：从起点重取整个更大的窗口并整窗替换。宿主缓存因此只有
+	 *   一仓库一条整窗条目，条目数不随翻页增长。
+	 * - 窗口已超过它：按宿主给出的 `nextSkip` 增量追加一页，响应不写宿主缓存。
+	 *
+	 * 两条路径都保留从最新提交开始的完整前缀，因此向上滚动不需要再取数。客户端不自建数据缓存，
+	 * 整窗命中与失效由宿主决定。
 	 *
 	 * @returns 无。
 	 */
@@ -582,9 +647,13 @@ export function useGraphData({
 		 */
 		const skip = stateRef.current.nextSkip;
 		const generation = generationRef.current;
+		/** 是否走增量追加：已加载的日志记录数已超过整窗上限，再整窗重取只会重复付出更大的代价。 */
+		const appending = skip >= WINDOW_MAX;
 		try {
 			// 翻页同样复用已知的远程与贮藏：宿主因此不必为标注远程分支与插入贮藏行补取仓库信息。
-			const graph = await loadGraph(workingTreePath, graphRequest(workingTreePath, maxCommits, settings, skip, branchesRef.current));
+			const graph = await loadGraph(workingTreePath, appending
+				? graphRequest(workingTreePath, PAGE_SIZE, settings, skip, branchesRef.current)
+				: graphRequest(workingTreePath, Math.min(WINDOW_MAX, skip + PAGE_SIZE), settings, undefined, branchesRef.current));
 			if (generation !== generationRef.current) return;
 			setState((current) => {
 				const known = new Set(current.commits.map((commit) => commit.hash));
@@ -600,10 +669,22 @@ export function useGraphData({
 					if (!current.more) return current;
 					return { ...current, more: false, nextSkip: graph.nextSkip };
 				}
+				/*
+				 * 整窗路径用响应整份替换（窗口本身就是完整前缀，`fresh` 只用于判断是否真有新数据）；
+				 * 增量路径把新页接到已加载前缀之后。
+				 *
+				 * 未提交伪提交行由客户端补出，宿主不会回投，因此整窗替换时要把它留在列表首位。
+				 * 两条路径都用 `mergeCommits` 让未变化的提交复用上一份对象，泳道布局因此不重算。
+				 */
+				const pseudo = current.commits.filter((commit) => commit.hash === '*');
+				const merged = appending
+					? mergeCommits(current.commits, [...current.commits, ...fresh])
+					: mergeCommits(current.commits, [...pseudo, ...graph.commits]);
 				return {
 					...current,
-					commits: mergeCommits(current.commits, [...current.commits, ...fresh]),
-					more: graph.moreCommitsAvailable,
+					commits: merged,
+					// 窗口被宿主夹到上限即停止继续翻页：再往下取只会重复同样的代价。
+					more: graph.moreCommitsAvailable && !graph.windowLimitReached,
 					nextSkip: graph.nextSkip,
 					// 翻页同样带回当前工作树的占用分支：新增提交上可能挂着这些分支。
 					foreignBranches: branchNamesEqual(current.foreignBranches, graph.foreignBranches)
@@ -623,14 +704,19 @@ export function useGraphData({
 	React.useEffect(() => { busyRef.current = state.busy; }, [state.busy]);
 
 	/*
-	 * 记下最近一次渲染的面板状态：切换会话会让面板重新挂载，下次进入同一仓库时先呈现它，
-	 * 不必从占位重新取数。只在有仓库且已有数据时记，避免把占位状态写进缓存。
-	 * 进行中的操作不随重新挂载延续，因此保存前清空它们。
+	 * 记下最近一次渲染的标量状态：切换会话会让面板重新挂载，下次进入同一仓库时先呈现它。
+	 * 只在有仓库且已有数据时记，避免把占位状态写进缓存。
+	 *
+	 * 依赖取标量而不是整个 `state`：`state` 每次刷新都换引用，按它触发会让这里每轮都执行一次
+	 * 无意义的写入。
 	 */
+	const rememberedFields = React.useMemo(() => rememberedFieldsOf(state),
+		[state.head, state.headHash, state.upstream, state.upstreamRef, state.ahead, state.behind, state.more,
+			state.nextSkip, state.selectedHash, state.operation, state.lastRefreshAt]);
 	React.useEffect(() => {
 		if (workingTreePath === null || state.phase !== 'ready') return;
-		rememberPanelState(workingTreePath, { ...state, busy: [] }, maxCommits);
-	}, [workingTreePath, state, maxCommits]);
+		rememberPanelState(workingTreePath, rememberedFields, maxCommits);
+	}, [workingTreePath, rememberedFields, maxCommits, state.phase]);
 
 	/*
 	 * 已加载条目的签名：兜底轮询只按它比较。按 `entries` 引用记忆化 —— 上万条路径逐条拼接

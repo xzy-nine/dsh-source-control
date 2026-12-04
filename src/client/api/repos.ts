@@ -197,6 +197,12 @@ export interface GraphData {
 	 * 仅在为真时才把远程与贮藏记为已知值：读取失败时记下会把失败当事实固化到下一次写操作。
 	 */
 	readonly infoKnown: boolean;
+	/**
+	 * 取数参数是否被宿主夹到上限。
+	 *
+	 * 为真时提交窗口已到上限，客户端据此停止继续翻页：再往下取只会重复同样的代价。
+	 */
+	readonly windowLimitReached: boolean;
 }
 
 /** 提交图读取选项。 */
@@ -307,6 +313,7 @@ export async function loadGraph(cwd: string, {
 			? (commitsPayload.foreignBranches as unknown[]).filter((name): name is string => typeof name === 'string')
 			: [],
 		infoKnown: fetched !== null && fetched.error === null,
+		windowLimitReached: commitsPayload.windowLimitReached === true,
 	};
 }
 /** 引用类型到展示词。 */

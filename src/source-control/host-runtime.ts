@@ -213,6 +213,13 @@ export interface CollectSpec {
 	 * 只能由宿主退出统一终止。
 	 */
 	readonly cancelKey?: string | undefined;
+	/**
+	 * 外部中止信号。
+	 *
+	 * 请求方断开时终止该子进程：客户端每次刷新都会中止上一轮请求，不传播会让宿主留下成批的
+	 * 孤儿工作。与超时信号合并使用。
+	 */
+	readonly abortSignal?: AbortSignal | undefined;
 }
 
 /**
@@ -265,6 +272,13 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 			controller.abort();
 		}, spec.timeoutMs);
 	}
+	// 外部中止（请求方断开）与超时共用一个控制器：两者都要终止同一个受管范围。
+	const external = spec.abortSignal;
+	const onExternalAbort = (): void => { controller.abort(); };
+	if (external !== undefined) {
+		if (external.aborted) controller.abort();
+		else external.addEventListener('abort', onExternalAbort, { once: true });
+	}
 	let handle: ReturnType<SubprocessLike['spawn']>;
 	try {
 		handle = subprocess.spawn({
@@ -300,6 +314,10 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 				stderr: stderr.text !== '' ? stderr.text : (spec.timeoutMessage ?? `${spec.command} 超时未结束`),
 			};
 		}
+		// 请求方已断开：这一轮的输出不会再有人读，按失败回投，调用方据此停止后续步骤。
+		if (external?.aborted === true) {
+			return { code: -1, stdout: stdout.text, stderr: stderr.text !== '' ? stderr.text : '请求已中止' };
+		}
 		// 输出被截断时按失败处理：git 的解析需要完整输出，截断的尾部会给出错误的提交图。
 		if (stdout.lossy || stderr.lossy) {
 			return {
@@ -312,6 +330,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 		return failedResult(error);
 	} finally {
 		if (timer !== undefined) clearTimeout(timer);
+		external?.removeEventListener('abort', onExternalAbort);
 		liveHandles.delete(handle);
 		if (registered !== undefined) {
 			registered.delete(handle);

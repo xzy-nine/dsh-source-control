@@ -200,6 +200,54 @@ async function settle(harness, ms) {
 	await harness.act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 }
 
+/**
+ * 反复推进直到面板相位收敛到 ready。
+ *
+ * 首屏会因取数起点变化再发一轮请求（分支与上游从首轮快照回填），因此就绪时刻取决于取数轮数，
+ * 固定等待会在轮数变化时失效。
+ *
+ * @param harness - 挂载句柄。
+ * @param timeoutMs - 等待上限。
+ * @returns 就绪时为 true。
+ */
+/**
+ * 推进到「不再有待处理的刷新」为止。
+ *
+ * 取数起点（分支与上游）在首轮快照回填后会变一次，因此挂载后可能连发两轮请求。断言前必须等到
+ * 请求数不再增长，否则并发的两轮会混在一起。
+ *
+ * @param harness - 挂载句柄。
+ * @param quietMs - 判定静默的时长。
+ * @param timeoutMs - 等待上限。
+ * @returns 静默时为 true。
+ */
+async function settleQuiescent(harness, quietMs = 400, timeoutMs = 6000) {
+	const deadline = Date.now() + timeoutMs;
+	let seen = harness.calls.length;
+	let quietSince = Date.now();
+	while (Date.now() < deadline) {
+		await settle(harness, 50);
+		if (harness.calls.length !== seen) {
+			seen = harness.calls.length;
+			quietSince = Date.now();
+			continue;
+		}
+		if (Date.now() - quietSince >= quietMs) return true;
+	}
+	return false;
+}
+
+async function settleUntilReady(harness, timeoutMs = 4000) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		// 还要等后台登记清空：就绪后仍可能有一轮对账刷新在途。
+		const state = harness.latest.state;
+		if (state.phase === 'ready' && state.background.length === 0) return true;
+		await settle(harness, 50);
+	}
+	return false;
+}
+
 test('提交图在途时触发只取快照的刷新：phase 仍收敛到 ready', { skip }, async () => {
 	/*
 	 * 延迟必须在挂载之前设好：首屏请求在 render 期间发出，挂载完成时若首屏已就绪，`phase` 已是
@@ -281,8 +329,9 @@ test('reconcile 刷新：后台刷新登记在取数期间非空、结束后清�
 
 test('full 刷新：不走后台登记，改用 phase 呈现', { skip }, async () => {
 	const harness = await mount({ loadCommits: 200 });
-	await settle(harness, 600);
+	await settleUntilReady(harness);
 	assert.equal(harness.latest.state.phase, 'ready');
+	await settleQuiescent(harness);
 	await harness.act(async () => { void harness.latest.refresh('full'); });
 	assert.equal(harness.latest.state.phase, 'loading', 'full 模式应置加载态');
 	assert.deepEqual(harness.latest.state.background, [], 'full 模式不应登记后台刷新');
@@ -293,7 +342,7 @@ test('full 刷新：不走后台登记，改用 phase 呈现', { skip }, async (
 
 test('只取快照的刷新：登记 entries 作用面', { skip }, async () => {
 	const harness = await mount({ loadWorkingTreeSnapshot: 200 });
-	await settle(harness, 600);
+	await settleUntilReady(harness);
 	await harness.act(async () => { void harness.latest.refreshEntries(); });
 	const scopes = harness.latest.state.background.map((entry) => entry.scope);
 	assert.deepEqual(scopes, ['entries'], '只应登记 entries');

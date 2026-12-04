@@ -1,13 +1,15 @@
 /**
- * 提交图的兜底轮询：覆盖事件窗口之外的写入（其它会话、其它工作区、编辑器、终端）。
+ * 提交图的兜底轮询：覆盖事件与目录句柄都发现不了的写入（编辑器保存、终端里的 git 命令）。
  *
- * 页签可见时按快档跑，不可见时退回慢档以省资源，切换时重建定时器。页签不可见、上一次未结束、
- * 面板正忙时跳过。
+ * 只有慢档。快档已删除：宿主侧的上下文事件（`fs/*-intent`）与仓库目录句柄已经覆盖 agent 自身
+ * 的写入和绝大多数 git 操作，再按 10 秒一轮跑 `git status` 只是重复付出同一份代价。
+ *
+ * 页签不可见、上一次未结束、面板正忙时跳过。
  */
 import React from 'react';
 import { invalidateHostCache, loadWorkingTreeSnapshot, type WorkingTreeSnapshot } from '../api/index.ts';
 import { entriesSignature } from './optimistic.ts';
-import { fallbackPollMs, shouldFallbackRefresh, stableObservationsRequired } from './change-events.ts';
+import { fallbackPollMs, shouldFallbackRefresh } from './change-events.ts';
 import { isReadBlocked } from './busy.ts';
 import { beginBackground, endBackground } from './refresh-status.ts';
 import { mergeSnapshot } from './graph-state.ts';
@@ -18,7 +20,7 @@ import type { BusyEntry, PanelState, Settings } from '../shared/types.ts';
 export interface UseGraphPollingOptions {
 	/** 当前工作树路径；未选中时为 null。 */
 	readonly workingTreePath: string | null;
-	/** 当前设置；只读取自动刷新开关与两档间隔。 */
+	/** 当前设置；只读取自动刷新开关与慢档间隔。 */
 	readonly settings: Settings;
 	/** 进行中的操作记录：面板正忙时跳过该轮。 */
 	readonly busyRef: React.MutableRefObject<readonly BusyEntry[]>;
@@ -35,8 +37,7 @@ export interface UseGraphPollingOptions {
 /**
  * 订阅兜底轮询。
  *
- * 稳定判定按档位取所需观测次数：快档一次读到与已加载不同的签名即重载，慢档仍要求连续两次
- * 读到同一份签名，避免克隆等长时间写盘期间反复拉取整棵目录树。
+ * 连续两次读到同一份签名才重载，避免克隆等长时间写盘期间反复拉取整棵目录树。
  *
  * 签名取自工作区快照：它与随后的重载读同一份数据，命中宿主侧同一份结果缓存。
  *
@@ -56,9 +57,6 @@ export function useGraphPolling({
 		let polling = false;
 		let lastSeen = '';
 		let seenCount = 0;
-		let skipCounter = 0;
-		let timerId: number | undefined;
-		let timerInterval = 0;
 
 		/** 已加载提交图的 HEAD：取自最近一轮快照。 */
 		const loadedHead = (): string | null => loadedHeadRef.current;
@@ -66,14 +64,6 @@ export function useGraphPolling({
 		const poll = (): void => {
 			// 联网操作不算阻塞：推送与抓取期间轮询照常读，读到的是本地一致状态。
 			if (cancelled.current || polling || document.visibilityState !== 'visible' || isReadBlocked(busyRef.current, workingTreePath)) return;
-			/*
-			 * 自适应跳过：连续读到同一签名时逐步跳过轮询，减少无变化的 git status 调用。
-			 * 签名一变即复位到全速。事件流仍是发现改动的主路径，跳过只影响兜底轮询。
-			 */
-			const skipRate = seenCount < 6 ? 1 : seenCount < 18 ? 2 : 3;
-			skipCounter += 1;
-			if (skipCounter < skipRate) return;
-			skipCounter = 0;
 			polling = true;
 			// 轮询读的也是工作区快照：与其它后台刷新同一套指示，取数期间给出反馈。
 			setState((previous) => beginBackground(previous, 'entries'));
@@ -86,11 +76,7 @@ export function useGraphPolling({
 					const previous = lastSeen;
 					seenCount = signature === previous ? seenCount + 1 : 1;
 					lastSeen = signature;
-					const active = document.visibilityState === 'visible';
-					const reload = active
-						? seenCount >= stableObservationsRequired(true) && signature !== loadedSigRef.current
-						: shouldFallbackRefresh(signature, previous, loadedSigRef.current, seenCount);
-					if (!reload) return;
+					if (!shouldFallbackRefresh(signature, previous, loadedSigRef.current, seenCount)) return;
 					/*
 					 * 轮询读到的是**工作区**签名，它只说明有文件改动，不说明引用或提交历史变了。
 					 * 区分两者的是 HEAD：只有 HEAD 移动（提交、检出、重置等）才需要重取提交图。
@@ -117,23 +103,11 @@ export function useGraphPolling({
 			})();
 		};
 
-		/** 按页签可见性取轮询间隔，间隔未变时保留原定时器。 */
-		const schedule = (): void => {
-			const active = document.visibilityState === 'visible';
-			const next = fallbackPollMs(active ? settings.pollActiveSeconds : settings.pollIdleSeconds, active);
-			if (timerId !== undefined && next === timerInterval) return;
-			if (timerId !== undefined) window.clearInterval(timerId);
-			timerInterval = next;
-			timerId = window.setInterval(poll, next);
-		};
-
-		const onVisibilityChange = (): void => { schedule(); };
-		document.addEventListener('visibilitychange', onVisibilityChange);
-		schedule();
+		const interval = fallbackPollMs(settings.pollIdleSeconds, false);
+		const timerId = window.setInterval(poll, interval);
 		return () => {
 			cancelled.current = true;
-			document.removeEventListener('visibilitychange', onVisibilityChange);
-			if (timerId !== undefined) window.clearInterval(timerId);
+			window.clearInterval(timerId);
 		};
-	}, [workingTreePath, reloadGraphOnly, settings.autoRefresh, settings.pollActiveSeconds, settings.pollIdleSeconds, busyRef, setState, loadedHeadRef]);
+	}, [workingTreePath, reloadGraphOnly, settings.autoRefresh, settings.pollIdleSeconds, busyRef, setState, loadedHeadRef]);
 }

@@ -101,12 +101,14 @@ function openFile(now: Date): void {
 /**
  * 立即写出一行。
  *
+ * 目录由 {@link openFile} 与 {@link splitFile} 各自建立，这里只追加：每行一次目录创建在
+ * 调试级别下会变成每行一次系统调用。
+ *
  * @param line - 已格式化的一行。
  */
 function writeLine(line: string): void {
 	if (filePath === null) return;
 	try {
-		mkdirSync(dirname(filePath), { recursive: true });
 		appendFileSync(filePath, `${line}\n`, 'utf8');
 	} catch {
 		/* 日志不可写不影响插件功能 */
@@ -154,6 +156,8 @@ function splitFile(now: Date): void {
 	let at = new Date(now.getTime());
 	while (fileNameOf(join(dayDir ?? logRoot(), logFileName(at))) === from) at = new Date(at.getTime() + 1000);
 	const next = join(dayDir ?? logRoot(), logFileName(at));
+	// 分片可能落到尚未创建的目录（日文件夹按启动时刻建立，跨日分片时目标目录还不存在）。
+	try { mkdirSync(dirname(next), { recursive: true }); } catch { /* 写失败由 writeLine 吞掉 */ }
 	const tail = markLine(now, `单份日志达到 ${String(LOG_FILE_CHAR_LIMIT)} 字符上限，在此分片，续见 ${fileNameOf(next)}`);
 	writeLine(tail);
 	filePath = next;

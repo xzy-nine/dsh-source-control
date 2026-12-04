@@ -1,186 +1,252 @@
 /**
- * 仓库结构监视的判据：监视目标生成与事件名过滤。
+ * 仓库监视的判据与句柄数：上下文事件折算、路径归属、句柄范围。
  *
- * 监视本身依赖文件系统事件，实机契约见 repo-watcher-live.test.mjs；这里只覆盖纯判据。
+ * 监视本身依赖文件系统事件，实机契约见 repo-watcher-live.test.mjs；这里覆盖纯判据与
+ * 「句柄只挂在 git 目录与工作区根」这一结构约束。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, watch as watchFs, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
-import { nodeBackedFs, nodeBackedSubprocess } from '../host-fixture.mjs';
+import { serial } from '../harness.mjs';
 
-/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
+/* 本文件的用例必须串行执行：宿主能力与监视句柄都是模块级单例 */
 
 const module = await importHostModule('source-control/repo-watcher.js');
-const { structureWatchTargets, isStructureChange, isRepositorySetChange, watchRepositories, closeRepositoryWatchers } = module;
+const {
+	closeRepositoryWatchers, muteRepositoryEvents, noteContextTouch, onRepositoryTreeChange,
+	onRepositoryWorktreeChange, repositoryOwningPath, watchRepositories, watchWorkspace,
+} = module;
 const runtime = await importHostModule('source-control/host-runtime.js');
+const { installHostCapabilities, resetHostCapabilities } = runtime;
 
-test('监视目标覆盖工作树登记、子模块声明与子模块父目录', () => {
-	const repo = join('root', 'repo');
-	const common = join(repo, '.git');
-	const targets = structureWatchTargets(repo, common, []);
-	const directories = targets.map((target) => target.directory);
-	assert.ok(directories.includes(common), '公共目录：worktrees 与 modules 的出现与消失');
-	assert.ok(directories.includes(repo), '仓库根：.gitmodules');
-	assert.equal(directories.length, 2, '未声明子模块时只有两个目标');
-});
+const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
-test('仓库根只按 .gitmodules 过滤，不含 .git', () => {
-	const repo = join('root', 'repo');
-	const common = join(repo, '.git');
-	const target = structureWatchTargets(repo, common, []).find((item) => item.directory === repo);
-	assert.deepEqual(target.names, ['.gitmodules']);
-	assert.equal(isStructureChange(target, '.git'), false, '.git 内部变化不得触发结构事件');
-	assert.equal(isStructureChange(target, '.gitmodules'), true);
-});
-
-test('不监视 worktrees 与 modules 目录自身', () => {
-	const repo = join('root', 'repo');
-	const common = join(repo, '.git');
-	const directories = structureWatchTargets(repo, common, []).map((target) => target.directory);
-	assert.ok(!directories.includes(join(common, 'worktrees')), 'worktrees 目录自身不作为目标');
-	assert.ok(!directories.includes(join(common, 'modules')), 'modules 目录自身不作为目标');
-});
-
-test('公共目录按 worktrees 与 modules 名字过滤', () => {
-	const repo = join('root', 'repo');
-	const common = join(repo, '.git');
-	const target = structureWatchTargets(repo, common, []).find((item) => item.directory === common);
-	assert.deepEqual(target.names, ['worktrees', 'modules']);
-	assert.equal(isStructureChange(target, 'worktrees'), true);
-	assert.equal(isStructureChange(target, 'modules'), true);
-	assert.equal(isStructureChange(target, 'index'), false);
-});
-
-test('声明的子模块带来其父目录的监视目标', () => {
-	const repo = join('root', 'repo');
-	const common = join(repo, '.git');
-	const submodule = join(repo, 'lib', 'dep');
-	const targets = structureWatchTargets(repo, common, [submodule]);
-	const parent = targets.find((target) => target.directory === join(repo, 'lib'));
-	assert.deepEqual(parent.names, ['dep'], '父目录按子模块目录名过滤');
-});
-
-test('没有 .gitmodules 时不生成子模块目标', () => {
-	const repo = join('root', 'repo');
-	const common = join(repo, '.git');
-	assert.equal(structureWatchTargets(repo, common, null).length, structureWatchTargets(repo, common, []).length);
-});
-
-test('名字不可知时按结构变化处理', () => {
-	const target = { directory: 'x', names: ['worktrees'] };
-	assert.equal(isStructureChange(target, null), true);
-});
-
-test('不限定名字的目标接受任意变化', () => {
-	const target = { directory: 'x', names: [] };
-	assert.equal(isStructureChange(target, 'anything'), true);
-});
-
-/* --- 工作区级判据：仓库集合是否可能已变 --- */
-
-test('已知仓库内部的 .git 事件不触发工作区级重新发现', async () => {
-	const repo = join('root', 'known-repo');
-	const before = await isRepositorySetChange(join(repo, '.git', 'index.lock'), 'rename', [repo]);
-	assert.equal(before, false, '普通 git 操作在 .git 下的写事件不得触发');
-	assert.equal(await isRepositorySetChange(join(repo, '.git'), 'change', [repo]), false);
-});
-
-test('未知仓库的 .git 事件触发工作区级重新发现', async () => {
-	const known = [join('root', 'known-repo')];
-	assert.equal(
-		await isRepositorySetChange(join('root', 'brand-new', '.git'), 'rename', known),
-		true,
-		'新建仓库的 .git 出现时该路径尚无句柄',
-	);
-});
-
-test('普通文件与普通目录的事件不触发工作区级重新发现', async () => {
-	const known = [join('root', 'known-repo')];
-	assert.equal(await isRepositorySetChange(join('root', 'notes.md'), 'rename', known), false);
-	assert.equal(await isRepositorySetChange(join('root', 'plain-dir'), 'rename', known), false, '普通目录没有 .git 条目');
-	assert.equal(await isRepositorySetChange(join('root', 'plain-dir'), 'change', known), false, 'change 事件只认 .git 路径');
-});
-
-test('已知仓库目录消失时触发工作区级重新发现', async () => {
-	const repo = join('root', 'known-repo');
-	assert.equal(await isRepositorySetChange(repo, 'rename', [repo]), true, '仓库目录被整体删除');
-	assert.equal(await isRepositorySetChange(join('root'), 'rename', [repo]), true, '仓库的祖先目录被删除');
-	assert.equal(await isRepositorySetChange(join('root', 'known-repo-other'), 'rename', [repo]), false, '同名前缀不算祖先');
-});
-
-test('名字缺失时按已知仓库是否仍存在判定', async () => {
-	// 删除目录树时 Windows 的递归句柄只报 change 而不给名字，只有这条信号可判断。
-	assert.equal(await isRepositorySetChange(null, 'change', []), false, '没有已知仓库时无从判断，不触发');
-	assert.equal(await isRepositorySetChange(null, 'change', [join('root', 'not-created')]), true, '已知仓库不存在');
-});
-
-test('关闭句柄失败只被吞掉，收尾照常完成', async () => {
-	/*
-	 * 关闭失败是常态：句柄可能已被对端关掉。收尾必须继续走完，且不得在关闭辅助里自调用
-	 * ——自调用会以栈溢出结束整个进程。
-	 */
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-close-'));
-	const repo = join(root, 'repo');
-	mkdirSync(repo, { recursive: true });
-	execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
-	const base = nodeBackedFs();
-	/** 已挂载的句柄数与故障关闭次数；挂载是异步的，用信号代替固定延时。 */
-	let registered = 0;
-	let closeCount = 0;
-	let onRegistered = () => {};
-	const failingFs = {
-		...base,
-		watch: async (target, changed, signal) => {
-			const close = await base.watch(target, changed, signal);
-			registered += 1;
-			onRegistered();
-			return async () => {
-				closeCount += 1;
-				await close();
-				throw new Error('句柄已关闭');
-			};
+/**
+ * 造一个只观察直接子项的 `ctx.fs`，并记录它挂过的目录。
+ *
+ * @returns 服务对象与它当前挂着的目录集合。
+ */
+function recordingFs() {
+	const handles = new Map();
+	const service = {
+		resolve: async (path) => ({ targetKey: path, displayPath: path }),
+		stat: async (target) => {
+			try {
+				const info = statSync(target.displayPath);
+				return { type: info.isDirectory() ? 'directory' : 'file', size: info.size };
+			} catch {
+				return undefined;
+			}
+		},
+		readText: async (target) => readFileSync(target.displayPath, 'utf8'),
+		listDir: async (target) => readdirSync(target.displayPath, { withFileTypes: true })
+			.map((entry) => ({
+				name: entry.name,
+				type: entry.isDirectory() ? 'directory' : 'file',
+				target: { targetKey: join(target.displayPath, entry.name), displayPath: join(target.displayPath, entry.name) },
+			})),
+		watch: async (target, changed) => {
+			handles.set(target.displayPath, changed);
+			const handle = watchFs(target.displayPath, { depth: 0, persistent: false }, () => { changed(); });
+			return async () => { handles.delete(target.displayPath); handle.close(); };
 		},
 	};
-	runtime.installHostCapabilities((name) => (name === 'fs' ? failingFs : name === 'subprocess' ? nodeBackedSubprocess() : undefined));
+	return { service, handles };
+}
+
+/**
+ * 按服务名给出假宿主。
+ *
+ * @param fs - 假文件系统服务。
+ * @returns 取服务函数。
+ */
+function hostWith(fs) {
+	return (name) => (name === 'fs' ? fs : name === 'subprocess' ? { spawn: () => { throw new Error('本用例不跑子进程'); } } : undefined);
+}
+
+/**
+ * 等条件成立。
+ *
+ * @param predicate - 判定函数。
+ * @param timeoutMs - 超时毫秒数。
+ * @returns 成立时为 true。
+ */
+async function waitFor(predicate, timeoutMs = 8000) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (predicate()) return true;
+		await new Promise((done) => setTimeout(done, 50));
+	}
+	return false;
+}
+
+/**
+ * 建一个带提交的仓库。
+ *
+ * @param dir - 目录。
+ * @returns 仓库路径。
+ */
+function makeRepo(dir) {
+	mkdirSync(dir, { recursive: true });
+	gitIn(dir, 'init', '-q', '-b', 'main');
+	gitIn(dir, 'config', 'user.email', 'watch@example.com');
+	gitIn(dir, 'config', 'user.name', 'Watch');
+	writeFileSync(join(dir, 'a.txt'), 'a');
+	gitIn(dir, 'add', '-A');
+	gitIn(dir, 'commit', '-q', '-m', 'first');
+	return dir;
+}
+
+test('未登记任何仓库时上下文事件不命中', () => {
+	assert.equal(repositoryOwningPath(''), null);
+	assert.equal(repositoryOwningPath(join('root', 'unknown', 'a.ts')), null);
+});
+
+serial('上下文事件按已解析路径折算到所属仓库', async () => {
+	const { service } = recordingFs();
+	installHostCapabilities(hostWith(service));
+	const root = mkdtempSync(join(tmpdir(), 'gg-watch-context-'));
 	try {
-		/** 等到至少一个句柄挂载完成；超时即判定夹具失效，避免固定延时下的偶发漏测。 */
-		const registeredPromise = new Promise((done, reject) => {
-			const timer = setTimeout(() => reject(new Error('等待句柄挂载超时')), 2000);
-			onRegistered = () => {
-				if (registered < 1) return;
-				clearTimeout(timer);
-				// 监视层在 watch 兑现后还要把关闭函数记入句柄；等下一轮再让测试继续。
-				setImmediate(done);
-			};
-		});
+		const repo = makeRepo(join(root, 'alpha'));
 		watchRepositories([repo]);
-		await registeredPromise;
-		assert.doesNotThrow(() => { closeRepositoryWatchers(); }, '关闭失败不得抛出');
-		assert.ok(closeCount >= 1, '故障关闭包装至少执行一次');
-		assert.doesNotThrow(() => { closeRepositoryWatchers(); }, '重复收尾同样安静');
+		// 句柄挂载是异步的；等它登记完成再判定归属。
+		assert.ok(await waitFor(() => repositoryOwningPath(repo) !== null), '仓库应已登记');
+		assert.equal(repositoryOwningPath(join(repo, 'src', 'deep', 'a.ts')), repo, '仓库内的路径归属该仓库');
+		assert.equal(repositoryOwningPath(join(root, 'other', 'a.ts')), null, '仓库外的路径不归属');
 	} finally {
 		closeRepositoryWatchers();
-		runtime.installHostCapabilities((name) => (name === 'fs' ? nodeBackedFs() : name === 'subprocess' ? nodeBackedSubprocess() : undefined));
+		resetHostCapabilities();
 		rmSync(root, { recursive: true, force: true });
 	}
 });
 
-test('新建目录里初始化的仓库按下探层数发现', async () => {
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-probe-'));
+serial('上下文事件触发一次内容变化通知', async () => {
+	const { service } = recordingFs();
+	installHostCapabilities(hostWith(service));
+	const root = mkdtempSync(join(tmpdir(), 'gg-watch-touch-'));
+	const seen = [];
+	const off = onRepositoryWorktreeChange((repo) => { seen.push(repo); });
 	try {
-		const deep = join(root, 'nested', 'repo');
-		mkdirSync(deep, { recursive: true });
-		mkdirSync(join(deep, '.git'), { recursive: true });
-		// 事件只给一级目录名：要下探两层才看得到 nested/repo/.git。
-		assert.equal(await isRepositorySetChange(join(root, 'nested'), 'rename', []), true, '下探层数内出现仓库');
-		const flat = join(root, 'flat');
-		mkdirSync(flat);
-		assert.equal(await isRepositorySetChange(flat, 'rename', []), false, '普通目录不触发');
+		const repo = makeRepo(join(root, 'alpha'));
+		watchRepositories([repo]);
+		assert.ok(await waitFor(() => repositoryOwningPath(repo) !== null), '仓库应已登记');
+		noteContextTouch(join(repo, 'src', 'a.ts'));
+		assert.ok(await waitFor(() => seen.length > 0), '上下文事件应触发内容变化通知');
+		assert.equal(seen[0], repo);
 	} finally {
+		off();
+		closeRepositoryWatchers();
+		resetHostCapabilities();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+serial('自触发静音期间不通知', async () => {
+	const { service } = recordingFs();
+	installHostCapabilities(hostWith(service));
+	const root = mkdtempSync(join(tmpdir(), 'gg-watch-mute-'));
+	const seen = [];
+	const off = onRepositoryWorktreeChange((repo) => { seen.push(repo); });
+	try {
+		const repo = makeRepo(join(root, 'alpha'));
+		watchRepositories([repo]);
+		assert.ok(await waitFor(() => repositoryOwningPath(repo) !== null), '仓库应已登记');
+		muteRepositoryEvents(repo);
+		noteContextTouch(join(repo, 'a.ts'));
+		await new Promise((done) => setTimeout(done, 500));
+		assert.equal(seen.length, 0, '静音期内不得通知');
+	} finally {
+		off();
+		closeRepositoryWatchers();
+		resetHostCapabilities();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+serial('句柄只挂在 git 目录、仓库根与工作区根，不逐子目录', async () => {
+	const { service, handles } = recordingFs();
+	installHostCapabilities(hostWith(service));
+	const root = mkdtempSync(join(tmpdir(), 'gg-watch-handles-'));
+	try {
+		const repo = makeRepo(join(root, 'alpha'));
+		mkdirSync(join(root, 'beta'), { recursive: true });
+		mkdirSync(join(root, 'gamma'), { recursive: true });
+		watchRepositories([repo]);
+		watchWorkspace(root);
+		assert.ok(await waitFor(() => handles.has(join(repo, '.git'))), '仓库的 git 目录应有句柄');
+		assert.ok(await waitFor(() => handles.has(repo)), '仓库根应有句柄（`.gitmodules` 在那里）');
+		assert.ok(await waitFor(() => handles.has(root)), '工作区根应有句柄');
+		// 这是本轮监视重构的核心约束：句柄数不随目录树规模增长。
+		assert.equal(handles.has(join(root, 'beta')), false, '普通子目录不挂句柄');
+		assert.equal(handles.has(join(root, 'gamma')), false, '普通子目录不挂句柄');
+		assert.equal(handles.has(join(repo, 'src')), false, '仓库内的子目录不挂句柄');
+		assert.equal(handles.size, 3, '一个仓库（git 目录 + 仓库根）加一个工作区共三个句柄');
+	} finally {
+		closeRepositoryWatchers();
+		resetHostCapabilities();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+serial('工作区直接子项新建仓库时报告工作区', async () => {
+	const { service } = recordingFs();
+	installHostCapabilities(hostWith(service));
+	const root = mkdtempSync(join(tmpdir(), 'gg-watch-ws-'));
+	const seen = [];
+	const off = onRepositoryTreeChange((repo) => { seen.push(repo); });
+	try {
+		mkdirSync(join(root, 'existing'), { recursive: true });
+		watchWorkspace(root);
+		await new Promise((done) => setTimeout(done, 400));
+		makeRepo(join(root, 'existing', 'new-repo'));
+		assert.ok(await waitFor(() => seen.length > 0), '子目录里新建的仓库应触发结构事件');
+		assert.ok(seen.every((path) => path.toLowerCase() === root.toLowerCase()), '事件给出工作区根');
+	} finally {
+		off();
+		closeRepositoryWatchers();
+		resetHostCapabilities();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+serial('普通目录增删不触发结构事件', async () => {
+	const { service } = recordingFs();
+	installHostCapabilities(hostWith(service));
+	const root = mkdtempSync(join(tmpdir(), 'gg-watch-plain-'));
+	const seen = [];
+	const off = onRepositoryTreeChange((repo) => { seen.push(repo); });
+	try {
+		watchWorkspace(root);
+		await new Promise((done) => setTimeout(done, 400));
+		mkdirSync(join(root, 'plain'), { recursive: true });
+		await new Promise((done) => setTimeout(done, 800));
+		assert.equal(seen.length, 0, '不含 .git 的新目录不算仓库集合变化');
+	} finally {
+		off();
+		closeRepositoryWatchers();
+		resetHostCapabilities();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+serial('关闭监视后不留下句柄', async () => {
+	const { service, handles } = recordingFs();
+	installHostCapabilities(hostWith(service));
+	const root = mkdtempSync(join(tmpdir(), 'gg-watch-close-'));
+	try {
+		const repo = makeRepo(join(root, 'alpha'));
+		watchRepositories([repo]);
+		watchWorkspace(root);
+		await waitFor(() => handles.size >= 2);
+		closeRepositoryWatchers();
+		assert.ok(await waitFor(() => handles.size === 0), '关闭后不应留下任何句柄');
+		assert.doesNotThrow(() => { closeRepositoryWatchers(); }, '重复收尾同样安静');
+	} finally {
+		resetHostCapabilities();
 		rmSync(root, { recursive: true, force: true });
 	}
 });

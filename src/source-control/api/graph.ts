@@ -6,7 +6,7 @@ import {
 	getRepoInfo, getRemoteNames, getStashDetails, getStashes, getUncommittedDetails, repoRoot,
 } from '../git-query.js';
 import { branchesOfOtherWorktrees } from '../repo-discovery.js';
-import { graphKey, readGraph, readRepoInfo, writeGraph, writeRepoInfo } from '../host-cache.js';
+import { graphKey, noteOversizedRepo, readGraph, readRepoInfo, writeGraph, writeRepoInfo } from '../host-cache.js';
 import { repoHead } from '../repo-facts.js';
 import { whenLocalSettled } from '../git-exec.js';
 import { logDebug } from '../logger.js';
@@ -14,17 +14,31 @@ import type { CommitNode, CommitOrdering, RepoInfo, StashEntry } from '../git-ty
 import type { ApiContext } from './context.js';
 
 /**
+ * 一次提交图请求允许取回的提交数上限。
+ *
+ * 上限内的窗口按整窗替换取数，超过它的部分按增量追加取；两种取数都不把更大的窗口写进缓存。
+ * 取值按一次 `git log` 的输出与解析成本定：2000 条约 400 KB、遍历 2000 个提交。
+ */
+const MAX_WINDOW = 2000;
+
+/** 一次提交图请求允许的偏移上限；超出即视为客户端在无界翻页。 */
+const MAX_SKIP = 10_000;
+
+/**
  * 拼提交图窗口取数参数的可读描述。
  *
  * 键里含全部影响结果的参数，日志也要含它们：只给 skip 与 limit 时，同一秒内几次未命中
  * 无法判断是重复请求还是不同窗口。
  *
+ * 偏移不在键里（它不参与缓存），因此由调用方单独给出。
+ *
  * @param params - 取数参数。
+ * @param skip - 本次请求的偏移。
  * @returns 一段可直接接在仓库路径后的描述。
  */
-function graphParamsLog(params: Parameters<typeof graphKey>[1]): string {
+function graphParamsLog(params: Parameters<typeof graphKey>[1], skip: number): string {
 	const flags: string[] = [];
-	if (params.skip !== 0) flags.push(`skip=${String(params.skip)}`);
+	if (skip !== 0) flags.push(`skip=${String(skip)}`);
 	flags.push(`limit=${String(params.maxCommits)}`);
 	if (params.ordering !== 'topo') flags.push(`排序=${params.ordering}`);
 	if (!params.showTags) flags.push('无标签');
@@ -56,6 +70,8 @@ interface CommitsPayload {
 	readonly foreignBranches: readonly string[];
 	/** 带 `withRepoInfo` 时随响应取回的仓库信息；其余请求为 null。 */
 	readonly repoInfo: RepoInfo | null;
+	/** 取数参数是否被夹到上限；客户端据此停止翻页。 */
+	readonly windowLimitReached?: boolean;
 }
 
 /**
@@ -84,6 +100,7 @@ function commitsResponse(refreshId: number, onlyFollowFirstParent: boolean, payl
 		nextCursor: payload.moreCommitsAvailable ? payload.nextCursorHash : null,
 		foreignBranches: payload.foreignBranches,
 		repoInfo: payload.repoInfo,
+		windowLimitReached: payload.windowLimitReached === true,
 	};
 }
 
@@ -158,9 +175,23 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 				 *
 				 * 用偏移而不是 hash 游标：hash 游标只能从一个提交往更早方向走，向上回看时无法用它定位；
 				 * 偏移则正反向都能取，代价是 git 端多遍历 skip 条（纯指针跳转，无 IO）。
+				 *
+				 * 两个取值都夹到上限：一次请求的输出与解析成本按它们线性增长，而不设上限的
+				 * `--max-count` 足以让宿主缓冲数十 MB 并解析成十万级对象。
 				 */
-				const limit = num('limit', num('maxCommits', 32));
-				const skip = num('skip', 0);
+				const requestedLimit = num('limit', num('maxCommits', 32));
+				const requestedSkip = num('skip', 0);
+				const limit = Math.min(MAX_WINDOW, Math.max(1, Math.floor(Number.isFinite(requestedLimit) ? requestedLimit : 32)));
+				const skip = Math.min(MAX_SKIP, Math.max(0, Math.floor(Number.isFinite(requestedSkip) ? requestedSkip : 0)));
+				/*
+				 * 是否已触到上限。客户端据此停止继续翻页，并把后续对账刷新收成只取工作区快照：
+				 * 再往下取只会重复付出同样的代价，而列表已经长到无法整窗重取。
+				 */
+				const windowLimitReached = requestedLimit > limit || requestedSkip > skip;
+				if (windowLimitReached) {
+					noteOversizedRepo(repo);
+					logDebug('cache', `提交图请求触到上限，已夹取：limit ${String(requestedLimit)}→${String(limit)}，skip ${String(requestedSkip)}→${String(skip)}，仓库 ${repo}`);
+				}
 				const showStashes = bool('showStashes', true);
 				const showRemoteBranches = bool('showRemoteBranches', true);
 				const hideRemotes = arr<string>('hideRemotes');
@@ -193,7 +224,7 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 				const head = await repoHead(repo);
 				const graphParams = {
 					head: head?.hash ?? null,
-					maxCommits: limit, skip,
+					maxCommits: limit,
 					ordering: (typeof msg.commitOrdering === 'string' ? msg.commitOrdering : 'topo'),
 					showTags: bool('showTags', true),
 					showRemoteBranches,
@@ -210,12 +241,15 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 					stashes: givenStashes === null ? ['*'] : givenStashes.map((stash) => stash.hash),
 				};
 				/*
-				 * 窗口缓存留在宿主内存：切回同一仓库、翻页回看已取过的窗口都命中，客户端不必
+				 * 窗口缓存留在宿主内存：切回同一仓库、重新进入同一仓库都命中，客户端不必
 				 * 跨会话搬运数据。任何成功的仓库写操作都会清空该缓存。
+				 *
+				 * 只有从起点开始的整窗进缓存与命中缓存：带偏移的增量页每次起点都不同，
+				 * 取回后也不会被同一参数再读第二次。
 				 */
-				const cachedGraph = readGraph(repo, graphParams);
+				const cachedGraph = skip === 0 ? readGraph(repo, graphParams) : undefined;
 				if (cachedGraph !== undefined) {
-					logDebug('cache', `提交图窗口命中缓存：${repo}${graphParamsLog(graphParams)}`);
+					logDebug('cache', `提交图窗口命中缓存：${repo}${graphParamsLog(graphParams, skip)}`);
 					const lastCached = cachedGraph.commits.at(-1);
 					/*
 					 * 仓库信息同样来自宿主缓存：命中窗口时一并回投，客户端不必为远程与贮藏
@@ -232,6 +266,7 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 						nextCursorHash: lastCached?.hash ?? null,
 						foreignBranches: cachedGraph.foreignBranches,
 						repoInfo: cachedInfo,
+						windowLimitReached: false,
 					}));
 					break;
 				}
@@ -283,7 +318,7 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 					? batchSource.then((batch) => batch?.info.remotes.map((remote) => remote.name) ?? givenRemotes)
 					: remotesGiven ? givenRemotes : getRemoteNames(repo).catch(() => [] as string[]);
 				// getCommits 内部已按「多取一条作哨兵」判断是否还有更多。
-				logDebug('cache', `提交图窗口未命中缓存，重新取数：${repo}${graphParamsLog(graphParams)}`);
+				logDebug('cache', `提交图窗口未命中缓存，重新取数：${repo}${graphParamsLog(graphParams, skip)}`);
 				const data = await getCommits(
 					repo,
 					{
@@ -325,9 +360,11 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 					foreignBranches: [...foreign],
 				};
 				// 只缓存成功的读取：失败文本可能来自瞬时故障，缓存会让它停留整个 TTL。
-				if (data.error === null) writeGraph(repo, graphParams, window);
+				// 带偏移的响应不缓存：混合分页里它只服务「超过整窗上限后的增量追加」，
+				// 每次的 skip 都不同，写进去只会挤占真正会被复用的整窗条目。
+				if (data.error === null && skip === 0) writeGraph(repo, graphParams, window);
 				respond(commitsResponse(num('refreshId'), graphParams.onlyFollowFirstParent, {
-					...window, nextCursorHash: last?.hash ?? null, repoInfo: batch?.info ?? null,
+					...window, nextCursorHash: last?.hash ?? null, repoInfo: batch?.info ?? null, windowLimitReached,
 				}));
 			}
 			break;

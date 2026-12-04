@@ -32,13 +32,12 @@ import {
 import { logClient, migrateLegacyState } from '../api/index.ts';
 import { useAutoFetch } from './use-auto-fetch.ts';
 import { useCommitStats } from './use-commit-stats.ts';
-import { useFileChangeRefresh, type SessionsLike } from './use-file-change-refresh.ts';
+import { useRepositoryWriteEvents } from './use-repository-write-events.ts';
 import { dropGraphWindows, rememberedMaxCommits, useGraphData } from './use-graph-data.ts';
 import { discardNoticeOf } from './discard-notice.ts';
 import { backgroundFlagsOf, refreshNoticeSince } from './refresh-status.ts';
 import { lastRefreshText as relativeRefreshText } from './refresh-time.ts';
 import type { RefreshBaseline } from './refresh-status.ts';
-import { useRepositoryWriteEvents } from './use-repository-write-events.ts';
 import { useRepos } from './use-repos.ts';
 import { findNodeByPath } from './repo-tree.ts';
 import { mentionPathOf } from './change-tree.ts';
@@ -76,8 +75,6 @@ export interface GitGraphPanelProps extends Pick<ExternalOpenHandlers, 'onReveal
 	readonly pickDirectory?: (() => Promise<string | null>) | undefined;
 	/** 在侧边栏终端里执行命令；未装载时为 undefined。 */
 	readonly runInTerminal?: ((sessionId: string, command: string) => Promise<boolean>) | undefined;
-	/** 取会话服务；未装载时为 null。 */
-	readonly getSessions?: (() => unknown) | undefined;
 	/**
 	 * 本面板当前是否在屏幕上：所在会话是当前会话，且源代码管理侧栏页可见。
 	 *
@@ -103,7 +100,7 @@ function issueLinkingConfigOf(settings: Settings): unknown {
  * @param props - 见 {@link GitGraphPanelProps}。
  * @returns 面板元素。
  */
-export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, getSessions, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
+export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
 	const [settings, setSettings] = React.useState<Settings>(() => loadSettings());
 	const [settingsOpen, setSettingsOpen] = React.useState(false);
 	/** 打开设置时直接落位的页签；仓库区标题行与反馈入口各自指定。 */
@@ -297,33 +294,10 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		hoverCommit, translateCommit, cancelTranslateCommit, translateCommits, cancelTranslateCommits,
 	} = useCommitStats({ workingTreePath, translateReady, onTranslateError: (message: string) => { void showError(message); }, cleanupSeconds: settings.cleanupSeconds });
 
-	// 会话服务只在渲染期读取：该插件的客户端半边可能晚于本插件激活。
-	const sessions = React.useMemo(() => {
-		try {
-			return (getSessions?.() ?? null) as SessionsLike | null;
-		} catch {
-			return null;
-		}
-	}, [getSessions]);
-
 	/*
-	 * 文件改动事件驱动的自动刷新：工具写入/编辑落地、且目标确实在所选仓库内时重取工作区快照。
-	 * 事件窗口覆盖当前会话（含 run_code 里的嵌套调用）。
-	 */
-	useFileChangeRefresh({
-		sessions,
-		sessionId,
-		workingTreePath,
-		cwd: cwd ?? null,
-		enabled: settings.autoRefresh,
-		busyRef,
-		// 写入与编辑不移动 HEAD：只重取工作区快照，图形区不参与。
-		refresh: refreshEntries,
-	});
-
-	/*
-	 * 宿主事件流：别的会话、别的工作区或外部进程对当前仓库的写操作不产生本会话事件，
-	 * 事件驱动的刷新看不到。订阅宿主推送的仓库写事件补上这条通道，按仓库路径过滤。
+	 * 宿主事件流：别处的写操作、agent 经 `ctx.fs` 的写入，以及仓库目录句柄发现的引用变化，
+	 * 都由宿主折算成「哪个仓库变了」后推给面板。宿主侧的 `fs/*-intent` 监听覆盖会话内写入，
+	 * 不需要客户端重放事件窗口。
 	 * 同一通道的结构事件（工作树登记、子模块目录、`.gitmodules`）触发仓库树重取。
 	 */
 	useRepositoryWriteEvents({

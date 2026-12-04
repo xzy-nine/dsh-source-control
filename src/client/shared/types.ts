@@ -150,9 +150,7 @@ export interface Settings {
 	autoFetch: boolean;
 	/** 定时抓取的间隔（秒）。 */
 	autoFetchPeriod: number;
-	/** 兜底轮询的间隔（秒）：页签可见时的快档。 */
-	pollActiveSeconds: number;
-	/** 兜底轮询的间隔（秒）：页签不可见时的慢档。 */
+	/** 兜底轮询的间隔（秒）。 */
 	pollIdleSeconds: number;
 	/** 提交统计与完整提交信息的清理周期（秒）。 */
 	cleanupSeconds: number;

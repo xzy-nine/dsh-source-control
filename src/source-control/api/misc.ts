@@ -19,6 +19,9 @@ import { applyMergeChoices, mergeContentsOf, readWorktreeText } from '../merge-o
 import { analyzeMerge } from '../../shared/merge-ranges.js';
 import type { MergeChoice } from '../../shared/merge-ranges.js';
 import { invalidateRepo } from '../host-cache.js';
+import { invalidateReadCache } from '../git-exec.js';
+import { invalidateRepoFacts } from '../repo-facts.js';
+import { invalidateDiscoveryCacheFor } from '../repo-discovery.js';
 import { submitFeedback } from '../feedback.js';
 import { currentLogFile, log, logDebug, logError, logInfo, logRoot, recentLogFiles } from '../logger.js';
 import { sshStatus } from '../ssh-status.js';
@@ -538,10 +541,14 @@ export async function handleMiscCommand(ctx: ApiContext): Promise<boolean> {
 		 * 写操作已由执行层自动作废该仓库的缓存；这个命令覆盖「外部进程改了仓库、但没有经过本插件」
 		 * 的情形——那种改动不产生写事件，宿主无从得知。
 		 *
-		 * 只作废目标仓库及其祖先与后代：无关仓库的缓存保留，避免各自重取提交图与工作区。
+		 * 四层缓存必须一起作废：只清响应缓存会让只读结果缓存与仓库事实缓存继续回投旧值，
+		 * 表现为「点了刷新还是旧数据」。只作废目标仓库及其祖先与后代，无关仓库保留。
 		 */
 		case 'invalidateCache':
 			invalidateRepo(repo);
+			invalidateReadCache(repo);
+			invalidateRepoFacts(repo);
+			invalidateDiscoveryCacheFor(repo);
 			respond({ command: 'invalidateCache', repo, error: null });
 			break;
 
