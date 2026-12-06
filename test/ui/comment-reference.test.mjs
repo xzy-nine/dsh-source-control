@@ -54,16 +54,15 @@ test('顺序为版本、文件地址、行号', () => {
 	assert.match(text, /^工作区 Docs\/实现\/代码结构\.md 第 55-147 行$/);
 });
 
-test('引用不携带代码片段', () => {
-	const text = refs.formatCommentQuote('src/app.ts', { kind: 'worktree', staged: false }, { side: 'R', startLine: 12, endLine: 14 }, '这里需要判空');
+test('引用只有定位一行，不携带代码片段', () => {
+	const text = refs.commentReference('src/app.ts', { kind: 'worktree', staged: false }, { side: 'R', startLine: 12, endLine: 14 });
 	assert.ok(!text.includes('```'), '不应有代码围栏');
-	assert.ok(!text.includes('差异片段'), '不应带片段标题');
-	assert.equal(text, '工作区 src/app.ts 第 12-14 行\n这里需要判空');
+	assert.equal(text, '工作区 src/app.ts 第 12-14 行');
 });
 
-test('没有正文时只有定位一行', () => {
-	const text = refs.formatCommentQuote('src/app.ts', { kind: 'worktree', staged: false }, { side: 'R', startLine: 12, endLine: 12 }, '   ');
-	assert.equal(text, '工作区 src/app.ts 第 12 行');
+test('合并视图引用写明是哪一栏', () => {
+	assert.equal(refs.formatMergeComment('a/b.md', 'ours', 3, 5), '合并冲突 a/b.md 当前更改第 3-5 行（行号为该侧内容自身的行号）');
+	assert.equal(refs.formatMergeComment('a/b.md', 'theirs', 7, 7), '合并冲突 a/b.md 传入的更改第 7 行（行号为该侧内容自身的行号）');
 });
 
 test('多行区间按原样写出起止行号', () => {

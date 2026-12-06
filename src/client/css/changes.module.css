@@ -14,9 +14,24 @@
 
 .changeGroup .changes{max-height:none}
 
+/*
+ * 分级吸顶的三个量都定义在分组与行容器上，分组标题与它下面的文件夹行因此共用同一套行高
+ * 与底色：--sc-row-h 是行高；--sc-row-level-base 是文件夹行之上的吸顶行数（有分组标题时为
+ * 1，图形区的提交改动列表没有分组标题，为 0）；--sc-sticky-bg 是吸顶行的不透明底色。
+ *
+ * 吸顶行悬停与右键高亮只叠一层 tint（背景图），底色仍是不透明的 --sc-sticky-bg：
+ * 交互态 token 带透明，直接铺上去会让下方滚过的行透出来。
+ */
+.changeGroup,
+.changes{--sc-row-h:22px;--sc-row-level-base:0;--sc-sticky-bg:var(--dsw-alias-bg-base)}
+
 .changes{display:flex;flex-direction:column;padding:0 6px 6px}
 
-.detailChanges{padding:0}
+/* 一棵文件夹子树：包裹文件夹行与其全部下级行，限制该行的吸顶范围。 */
+.subtree{display:flex;flex-direction:column;min-width:0}
+
+/* 图形区展开块：其上方还有一条钉住的提交行，文件夹行的落点因此让开一行。 */
+.detailChanges{--sc-row-level-base:1;--sc-sticky-bg:var(--dsw-alias-bg-layer-1);padding:0}
 
 .detailStat{flex:none;display:inline-flex;gap:6px;color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums}
 
@@ -24,11 +39,34 @@
 
 .detailDel{color:var(--dsw-alias-state-error-primary)}
 
-.change{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:6px;font-size:12px;min-width:0}
+/* 行高固定为 --sc-row-h：分级吸顶按层数乘以该值错开，行高随内容变化会让各级标题互相压住。 */
+.change{display:flex;align-items:center;gap:6px;height:var(--sc-row-h);box-sizing:border-box;padding:3px 6px;border-radius:6px;font-size:12px;line-height:16px;min-width:0}
 
 .change:hover{background:var(--dsw-alias-interactive-bg-hover)}
 
 .change:global(.ggg-menu-target){background:var(--dsw-alias-interactive-bg-active)}
+
+/*
+ * 吸顶行：分组标题钉在滚动视口顶部，文件夹行钉在自己那棵子树的顶部并按层级依次下移一层行高。
+ * 两者都取直角（圆角会让四角露出滚过的行），底色不透明；悬停与右键高亮只叠一层 tint，
+ * 底色因此始终盖住下方滚过的行。
+ */
+.groupRoot{position:sticky;top:0;z-index:200;border-radius:0;background-color:var(--sc-sticky-bg)}
+
+/*
+ * 文件夹行钉在自己那棵子树的顶部，落点在分组标题下方一行：子树滚完，它随子树被推走，
+ * 接替的就是更深一层或下一个同级目录。行上直接显示从仓库根起的完整路径，不再另设一行。
+ */
+.stickyFolder{position:sticky;top:calc(var(--sc-row-level-base, 0) * var(--sc-row-h));border-radius:0;background-color:var(--sc-sticky-bg,var(--dsw-alias-bg-base));z-index:2}
+
+.stickyFolder:hover,
+.groupRoot:hover{background-color:var(--sc-sticky-bg,var(--dsw-alias-bg-base));background-image:linear-gradient(var(--dsw-alias-interactive-bg-hover),var(--dsw-alias-interactive-bg-hover))}
+
+.stickyFolder:global(.ggg-menu-target),
+.groupRoot:global(.ggg-menu-target){background-color:var(--sc-sticky-bg,var(--dsw-alias-bg-base));background-image:linear-gradient(var(--dsw-alias-interactive-bg-active),var(--dsw-alias-interactive-bg-active))}
+
+/* 分组标题下的行容器把吸顶层基底抬到 1，第一级文件夹行因此接在标题下方一行。 */
+.changeGroup > .changes{--sc-row-level-base:1}
 
 /* 文件行整行可点即打开；文件夹行仍是展开/收起。 */
 
@@ -38,7 +76,7 @@
 .rowButton{width:100%;border:none;background:transparent;font:inherit;text-align:left}
 
 /* 只读行列表（日志文件树）：不带变更区的分组内边距，行高也收紧。 */
-.logTree{display:flex;flex-direction:column;gap:1px;max-height:160px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:2px 4px}
+.logTree{--sc-row-h:18px;display:flex;flex-direction:column;gap:1px;max-height:160px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:2px 4px}
 
 .logTree .change{padding:1px 4px}
 
@@ -55,6 +93,19 @@
 
 .changeDir{color:var(--dsw-alias-label-tertiary)}
 
+/* 文件夹行名字分两段：常态给行自身的名字，吸顶时换成从仓库根起的完整路径。
+   吸顶态以全局类标记，由滚动时的判定写入。 */
+.folderName{display:block}
+
+.folderStickyName{display:none}
+
+:global(.ggg-stuck-folder) .folderName{display:none}
+
+:global(.ggg-stuck-folder) .folderStickyName{display:block}
+
+/* 吸顶的那一行已经显示完整路径，前缀层级竖线不再指向任何东西：收起后路径贴到最前。 */
+:global(.ggg-stuck-folder) > [data-guide]{display:none}
+
 .folder{cursor:pointer}
 
 .folder .changeName{flex:1 1 auto;direction:ltr;text-align:left;color:var(--dsw-alias-label-secondary)}
@@ -68,6 +119,9 @@
 .change:hover .changeBtn{display:inline-flex}
 
 .changeBtn:hover{background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary)}
+
+/* 「插入对话引用」按钮用 @ 字形当图标：字形按行内文字排版，字号略小以与 14px 图标等高。 */
+.mentionBtn{font-family:var(--dsw-font-family-code,monospace);font-size:13px;font-weight:600;line-height:1}
 
 /* 文件状态字符与文件夹数量共用最右一列：定宽使两者左右边界都对齐。 */
 

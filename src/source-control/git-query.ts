@@ -11,7 +11,8 @@ import type { WorkingTreeEntry, WorkingTreeSnapshot } from './working-tree.js';
 import { conflictKindOfPair } from '../shared/conflict-kind.js';
 import { errorText } from '../shared/error-text.js';
 import { readHeadRef } from './worktree-branches.js';
-import { repoHead, repoLayout } from './repo-facts.js';
+import { repoGitDir, repoHead, repoLayout } from './repo-facts.js';
+import type { RepoOperation } from '../shared/repo-operation.js';
 import type { HeadRef } from './worktree-branches.js';
 import {
 	assembleCommits, generateFileChanges, parseCommitDetails, parseConfigList, parseLog, parseNameStatus,
@@ -199,7 +200,7 @@ export async function getCommits(
 	const { stashes, skip, num, remotes, hideRemotes, includeTags, includeRemotes } = query;
 	try {
 		/*
-		 * 引用标记来自 `git log` 的装饰（`--decorate=full` 的 `%D`），不再单独枚举引用：
+		 * 引用标记来自 `git log` 的装饰（`--decorate=full` 的 `%D`），不单独枚举引用：
 		 * 同一次日志已经带出窗口内提交上的全部分支、标签与远程分支。
 		 *
 		 * 远程名可能与仓库信息同批取，标注要用它，因此这里才等它落地；日志与它并行。
@@ -455,25 +456,56 @@ export interface WorkingTreeSnapshotData extends WorkingTreeSnapshot {
 }
 
 /**
- * 判定是否处于未完成的合并。
+ * 没有仓库或读不出工作区时的空快照。
  *
- * `MERGE_HEAD` 只在合并进行中且尚未提交时存在，因此它同时覆盖「有冲突待解决」与
- * 「无冲突但用了 `--no-commit`」两种情形；`git status` 的 unmerged 记录只覆盖前者。
+ * 非仓库路径与读取失败共用同一份形状：两者都没有条目，区别只在 `error` 是否为 null。
  *
- * 判定读 git 目录下的 `MERGE_HEAD` 文件，不起子进程：该文件的位置由仓库事实层
- * （`repo-facts.ts`）给出，链接工作树与子模块各自的 git 目录因此同样正确。
+ * @param error - 失败文本；读取成功或路径不是仓库时为 null。
+ * @returns 空快照。
+ */
+export function emptySnapshot(error: ErrorInfo): WorkingTreeSnapshotData {
+	return {
+		entries: [], head: null, branch: null, upstream: null, upstreamRef: null, ahead: 0, behind: 0,
+		operation: null, truncated: false, error,
+	};
+}
+
+/**
+ * git 在操作停下时写进 git 目录的登记项。
+ *
+ * 变基按两种后端各写一个目录：`rebase-merge` 是本仓库使用的默认后端，`rebase-apply` 由
+ * `rebase.backend` 配置选择，后者与 `git am` 共用同一目录名，只有其中的 `rebasing` 标记
+ * 表示这是一次变基。
+ */
+const REBASE_MARKERS: readonly string[] = ['rebase-merge', 'rebase-apply/rebasing'];
+
+/**
+ * 判定工作区里是否有停下等待收尾的操作。
+ *
+ * 只读 git 目录下的登记文件，不起子进程：位置由仓库事实层（`repo-facts.ts`）给出，链接
+ * 工作树与子模块各自的 git 目录因此同样正确。一次操作只登记一个入口，判定按变基优先：
+ * `rebase-apply` 与 `git am` 共用同一目录名，变基命中时其它登记项不参与判定。
  *
  * @param repo - 仓库路径。
- * @returns 合并进行中时为 true。
+ * @returns 进行中的操作；没有时为 null。
  */
-async function mergeInProgress(repo: string): Promise<boolean> {
-	const layout = await repoLayout(repo);
-	if (layout === null) return false;
-	try {
-		return (await stat(join(layout.gitDir, 'MERGE_HEAD'))).isFile();
-	} catch {
-		return false;
+async function operationInProgress(repo: string): Promise<RepoOperation | null> {
+	const gitDir = await repoGitDir(repo);
+	if (gitDir === null) return null;
+	const kindOf = async (name: string): Promise<'absent' | 'file' | 'directory'> => {
+		try {
+			const info = await stat(join(gitDir, name));
+			return info.isDirectory() ? 'directory' : 'file';
+		} catch {
+			return 'absent';
+		}
+	};
+	for (const marker of REBASE_MARKERS) {
+		if (await kindOf(marker) !== 'absent') return 'rebase';
 	}
+	if (await kindOf('CHERRY_PICK_HEAD') === 'file') return 'cherry-pick';
+	if (await kindOf('REVERT_HEAD') === 'file') return 'revert';
+	return await kindOf('MERGE_HEAD') === 'file' ? 'merge' : null;
 }
 
 /**
@@ -511,9 +543,9 @@ async function upstreamRefOf(repo: string, branch: string | null): Promise<strin
  */
 export async function getWorkingTreeSnapshot(repo: string): Promise<WorkingTreeSnapshotData> {
 	try {
-		const [stdout, merging] = await Promise.all([
+		const [stdout, operation] = await Promise.all([
 			gitOrThrow(['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], repo),
-			mergeInProgress(repo),
+			operationInProgress(repo),
 		]);
 		const snapshot = parseStatusSnapshot(stdout);
 		// 完整引用另起一次权威查询：status 只给短名，判定不出上游是本地还是远程分支。
@@ -526,15 +558,12 @@ export async function getWorkingTreeSnapshot(repo: string): Promise<WorkingTreeS
 			upstreamRef,
 			ahead: snapshot.ahead,
 			behind: snapshot.behind,
-			merging,
+			operation,
 			truncated: snapshot.truncated,
 			error: null,
 		};
 	} catch (error) {
-		return {
-			entries: [], head: null, branch: null, upstream: null, upstreamRef: null, ahead: 0, behind: 0, merging: false, truncated: false,
-			error: errorText(error),
-		};
+		return emptySnapshot(errorText(error));
 	}
 }
 
@@ -612,7 +641,7 @@ async function readRefsRaw(args: readonly string[], repo: string): Promise<{ std
  * 一次枚举读取引用集合与分支列表。
  *
  * 提交图与仓库信息读的是同一批引用，只是取值不同；一次 `for-each-ref` 同时得到两者，首屏因此
- * 少起一个子进程。`head` 不在本次输出里，由 `HEAD` 文件补入，不起 `git rev-parse`。
+ * 少起一个子进程。`head` 不在这份输出里，由 `HEAD` 文件补入，不起 `git rev-parse`。
  *
  * @param repo - 仓库路径。
  * @param showRemoteBranches - 是否包含远程分支。
@@ -678,9 +707,9 @@ async function getLog(repo: string, query: LogQuery): Promise<LogRecord[]> {
 /**
  * 由引用集合与 `HEAD` 文件内容得出 HEAD 指向的提交哈希。
  *
- * `HEAD` 指向分支时该分支必然出现在本次引用集合里；取不到时返回 null，与读不到 HEAD 同一处理。
+ * `HEAD` 指向分支时该分支必然出现在这份引用集合里；取不到时返回 null，与读不到 HEAD 同一处理。
  *
- * @param refs - 本次读到的引用集合。
+ * @param refs - 读到的引用集合。
  * @param headRef - `HEAD` 文件的解析结果；读不到时为 null。
  * @returns 提交哈希；无法确定时为 null。
  */
@@ -764,7 +793,7 @@ const BASE_REF_FORMAT = ['%(refname)', '%(refname:short)', '%(upstream:short)', 
 /**
  * 读取仓库的全部引用，供引用筛选列表与手选校验使用。
  *
- * 与提交图取数分离：只有打开筛选弹窗或需要校验手选引用时才读，刷新路径不起这次 `for-each-ref`。
+ * 与提交图取数分离：只有打开筛选弹窗或需要校验手选引用时才读，刷新路径不起 `for-each-ref`。
  *
  * @param repo - 仓库路径。
  * @param showRemoteBranches - 是否包含远程分支。
@@ -851,7 +880,7 @@ async function resolveRefName(repo: string, candidate: string): Promise<{ short:
 		const [refname, short, upstreamName, upstreamTrack, upstreamRef] = line.split('\0');
 		if (refname.startsWith('refs/heads/')) {
 			local = { short, ref: refname };
-			// 上游已消失时退回本地分支；上游的完整引用由 git 给出，不再按短名拼。
+			// 上游已消失时退回本地分支；上游的完整引用由 git 给出，不按短名拼。
 			gone = upstreamTrack.trim() === 'gone';
 			// 无上游时上游短名与完整引用都为空串。
 			upstream = upstreamName === '' || upstreamRef === '' ? null : { short: upstreamName, ref: upstreamRef };

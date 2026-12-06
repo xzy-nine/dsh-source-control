@@ -5,12 +5,13 @@
  * 的区间（例如整个方法体）也会被整段拒绝。本模块改用渲染结果本身作依据——每一行都带
  * `data-old-line` / `data-new-line`，因此连续行号可以横跨 hunk 与展开的未变更行。
  *
- * 手势只从行号列起手：正文区留给浏览器原生的文本选择与复制。行号列没有可复制的正文，
- * 从那里按下不会与复制动作冲突，因此它是评论选区的唯一入口。
+ * 两个入口并存：行号列上按下走拖动选行（拦截指针，避免拖成文字选区）；正文区不拦截，
+ * 由浏览器做原生文本选区，松手后按选区两端所在的行反推区间。两条路都不影响复制：
+ * 正文区的选区从未被取消，`Ctrl+C` 照常可用。
  */
 
 /** 一行在两侧的行号；不存在的侧为 null。 */
-export interface RowNumber {
+interface RowNumber {
 	readonly old: number | null;
 	readonly new: number | null;
 }
@@ -92,6 +93,19 @@ export function rowAt(event: { readonly target: EventTarget | null }, host: Elem
 }
 
 /**
+ * 取一个行元素在给定列表里的下标。
+ *
+ * @param rows - 可选中行的当前列表。
+ * @param row - 行元素；可能为 null。
+ * @returns 下标；元素为空或不在列表里时为 null。
+ */
+function indexIn(rows: readonly Element[], row: Element | null): number | null {
+	if (row === null) return null;
+	const index = rows.indexOf(row);
+	return index < 0 ? null : index;
+}
+
+/**
  * 取指针事件落到的行在给定列表里的下标。
  *
  * 两个差异视图的手势均经这一处取下标：事件没落在可选行上时为 null，落在列表之外同样为 null。
@@ -102,10 +116,7 @@ export function rowAt(event: { readonly target: EventTarget | null }, host: Elem
  * @returns 行下标；没落在可选行上时为 null。
  */
 export function rowIndexAt(event: { readonly target: EventTarget | null }, host: Element, rows: readonly Element[]): number | null {
-	const row = rowAt(event, host);
-	if (row === null) return null;
-	const index = rows.indexOf(row);
-	return index < 0 ? null : index;
+	return indexIn(rows, rowAt(event, host));
 }
 
 /**
@@ -149,6 +160,48 @@ export function rangeBetween(rows: readonly Element[], fromIndex: number, toInde
 	}
 	if (lines.length === 0) return null;
 	return { side, startLine: Math.min(...lines), endLine: Math.max(...lines) };
+}
+
+/**
+ * 取一个节点所在的行在给定列表里的下标。
+ *
+ * 原生文本选区的端点是文本节点，行要从它的父元素往上找。
+ *
+ * @param node - 选区端点节点。
+ * @param rows - {@link selectableRows} 的结果。
+ * @returns 行下标；节点不在任何可选行里时为 null。
+ */
+export function rowIndexOf(node: Node | null, rows: readonly Element[]): number | null {
+	if (node === null) return null;
+	// 端点可能是文本节点，行要从它往上找；用 nodeType 判定，避免依赖全局 Element。
+	const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+	if (element === null) return null;
+	return indexIn(rows, element.closest(ROW_SELECTOR));
+}
+
+/**
+ * 把浏览器的原生文本选区换算成行区间。
+ *
+ * 正文区不拦截指针，因此用户在那里拖动得到的是浏览器自己的选区；松手时按选区两端
+ * 所在的行反推区间，于是「复制一段代码」与「引用这几行」共用同一次拖动。
+ *
+ * @param host - 差异视图的根元素。
+ * @param rows - {@link selectableRows} 的结果。
+ * @returns 区间下标与拖动方向；没有可用选区或端点不在可选行上时为 null。
+ */
+export function selectionRange(host: Element, rows: readonly Element[]): {
+	readonly low: number;
+	readonly high: number;
+	readonly forward: boolean;
+} | null {
+	const selection = typeof window === 'undefined' ? null : window.getSelection();
+	if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) return null;
+	const range = selection.getRangeAt(0);
+	if (!host.contains(range.commonAncestorContainer)) return null;
+	const from = rowIndexOf(selection.anchorNode, rows);
+	const to = rowIndexOf(selection.focusNode, rows);
+	if (from === null || to === null) return null;
+	return { low: Math.min(from, to), high: Math.max(from, to), forward: to >= from };
 }
 
 /**

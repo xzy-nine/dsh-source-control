@@ -14,10 +14,17 @@ import changesCss from '../css/changes.module.css';
 import { cx } from '../css/cx.ts';
 import { splitPath } from './changes.ts';
 
-/** 按 depth 生成的竖线层级占位；元素数组按 depth 缓存，同一深度复用同一份元素。 */
+/**
+ * 按 depth 生成的竖线层级占位；元素数组按 depth 缓存，同一深度复用同一份元素。
+ *
+ * 每根竖线带 `data-guide`：吸顶行要把完整路径贴到最前，得收起这些竖线，而类名被 CSS
+ * 模块作用域化、跨模块选不中这里生成的元素，选择器因此按属性匹配。
+ */
 export const guidesOf = forKey((depth: number): React.ReactElement[] => {
 	const guides: React.ReactElement[] = [];
-	for (let index = 0; index < depth; index++) guides.push(React.createElement('span', { key: index, className: shared.repoGuide }));
+	for (let index = 0; index < depth; index++) {
+		guides.push(React.createElement('span', { key: index, className: shared.repoGuide, 'data-guide': '' }));
+	}
 	return guides;
 }, { limit: 64 });
 

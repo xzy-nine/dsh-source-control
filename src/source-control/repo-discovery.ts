@@ -13,7 +13,7 @@ import {
 } from './repo-node.js';
 import type { DiscoveryOptions, DiscoveryResult, RepoNode } from './repo-node.js';
 import { linkedWorktreePresence, repoNodeOf } from './repo-enrich.js';
-import { discoveryCacheKey, readDiscoveryCache, writeDiscoveryCache } from './repo-discovery-cache.js';
+import { clearDiscoveryCache, discoveryCacheKey, readDiscoveryCache, writeDiscoveryCache } from './repo-discovery-cache.js';
 
 export type { RepoNodeKind, RepoNode, DiscoveryResult, DiscoveryOptions } from './repo-node.js';
 export { DEFAULT_MAX_DEPTH, DEFAULT_MAX_DIRECTORIES, nodeId, dedupeCandidates, shouldPruneDirectory, parseHead, gitEntryOf, hasGitEntry, subdirectories } from './repo-node.js';
@@ -83,6 +83,11 @@ export async function discoverWorkspace(
 ): Promise<WorkspaceDiscoveryResult> {
 	const shallow = options.shallow === true;
 	const explicit = options.knownRepos ?? [];
+	/*
+	 * 完整扫描是调用方明确要求按磁盘现状重取：先作废缓存，否则 60 秒内返回的仍是上一轮结果，
+	 * 用户主动刷新会看起来毫无作用。
+	 */
+	if (options.fullScan === true) clearDiscoveryCache();
 	const known = options.fullScan === true
 		? []
 		: (explicit.length > 0 ? explicit : readRepoLocations(root).map((repo) => repo.path));
@@ -153,7 +158,7 @@ async function scanRepositories(root: string, options: DiscoveryOptions): Promis
 		// 仓库节点与子目录并发取；两者都完成后才进入下一层，子模块去重集合才完整。
 		const [repoNodes, children] = await Promise.all([
 			Promise.all(repoIndexes.map((index) =>
-				repoNodeOf(pending[index].dir, pending[index].depth, submoduleIds, options.shallow === true))),
+				repoNodeOf(pending[index].dir, submoduleIds, options.shallow === true))),
 			Promise.all(pending.map((current, index) => entries[index] === 'file' || current.depth >= maxDepth
 				? Promise.resolve([] as string[])
 				: subdirectories(current.dir))),
@@ -203,7 +208,7 @@ async function discoverKnownRepositories(
 	// `.git` 探测并发；仍是仓库的路径按原顺序并发构造节点。
 	const entries = await Promise.all(candidates.map((dir) => gitEntryOf(dir)));
 	const repoDirs = candidates.filter((dir, index) => entries[index] === 'dir');
-	const built = await Promise.all(repoDirs.map((dir) => repoNodeOf(dir, 0, submoduleIds, shallow)));
+	const built = await Promise.all(repoDirs.map((dir) => repoNodeOf(dir, submoduleIds, shallow)));
 	for (const node of built) nodes.push(node);
 	if (nodes.length === 0) {
 		return discoverRepositories(root, { ...discoveryLimitsOf({}), shallow });
@@ -243,7 +248,7 @@ async function enclosingRepo(root: string, visited: Set<string>, submoduleIds: S
 	const top = await findEnclosingRepoDir(root);
 	if (top === null || visited.has(nodeId(top))) return null;
 	visited.add(nodeId(top));
-	return await repoNodeOf(top, 0, submoduleIds);
+	return await repoNodeOf(top, submoduleIds);
 }
 
 /**

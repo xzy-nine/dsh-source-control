@@ -1,6 +1,7 @@
 /**
  * 分支与提交级操作：检出、创建、删除、重命名、合并、变基、拣选与重置。
  */
+import type { RepoOperation } from '../../shared/repo-operation.ts';
 import { callApi, callApiRaw, commandError, firstError } from './http.ts';
 
 /** 合并到选中分支的结果。 */
@@ -188,13 +189,16 @@ export async function merge(cwd: string, obj: string, createNewCommit = false, s
 }
 
 /**
- * 中止进行中的合并，把工作区恢复到合并前。
+ * 中止进行中的操作，把工作区恢复到操作前。
+ *
+ * 已解决的冲突改动与拣选区间里尚未应用的那几条提交会一并丢弃，因此调用方先确认。
  *
  * @param cwd - 会话工作区路径。
+ * @param operation - 要中止的操作。
  * @returns 无。
  */
-export async function abortMerge(cwd: string): Promise<void> {
-	await callApi(cwd, { command: 'abortMerge' });
+export async function abortOperation(cwd: string, operation: RepoOperation): Promise<void> {
+	await callApi(cwd, { command: 'abortOperation', operation });
 }
 
 /**

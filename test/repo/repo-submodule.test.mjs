@@ -11,21 +11,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRepoFixture } from '../helpers/repo-fixture.mjs';
 
-/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与临时仓库，串行便于定位失败 */
+/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const statePath = join(root, 'lib', 'src', 'source-control', 'state-store.js');
 
-/** 临时目录登记表；文件级 after 统一删除。 */
+/** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];
 test.after(() => {
 	for (const dir of temps) rmSync(dir, { recursive: true, force: true });
@@ -38,7 +38,7 @@ test.after(() => {
 /** 本进程启动时 setup.mjs 注入的隔离根。 */
 const ISOLATED_HOME = process.env.DSH_SOURCE_CONTROL_HOME;
 
-/* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到临时目录，避免动到真实 state.json。 */
+/* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到隔离目录，避免动到真实 state.json。 */
 const stateHome = mkdtempSync(join(tmpdir(), 'gg-disc-home-'));
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
@@ -142,7 +142,6 @@ test('enrichRepositories：链接工作树路径不再返回空，且与发现�
 	assert.equal(resolve(enriched[0].path), resolve(tree.linked));
 	assert.equal(enriched[0].kind, 'repo');
 	assert.equal(enriched[0].branch, 'linked', '`.git` 为文件时仍解析出分支');
-	assert.equal(enriched[0].depth, 0);
 	assert.deepEqual(
 		enriched.map((node) => shapeOf(node)),
 		[shapeOf(enclosing)],
@@ -194,4 +193,57 @@ test('enrichRepositories：子模块路径与发现层一致，bare 仓库两处
 		'发现层不把 bare 仓库当作仓库节点',
 	);
 	assert.deepEqual(await enrichRepositories([bare]), [], '补齐层同样不认 bare 仓库');
+});
+test('enrichRepositories：已检出的子模块按自己的声明列出嵌套子模块，未检出的止于自身', async () => {
+	const { enrichRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
+	clearDiscoveryCache();
+	const tree = makeTree();
+	const submodule = join(tree.mid, 'sub');
+
+	// 造一个子模块来源仓库，再从子模块目录里把它作为子模块挂进去：嵌套只由各自 .gitmodules 表达。
+	const innerSource = makeTemp('gg-disc-inner-');
+	gitIn(innerSource, 'init', '-q', '-b', 'main');
+	gitIn(innerSource, 'config', 'user.email', 'inner@example.com');
+	gitIn(innerSource, 'config', 'user.name', 'Inner');
+	writeFileSync(join(innerSource, 'i.txt'), 'i\n');
+	gitIn(innerSource, 'add', '-A');
+	gitIn(innerSource, 'commit', '-q', '-m', 'inner');
+	const innerBare = makeTemp('gg-disc-innerbare-');
+	gitIn(tmpdir(), 'clone', '-q', '--bare', innerSource, innerBare);
+	gitIn(submodule, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', innerBare, 'nested');
+	gitIn(submodule, 'commit', '-q', '-m', 'add nested');
+
+	const [node] = await enrichRepositories([tree.mid]);
+	const [outer] = submodulesOf(node);
+	assert.equal(submodulesOf(node).length, 1, '外层仍只有一个子模块');
+	assert.deepEqual(outer.path, submodule);
+
+	const nested = outer.children;
+	assert.equal(nested.length, 1, '已检出的子模块按自己的 .gitmodules 列出嵌套子模块');
+	assert.equal(nested[0].kind, 'submodule');
+	assert.equal(resolve(nested[0].path), resolve(join(submodule, 'nested')));
+
+	assert.deepEqual(submodulesOf(nested[0]), []);
+
+	// 未检出的子模块没有工作树，读不到它那份声明：只保留自身一行。
+	const absentSource = makeTemp('gg-disc-absent-');
+	gitIn(absentSource, 'init', '-q', '-b', 'main');
+	gitIn(absentSource, 'config', 'user.email', 'absent@example.com');
+	gitIn(absentSource, 'config', 'user.name', 'Absent');
+	writeFileSync(join(absentSource, 'x.txt'), 'x\n');
+	gitIn(absentSource, 'add', '-A');
+	gitIn(absentSource, 'commit', '-q', '-m', 'absent');
+	const absentBare = makeTemp('gg-disc-absentbare-');
+	gitIn(tmpdir(), 'clone', '-q', '--bare', absentSource, absentBare);
+	gitIn(submodule, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', absentBare, 'missing');
+	gitIn(submodule, 'commit', '-q', '-m', 'add missing');
+	gitIn(submodule, 'rm', '-q', '--cached', 'missing');
+	rmSync(join(submodule, 'missing'), { recursive: true, force: true });
+
+	clearDiscoveryCache();
+	const [after] = await enrichRepositories([tree.mid]);
+	const missing = submodulesOf(submodulesOf(after)[0]).find((child) => child.name === 'missing');
+	assert.ok(missing !== undefined, '未检出的子模块照常列出');
+	assert.equal(missing.available, false);
+	assert.deepEqual(missing.children, [], '未检出的子模块不展开内部声明');
 });

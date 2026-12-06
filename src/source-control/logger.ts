@@ -81,7 +81,7 @@ export function currentLogFile(): string | null {
 }
 
 /**
- * 打开本次启动的日志文件：建立日文件夹、生成文件名并安装退出钩子。
+ * 打开该次启动的日志文件：建立日文件夹、生成文件名并安装退出钩子。
  *
  * @param now - 启动时间。
  */
@@ -101,12 +101,14 @@ function openFile(now: Date): void {
 /**
  * 立即写出一行。
  *
+ * 目录由 {@link openFile} 与 {@link splitFile} 各自建立，这里只追加：每行一次目录创建在
+ * 调试级别下会变成每行一次系统调用。
+ *
  * @param line - 已格式化的一行。
  */
 function writeLine(line: string): void {
 	if (filePath === null) return;
 	try {
-		mkdirSync(dirname(filePath), { recursive: true });
 		appendFileSync(filePath, `${line}\n`, 'utf8');
 	} catch {
 		/* 日志不可写不影响插件功能 */
@@ -154,6 +156,8 @@ function splitFile(now: Date): void {
 	let at = new Date(now.getTime());
 	while (fileNameOf(join(dayDir ?? logRoot(), logFileName(at))) === from) at = new Date(at.getTime() + 1000);
 	const next = join(dayDir ?? logRoot(), logFileName(at));
+	// 分片可能落到尚未创建的目录（日文件夹按启动时刻建立，跨日分片时目标目录还不存在）。
+	try { mkdirSync(dirname(next), { recursive: true }); } catch { /* 写失败由 writeLine 吞掉 */ }
 	const tail = markLine(now, `单份日志达到 ${String(LOG_FILE_CHAR_LIMIT)} 字符上限，在此分片，续见 ${fileNameOf(next)}`);
 	writeLine(tail);
 	filePath = next;
@@ -264,7 +268,7 @@ export interface LogFileInfo {
 /**
  * 列出最近的日志文件，按启动先后排列（最新在前）。
  *
- * 跨日文件夹汇总；日文件夹名与文件名都含时间，因此先按日文件夹倒序、再按文件名倒序即可。
+ * 跨日文件夹汇总；日文件夹名与文件名都含时间，按日文件夹倒序、文件名倒序排列即启动先后。
  *
  * @param limit - 最多返回的文件数。
  * @returns 日志文件列表。
@@ -354,7 +358,7 @@ export function cleanLogs(now: Date = new Date()): void {
 }
 
 /**
- * 初始化日志：打开本次启动的文件并做一次清理。
+ * 初始化日志：打开该次启动的文件并做一次清理。
  *
  * @returns 本次启动的日志文件路径。
  */

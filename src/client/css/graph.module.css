@@ -5,6 +5,10 @@
 /* 图形区内的改动文件展开块：左列续画泳道线，右侧排文件树。
  * 内边距与列间距都与 .row 一致（8px），泳道列与文件树才不会相对提交行位移。 */
 
+/* 一条提交连同它的展开块：行在这棵子树范围内吸顶，展开块滚完之后随子树一起上移。 */
+/* 一条提交连同它的展开块。行在这里 sticky，展开块作为它的后续内容提供粘住范围。 */
+.commitNode{display:flex;flex-direction:column;min-width:0;position:relative}
+
 .detailInline{display:flex;align-items:stretch;gap:8px;padding:0 8px;background:var(--dsw-alias-bg-layer-1);border-bottom:1px solid var(--dsw-alias-border-l1)}
 
 .detailInline .detailGutter{flex:none;align-self:stretch;display:block}
@@ -20,6 +24,21 @@
 .row:hover{background:var(--dsw-alias-interactive-bg-hover)}
 
 .row.isSelected{background:var(--dsw-alias-interactive-bg-active)}
+
+/*
+ * 展开中的提交行钉在图形区滚动容器顶部，让所属提交在翻滚动的文件列表时仍可读。
+ *
+ * 接在 .row 之后：这里要改写行的宽度与底色，写在前面会被 .row 的 width:max-content 盖掉。
+ * 行宽由内容决定，吸住后必须自己撑满并盖住下方内容，否则右侧引用标记停在旧位置、
+ * 下方行从行尾透出。
+ */
+.row.rowStickyHead{position:sticky;top:0;z-index:3;width:100%;background-color:var(--dsw-alias-bg-base);box-shadow:inset 0 -1px 0 var(--dsw-alias-border-l1)}
+
+.row.rowStickyHead:hover{background-color:var(--dsw-alias-interactive-bg-hover)}
+
+.row.rowStickyHead .refs{background:var(--dsw-alias-bg-base)}
+
+.row.rowStickyHead:hover .refs{background:var(--dsw-alias-interactive-bg-hover)}
 
 .row:global(.ggg-menu-target){background:var(--dsw-alias-interactive-bg-active)}
 

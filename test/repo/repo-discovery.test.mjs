@@ -18,14 +18,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRepoFixture } from '../helpers/repo-fixture.mjs';
 
-/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与临时仓库，串行便于定位失败 */
+/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const statePath = join(root, 'lib', 'src', 'source-control', 'state-store.js');
 
-/** 临时目录登记表；文件级 after 统一删除。 */
+/** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];
 test.after(() => {
 	for (const dir of temps) rmSync(dir, { recursive: true, force: true });
@@ -38,7 +38,7 @@ test.after(() => {
 /** 本进程启动时 setup.mjs 注入的隔离根。 */
 const ISOLATED_HOME = process.env.DSH_SOURCE_CONTROL_HOME;
 
-/* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到临时目录，避免动到真实 state.json。 */
+/* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到隔离目录，避免动到真实 state.json。 */
 const stateHome = mkdtempSync(join(tmpdir(), 'gg-disc-home-'));
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
@@ -61,7 +61,7 @@ function restoreModuleStubs() {
 
 const { makeTemp, gitIn, makeRepoAt, makeBareRepoAt, makeTree, normalizePath, submodulesOf, worktreesOf, shapeOf, resetState, makeMixedTree } = createRepoFixture(temps, statePath);
 
-test('discoverRepositories：节点排序、depth、children 与 truncated', async () => {
+test('discoverRepositories：节点排序、children 与 truncated', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
 	const tree = makeTree();
@@ -74,8 +74,6 @@ test('discoverRepositories：节点排序、depth、children 与 truncated', asy
 	assert.deepEqual(repos.map((node) => node.path), [tree.mid, tree.top], '仓库节点按 path 升序');
 
 	const byPath = new Map(result.nodes.map((node) => [node.path, node]));
-	assert.equal(byPath.get(tree.top).depth, 1, '工作区根为第 0 层，直接子目录仓库 depth 为 1');
-	assert.equal(byPath.get(tree.mid).depth, 2, '第 2 层目录下的仓库 depth 为 2');
 	assert.equal(byPath.get(tree.top).name, 'top-repo');
 	assert.equal(byPath.get(tree.top).kind, 'repo');
 	assert.equal(byPath.get(tree.top).available, true);
@@ -90,7 +88,6 @@ test('discoverRepositories：节点排序、depth、children 与 truncated', asy
 	const submodules = submodulesOf(byPath.get(tree.mid));
 	assert.equal(submodules.length, 1);
 	assert.equal(submodules[0].path, join(tree.mid, 'sub'));
-	assert.equal(submodules[0].depth, 1);
 	assert.equal(submodules[0].available, true);
 	assert.deepEqual(submodules[0].children, []);
 });

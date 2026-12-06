@@ -1,10 +1,8 @@
 /**
- * 变更区的右键菜单：单一操作注册表。
+ * 变更区的右键菜单：文件夹行、文件行与分组标题行共用单一操作注册表。
  *
- * 文件夹行、文件行与分组标题行原本各手写一份菜单，新增操作时容易只改其中一处（丢弃改动
- * 曾只挂在文件行上）。这里把三者收敛到一份定义：操作元数据与菜单名称取自
- * change-menu-actions.json，处理函数在本文件的 BUILDERS 里按 id 绑定；菜单按目标过滤后
- * 依次构建，相邻操作分组不同时自动插分隔线。
+ * 操作元数据与菜单名称取自 change-menu-actions.json，处理函数在本文件的 BUILDERS 里按 id 绑定；
+ * 菜单按目标过滤后依次构建，相邻操作分组不同时自动插分隔线。
  *
  * 与 React 无关的纯模块，可直接单测：新增操作 = JSON 加一条 + 这里补一个同 id 的处理函数。
  */
@@ -41,6 +39,8 @@ export interface ChangeMenuDeps extends Pick<ChangeActions, 'onAddToGitignore' |
 	readonly onOpenFile: (entry: WorkingTreeEntry) => void;
 	/** 复制路径到剪贴板。 */
 	readonly onCopyPath: (path: string) => void;
+	/** 把该目标写成 `@` 引用插进对话输入框；folder 为 true 时目标是文件夹。 */
+	readonly onAddToChat: (path: string, folder: boolean) => void;
 	/** 对未合并条目执行解决动作；普通分组不给，此时冲突菜单项不出现。 */
 	readonly onResolveConflict?: (paths: readonly string[], action: ConflictAction) => void;
 	/** 各冲突路径的阶段；冲突动作的可用性据此判定。 */
@@ -138,11 +138,10 @@ const BUILDERS: Readonly<Record<string, (ctx: ChangeMenuContext, meta: ChangeMen
 		}
 		: null),
 	// 忽略规则只对未暂存的路径提出。
-	addToGitignore: (ctx, meta) => pathIgnoreItem(ctx, meta, (path) => { ctx.deps.onAddToGitignore(path); }),
-	addToLocalExclude: (ctx, meta) => pathIgnoreItem(ctx, meta, (path) => { ctx.deps.onAddToLocalExclude(path); }),
-	copyPath: (ctx, meta) => (ctx.path === null
-		? null
-		: { title: meta.title, onClick: () => { ctx.deps.onCopyPath(ctx.path as string); } }),
+	addToGitignore: (ctx, meta) => pathItem(ctx, meta, (path) => { ctx.deps.onAddToGitignore(path); }, ctx.deps.staged, ctx.deps.busy),
+	addToLocalExclude: (ctx, meta) => pathItem(ctx, meta, (path) => { ctx.deps.onAddToLocalExclude(path); }, ctx.deps.staged, ctx.deps.busy),
+	copyPath: (ctx, meta) => pathItem(ctx, meta, (path) => { ctx.deps.onCopyPath(path); }),
+	addToChat: (ctx, meta) => pathItem(ctx, meta, (path) => { ctx.deps.onAddToChat(path, ctx.target === 'folder'); }),
 	resolveOurs: (ctx, meta) => conflictItem(ctx, 'ours', meta.title),
 	resolveTheirs: (ctx, meta) => conflictItem(ctx, 'theirs', meta.title),
 	deleteConflictFile: (ctx, meta) => {
@@ -154,24 +153,29 @@ const BUILDERS: Readonly<Record<string, (ctx: ChangeMenuContext, meta: ChangeMen
 };
 
 /**
- * 针对单个路径的忽略规则菜单项。
+ * 针对目标自身路径的菜单项。
  *
- * 已暂存的内容已经在版本控制里，路径缺失时也无处落地，两种情形都不出该项。
+ * 分组标题没有自身路径，此时不出该项；已暂存的内容已经在版本控制里，忽略规则对它们
+ * 无处落地，由调用方经 `unavailable` 一并挡掉。
  *
  * @param ctx - 菜单上下文。
  * @param meta - 菜单动作声明。
  * @param act - 收到路径后的动作。
- * @returns 菜单项；不可用时为 null。
+ * @param unavailable - 该目标下是否不适用。
+ * @param disabled - 是否置灰（忙碌时）。
+ * @returns 菜单项；不适用时为 null。
  */
-function pathIgnoreItem(
+function pathItem(
 	ctx: ChangeMenuContext,
 	meta: ChangeMenuActionMeta,
 	act: (path: string) => void,
+	unavailable = false,
+	disabled = false,
 ): ContextMenuItem | null {
-	const { staged, busy } = ctx.deps;
 	const path = ctx.path;
-	return staged || path === null ? null : { title: meta.title, disabled: busy, onClick: () => { act(path); } };
+	return path === null || unavailable ? null : { title: meta.title, disabled, onClick: () => { act(path); } };
 }
+
 /** 注册表：元数据取自 JSON，处理函数按 id 绑定。 */
 const ACTIONS = CHANGE_MENU_ACTIONS.map((meta) => ({ ...meta, build: (ctx: ChangeMenuContext) => BUILDERS[meta.id](ctx, meta) }));
 

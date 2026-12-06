@@ -46,7 +46,7 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 				});
 				// 顶层仓库纳入结构监视：工作树与子模块的增删由此即时反映。
 				watchRepositories(result.nodes.filter((node) => node.kind === 'repo').map((node) => node.path));
-				// 工作区根本身纳入监视：新建或删除的仓库此前没有任何句柄，只能由这一层发现。
+				// 工作区根本身纳入监视：新建或删除的仓库在仓库级监视里没有句柄，只能由这一层发现。
 				watchWorkspace(repo);
 				return { root: repo, nodes: result.nodes, truncated: result.truncated, usedCache: result.usedCache };
 			});
@@ -89,7 +89,8 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 				// 空列表不读仓库：results 为空数组。
 				if (repos.length === 0) return { repo, results: [] };
 				await whenLocalSettled(repo);
-				return { repo, results: await loadReposSync(repos) };
+				// 用户主动重扫时跳过只读结果缓存：这一轮要的是当前值，不是 200ms 内的那一份。
+				return { repo, results: await loadReposSync(repos, bool('noCache')) };
 			});
 			break;
 		default:

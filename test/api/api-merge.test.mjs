@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
 
-/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与临时仓库，串行便于定位失败 */
+/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
@@ -277,7 +277,7 @@ test('合并到选中分支：空合并可用空提交信息结束，沿用 git 
 		assert.equal(merged.conflicted, false);
 
 		const snapshot = await call({ command: 'loadWorkingTreeSnapshot' });
-		assert.equal(snapshot.merging, true, '应处于待合并状态');
+		assert.equal(snapshot.operation, 'merge', '应处于待合并状态');
 		assert.deepEqual(snapshot.entries, [], '两侧内容一致时索引没有改动');
 
 		const commit = await call({ command: 'commitStaged', message: '', amend: false });
@@ -287,7 +287,7 @@ test('合并到选中分支：空合并可用空提交信息结束，沿用 git 
 		assert.equal(git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ').length, 3, '合并提交应有两个父提交');
 
 		const after = await call({ command: 'loadWorkingTreeSnapshot' });
-		assert.equal(after.merging, false, '提交后不再处于合并中');
+		assert.equal(after.operation, null, '提交后不再处于合并中');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}

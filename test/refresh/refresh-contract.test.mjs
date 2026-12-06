@@ -117,7 +117,7 @@ async function mount(initialDelays = {}, overrides = {}) {
 		 */
 		const payload = body.command === 'loadCommits' ? graphPayload(body)
 			: body.command === 'loadWorkingTreeSnapshot' ? (fail.snapshot
-				? { command: body.command, error: 'fatal: not a git repository: x/.git/modules/y', entries: [], head: null, branch: null, upstream: null, upstreamRef: null, ahead: 0, behind: 0, merging: false, truncated: false }
+				? { command: body.command, error: 'fatal: not a git repository: x/.git/modules/y', entries: [], head: null, branch: null, upstream: null, upstreamRef: null, ahead: 0, behind: 0, operation: null, truncated: false }
 				: { ...SNAPSHOT_PAYLOAD, entries: snapshot.entries })
 				: body.command === 'loadRepoInfo' ? { command: body.command, error: null, branches: ['main'], head: 'main', remotes: [], stashes: [] }
 					: { command: body.command, error: null };
@@ -200,6 +200,54 @@ async function settle(harness, ms) {
 	await harness.act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 }
 
+/**
+ * 反复推进直到面板相位收敛到 ready。
+ *
+ * 首屏会因取数起点变化再发一轮请求（分支与上游从首轮快照回填），因此就绪时刻取决于取数轮数，
+ * 固定等待会在轮数变化时失效。
+ *
+ * @param harness - 挂载句柄。
+ * @param timeoutMs - 等待上限。
+ * @returns 就绪时为 true。
+ */
+/**
+ * 推进到「不再有待处理的刷新」为止。
+ *
+ * 取数起点（分支与上游）在首轮快照回填后会变一次，因此挂载后可能连发两轮请求。断言前必须等到
+ * 请求数不再增长，否则并发的两轮会混在一起。
+ *
+ * @param harness - 挂载句柄。
+ * @param quietMs - 判定静默的时长。
+ * @param timeoutMs - 等待上限。
+ * @returns 静默时为 true。
+ */
+async function settleQuiescent(harness, quietMs = 400, timeoutMs = 6000) {
+	const deadline = Date.now() + timeoutMs;
+	let seen = harness.calls.length;
+	let quietSince = Date.now();
+	while (Date.now() < deadline) {
+		await settle(harness, 50);
+		if (harness.calls.length !== seen) {
+			seen = harness.calls.length;
+			quietSince = Date.now();
+			continue;
+		}
+		if (Date.now() - quietSince >= quietMs) return true;
+	}
+	return false;
+}
+
+async function settleUntilReady(harness, timeoutMs = 4000) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		// 还要等后台登记清空：就绪后仍可能有一轮对账刷新在途。
+		const state = harness.latest.state;
+		if (state.phase === 'ready' && state.background.length === 0) return true;
+		await settle(harness, 50);
+	}
+	return false;
+}
+
 test('提交图在途时触发只取快照的刷新：phase 仍收敛到 ready', { skip }, async () => {
 	/*
 	 * 延迟必须在挂载之前设好：首屏请求在 render 期间发出，挂载完成时若首屏已就绪，`phase` 已是
@@ -214,7 +262,7 @@ test('提交图在途时触发只取快照的刷新：phase 仍收敛到 ready',
 		assert.equal(harness.latest.state.phase, 'loading', '触发时提交图应在途');
 		await harness.latest.refreshEntries();
 	});
-	// 在途窗口已构造完毕：后续重取不再人为延迟，只验证 phase 能收敛。
+	// 在途窗口已构造完毕：后续重取没有人为延迟，只验证 phase 能收敛。
 	harness.delays.clear();
 	await settle(harness, 1500);
 	assert.equal(harness.latest.state.phase, 'ready', 'phase 必须收敛到 ready');
@@ -281,8 +329,9 @@ test('reconcile 刷新：后台刷新登记在取数期间非空、结束后清�
 
 test('full 刷新：不走后台登记，改用 phase 呈现', { skip }, async () => {
 	const harness = await mount({ loadCommits: 200 });
-	await settle(harness, 600);
+	await settleUntilReady(harness);
 	assert.equal(harness.latest.state.phase, 'ready');
+	await settleQuiescent(harness);
 	await harness.act(async () => { void harness.latest.refresh('full'); });
 	assert.equal(harness.latest.state.phase, 'loading', 'full 模式应置加载态');
 	assert.deepEqual(harness.latest.state.background, [], 'full 模式不应登记后台刷新');
@@ -293,7 +342,7 @@ test('full 刷新：不走后台登记，改用 phase 呈现', { skip }, async (
 
 test('只取快照的刷新：登记 entries 作用面', { skip }, async () => {
 	const harness = await mount({ loadWorkingTreeSnapshot: 200 });
-	await settle(harness, 600);
+	await settleUntilReady(harness);
 	await harness.act(async () => { void harness.latest.refreshEntries(); });
 	const scopes = harness.latest.state.background.map((entry) => entry.scope);
 	assert.deepEqual(scopes, ['entries'], '只应登记 entries');
@@ -398,7 +447,7 @@ test('对账刷新：窗口不随列表里的贮藏行逐轮增大', { skip }, a
 	assert.equal(lastLimit(harness), first, '第二轮窗口必须与第一轮相同');
 	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
 	assert.equal(lastLimit(harness), first, '第三轮窗口同样不变');
-	// 窗口稳定后数据不再变化：提交列表必须保持原引用，图形区因此不重算。
+	// 窗口稳定后数据保持不变：提交列表必须保持原引用，图形区因此不重算。
 	const before = harness.latest.state.commits;
 	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
 	assert.equal(harness.latest.state.commits, before, '数据未变时提交列表保持原引用');
@@ -430,5 +479,61 @@ test('切换筛选会按新起点重取提交图', { skip }, async () => {
 	await settle(harness, 400);
 	assert.ok(harness.bodies.filter((body) => body.command === 'loadCommits').length > before, '换筛选应重取');
 	assert.deepEqual(lastBranches(harness), ['refs/heads/dev']);
+	await harness.teardown();
+});
+
+/**
+ * 取最近一次快照请求的 `noCache` 入参。
+ *
+ * @param harness - 挂载句柄。
+ * @returns 该字段；未给出时为 undefined。
+ */
+function lastSnapshotNoCache(harness) {
+	const last = [...harness.bodies].reverse().find((body) => body.command === 'loadWorkingTreeSnapshot');
+	return last === undefined ? undefined : last.noCache;
+}
+
+test('主动刷新：先作废宿主四层缓存，再取数', { skip }, async () => {
+	const harness = await mount();
+	await settleQuiescent(harness);
+	harness.calls.length = 0;
+	harness.bodies.length = 0;
+
+	await harness.act(async () => { await harness.latest.refresh('full'); });
+
+	// 宿主的图窗口有效期 30s：不作废时两次点击之间读到的仍是同一份旧数据。
+	assert.equal(harness.calls[0], 'invalidateCache', '主动刷新先作废宿主缓存');
+	const loads = harness.calls.findIndex((command) => command === 'loadCommits');
+	assert.ok(loads > 0, '取数发生在作废之后');
+	assert.equal(lastSnapshotNoCache(harness), true, '主动刷新的快照跳过宿主结果缓存');
+	await harness.teardown();
+});
+
+test('主动刷新：不收回已加载的分页', { skip }, async () => {
+	const harness = await mount();
+	harness.graph.records = recordsOf(250);
+	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
+	await harness.act(async () => { await harness.latest.loadMore(); });
+	const loaded = harness.latest.state.commits.length;
+	const recordsLoaded = harness.latest.state.nextSkip;
+	assert.ok(loaded > 200, '前提：已加载超过初始窗口');
+
+	await harness.act(async () => { await harness.latest.refresh('full'); });
+
+	assert.ok(lastLimit(harness) >= recordsLoaded, '主动刷新按已加载的记录数取窗口');
+	assert.ok(harness.latest.state.commits.length >= loaded, '主动刷新不丢已加载的提交');
+	await harness.teardown();
+});
+
+test('对账刷新不作废宿主缓存，也不跳过快照缓存', { skip }, async () => {
+	const harness = await mount();
+	await settleQuiescent(harness);
+	harness.calls.length = 0;
+	harness.bodies.length = 0;
+
+	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
+
+	assert.equal(harness.calls.includes('invalidateCache'), false, '后台对账沿用缓存');
+	assert.equal(lastSnapshotNoCache(harness) === true, false, '后台对账允许命中快照缓存');
 	await harness.teardown();
 });

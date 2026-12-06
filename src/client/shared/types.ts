@@ -96,6 +96,9 @@ export interface CommitFile {
 export type MergeMode = 'default' | 'no-ff' | 'squash';
 
 export type { RepoNode, RepoNodeKind } from '../../shared/repo-node.ts';
+import type { RepoOperation } from '../../shared/repo-operation.ts';
+
+export type { RepoOperation };
 
 /** 仓库领先/落后信息。 */
 export interface RepoSync {
@@ -147,9 +150,7 @@ export interface Settings {
 	autoFetch: boolean;
 	/** 定时抓取的间隔（秒）。 */
 	autoFetchPeriod: number;
-	/** 兜底轮询的间隔（秒）：页签可见时的快档。 */
-	pollActiveSeconds: number;
-	/** 兜底轮询的间隔（秒）：页签不可见时的慢档。 */
+	/** 兜底轮询的间隔（秒）。 */
 	pollIdleSeconds: number;
 	/** 提交统计与完整提交信息的清理周期（秒）。 */
 	cleanupSeconds: number;
@@ -299,7 +300,7 @@ export type PanelRun = RunSignature<
 	/**
 	 * 操作体。
 	 *
-	 * 可停止的操作经入参拿到本次的停止键，并把它传给宿主侧对应的 git 调用；不可停止的操作
+	 * 可停止的操作经入参拿到该操作的停止键，并把它传给宿主侧对应的 git 调用；不可停止的操作
 	 * 忽略该入参即可。
 	 *
 	 * 分多个阶段的长操作在每段开始前调用第二个入参声明当前阶段，界面据此显示执行到哪一步。
@@ -309,7 +310,7 @@ export type PanelRun = RunSignature<
 		readonly historyChanged?: boolean;
 		readonly intent?: string;
 		/**
-		 * 允许用户手动停止本次操作。
+		 * 允许用户手动停止该操作。
 		 *
 		 * 给出时该操作进入可停止清单，用户从停止入口主动终止；不给时只能等它自己结束。
 		 * 只有确信「停下不留下半截状态」的操作才该给。
@@ -328,7 +329,7 @@ export type PanelRun = RunSignature<
 /**
  * 一条进行中的操作：目标仓库路径、影响面与可停止信息。
  *
- * `cancelKey` 只在这次操作可被用户手动停止时给出；`label` 是给用户看的动作名。
+ * `cancelKey` 只在该操作可被用户手动停止时给出；`label` 是给用户看的动作名。
  */
 export interface BusyEntry {
 	readonly repo: string;
@@ -420,8 +421,8 @@ export interface PanelState {
 	remotes: Remote[];
 	/** 被别的工作树检出的本地分支：照常显示，但不可在本工作树检出、删除或重命名。 */
 	foreignBranches: readonly string[];
-	/** 是否处于未完成的合并：有冲突待解决，或无冲突但尚未提交。 */
-	merging: boolean;
+	/** 停在工作区里等待收尾的操作；没有时为 null。合并即 `operation === 'merge'`。 */
+	operation: RepoOperation | null;
 	/** 后台刷新登记；事件驱动、宿主写事件、兜底轮询与定时抓取都走这里。 */
 	background: readonly BackgroundRefresh[];
 	/** 最近一次后台刷新完成的时刻；从未刷新时为 0。 */

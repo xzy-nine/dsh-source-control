@@ -33,6 +33,14 @@ export function parseSubmodulePaths(source: string): string[] {
 }
 
 /**
+ * 子模块嵌套的枚举层数上限。
+ *
+ * 每一层都是一次 `.gitmodules` 读取与一次 `.git` 探测；层级由声明的目录关系构成，正常仓库
+ * 远不到这个深度，上限只用来截断符号链接或声明互相指向造成的死循环。
+ */
+export const MAX_SUBMODULE_NESTING = 8;
+
+/**
  * 判定一个声明的子模块路径是否落在仓库根之内。
  *
  * `.gitmodules` 是仓库内可被改写的普通文件，其中的路径不保证相对仓库根：越界的写法
@@ -58,12 +66,23 @@ export function isSubmodulePathWithin(root: string, relativePath: string): boole
 }
 
 /**
- * 取落在仓库根之内的子模块路径。
+ * 取落在仓库根之内的子模块路径，按首次出现去重。
+ *
+ * 同一路径在 `.gitmodules` 里可以有多个 section：改过名的子模块常留下指向同一目录的旧段。
+ * 每个声明都会产出一个节点，下游按路径枚举时同一目录因此出现多次。去重放在这里，发现层、
+ * 补齐层、结构监视与初始化四处共用同一份结果。
  *
  * @param root - 仓库根的绝对路径。
  * @param paths - `.gitmodules` 里声明的相对路径。
- * @returns 落在仓库根之内的相对路径，保持入参顺序。
+ * @returns 落在仓库根之内的相对路径，保持首次出现顺序。
  */
 export function submodulePathsWithin(root: string, paths: readonly string[]): string[] {
-	return paths.filter((path) => isSubmodulePathWithin(root, path));
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const path of paths) {
+		if (!isSubmodulePathWithin(root, path) || seen.has(path)) continue;
+		seen.add(path);
+		out.push(path);
+	}
+	return out;
 }

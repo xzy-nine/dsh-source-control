@@ -63,13 +63,26 @@ function mapTargets(
 }
 
 /**
+ * 上一次算过签名的条目数组与结果。
+ *
+ * 兜底轮询每轮都要求签名，而条目未变时数组引用也不变（`mergeEntries` 保持原引用）。
+ * 按引用缓存后，稳态下每轮只做一次身份比较。
+ */
+let lastSignatureOf: readonly WorkingTreeEntry[] | null = null;
+let lastSignature = '';
+
+/**
  * 工作区变更的签名：路径与状态码逐条拼接。
  *
  * @param entries - 工作区条目。
  * @returns 签名文本。
  */
 export function entriesSignature(entries: readonly WorkingTreeEntry[]): string {
-	return entries.map((entry) => `${entry.path}:${entry.index}${entry.worktree}`).join('\n');
+	if (entries === lastSignatureOf) return lastSignature;
+	const signature = entries.map((entry) => `${entry.path}:${entry.index}${entry.worktree}`).join('\n');
+	lastSignatureOf = entries;
+	lastSignature = signature;
+	return signature;
 }
 
 /**
@@ -115,7 +128,7 @@ export function stageEntries(entries: readonly WorkingTreeEntry[], paths: readon
 /**
  * 取消暂存路径：把索引列的状态退回工作区。
  *
- * - 新增（`A `）退回为未跟踪（`??`）：该文件此前不在版本控制中。
+ * - 新增（`A `）退回为未跟踪（`??`）：该文件尚未纳入版本控制。
  * - 其余把索引列的状态移到工作区列（`M ` → ` M`、`D ` → ` D`）。
  *
  * @param entries - 当前条目。

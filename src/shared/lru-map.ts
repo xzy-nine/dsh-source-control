@@ -1,13 +1,11 @@
 /**
- * 有界缓存的淘汰基元：宿主半边与客户端半边共用同一份容量与淘汰顺序实现。
+ * 有界映射表，宿主与客户端共用容量与淘汰顺序实现。
  *
- * 纯模块：无平台依赖，两个半边各自打进自己的产物。
+ * 运行时无平台依赖，两边各自打包。
  */
 
 /**
- * 超出容量后回落到的比例：一次淘汰一批，不在容量边界上逐条删。
- *
- * 宿主侧的各类数据缓存共用这一取值。
+ * 缓存超限后一次淘汰一批的目标比例，避免每次写入都在容量边界淘汰。
  */
 export const TRIM_RATIO = 0.75;
 
@@ -20,9 +18,10 @@ export interface CacheLimit {
 }
 
 /**
- * 按插入顺序淘汰的映射表。
+ * 按最近使用顺序淘汰的映射表。
  *
- * `get` 命中即把该键移到最新；`peek` 不改变次序。容量只由构造参数决定。
+ * `get` 命中即把该键移到最新，淘汰从最旧一端开始；`peek` 与 `has` 不改变次序。容量只由构造参数决定。
+ * 删除与清空保留其余键的次序。`V` 为 undefined 的值仍按存在处理。
  */
 export class LruMap<K, V> {
 	private readonly entries = new Map<K, V>();
@@ -118,12 +117,32 @@ export class LruMap<K, V> {
 		return this.entries.keys();
 	}
 
-	/** 淘汰到 `ceil(limit * ratio)`。 */
-	private trim(): void {
-		const target = Math.max(1, Math.ceil(this.maxSize * this.ratio));
+	/**
+	 * 按键的新旧顺序（旧到新）遍历条目。
+	 *
+	 * 供按值预算做淘汰的调用方使用：`keys()` 只能拿到键，淘汰时还要按值算总量。
+	 *
+	 * @returns 条目的迭代器。
+	 */
+	entriesForBudget(): IterableIterator<[K, V]> {
+		return this.entries.entries();
+	}
+
+	/**
+	 * 淘汰到给定条目数。
+	 *
+	 * 目标条目数在进入循环前取定，删够即停：与逐项重算等价，但只走一遍迭代器。
+	 *
+	 * @param target - 目标条目数；不小于当前条目数时不做任何事。
+	 * @returns 无。
+	 */
+	trim(target: number = Math.max(1, Math.ceil(this.maxSize * this.ratio))): void {
+		if (this.entries.size <= target) return;
+		let remove = this.entries.size - target;
 		for (const key of this.entries.keys()) {
-			if (this.entries.size <= target) return;
+			if (remove <= 0) return;
 			this.entries.delete(key);
+			remove -= 1;
 		}
 	}
 }

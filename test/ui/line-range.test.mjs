@@ -84,7 +84,7 @@ test('反向拖动与正向拖动结果一致', () => {
 
 test('只有旧侧行号时退回旧侧', () => {
 	const host = buildHost(dom.window.document);
-	// 把最后两行改成只有旧侧行号。
+	// 把最后两行的新侧行号移除，只保留旧侧行号。
 	for (const element of host.querySelectorAll('[data-new-line]')) element.removeAttribute('data-new-line');
 	const rows = range.selectableRows(host);
 	const picked = range.rangeBetween(rows, 0, 1);
@@ -100,6 +100,67 @@ test('标记只落在区间内的行上', () => {
 	assert.equal(rows.filter((row) => row.hasAttribute('data-sc-range')).length, 2);
 	range.markRange(rows, null, null);
 	assert.equal(rows.filter((row) => row.hasAttribute('data-sc-range')).length, 0);
+});
+
+test('正文里的原生选区按两端所在的行反推区间', () => {
+	const host = buildHost(dom.window.document);
+	// jsdom 只接受挂在文档上的节点作为选区端点。
+	dom.window.document.body.append(host);
+	const rows = range.selectableRows(host);
+	// 给每行塞一段正文，选区端点才能落在文本节点上。
+	for (const [index, row] of rows.entries()) {
+		const code = dom.window.document.createElement('span');
+		code.setAttribute('data-review-code', '');
+		code.textContent = `line ${index}`;
+		row.append(code);
+	}
+	const first = rows[0].querySelector('[data-review-code]').firstChild;
+	const third = rows[2].querySelector('[data-review-code]').firstChild;
+	const selection = dom.window.getSelection();
+	const native = dom.window.document.createRange();
+	native.setStart(first, 0);
+	native.setEnd(third, 4);
+	selection.removeAllRanges();
+	selection.addRange(native);
+
+	const picked = range.selectionRange(host, rows);
+	assert.deepEqual(picked, { low: 0, high: 2, forward: true }, '正文选区跨三行');
+	// 反推的是区间而不是文本：复制仍然由浏览器负责，这里不碰剪贴板。
+	// 反向选（从后往前拖）给出同样的区间，方向相反。用 setBaseAndExtent 才保留锚点与焦点的先后。
+	selection.removeAllRanges();
+	selection.setBaseAndExtent(third, 4, first, 0);
+	assert.deepEqual(range.selectionRange(host, rows), { low: 0, high: 2, forward: false });
+	selection.removeAllRanges();
+	host.remove();
+});
+
+test('折叠成光标的选区不产生区间', () => {
+	const host = buildHost(dom.window.document);
+	dom.window.document.body.append(host);
+	const rows = range.selectableRows(host);
+	const selection = dom.window.getSelection();
+	selection.removeAllRanges();
+	assert.equal(range.selectionRange(host, rows), null);
+	host.remove();
+});
+
+test('选区落在容器外时不给区间', () => {
+	const host = buildHost(dom.window.document);
+	dom.window.document.body.append(host);
+	const rows = range.selectableRows(host);
+	const outside = dom.window.document.createElement('div');
+	outside.textContent = 'hello';
+	dom.window.document.body.append(outside);
+	const selection = dom.window.getSelection();
+	const native = dom.window.document.createRange();
+	native.setStart(outside.firstChild, 0);
+	native.setEnd(outside.firstChild, 3);
+	selection.removeAllRanges();
+	selection.addRange(native);
+	assert.equal(range.selectionRange(host, rows), null);
+	selection.removeAllRanges();
+	outside.remove();
+	host.remove();
 });
 
 test('正文拖动交给浏览器，行号列才起手选行', () => {

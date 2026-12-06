@@ -18,14 +18,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRepoFixture } from '../helpers/repo-fixture.mjs';
 
-/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与临时仓库，串行便于定位失败 */
+/* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const statePath = join(root, 'lib', 'src', 'source-control', 'state-store.js');
 
-/** 临时目录登记表；文件级 after 统一删除。 */
+/** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];
 test.after(() => {
 	for (const dir of temps) rmSync(dir, { recursive: true, force: true });
@@ -38,7 +38,7 @@ test.after(() => {
 /** 本进程启动时 setup.mjs 注入的隔离根。 */
 const ISOLATED_HOME = process.env.DSH_SOURCE_CONTROL_HOME;
 
-/* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到临时目录，避免动到真实 state.json。 */
+/* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到隔离目录，避免动到真实 state.json。 */
 const stateHome = mkdtempSync(join(tmpdir(), 'gg-disc-home-'));
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
@@ -77,5 +77,5 @@ test('discoverRepositories：同层目录多时结果与串行语义一致', asy
 	assert.deepEqual(paths, [...paths].sort((left, right) => left.localeCompare(right)), '节点按 path 升序');
 	assert.deepEqual(paths, expected, '同层 30 个仓库全部发现');
 	assert.equal(result.truncated, false);
-	assert.ok(result.nodes.every((node) => node.depth === 1 && node.kind === 'repo'), '同层仓库 depth 均为 1');
+	assert.ok(result.nodes.every((node) => node.kind === 'repo'), '同层仓库都是仓库节点');
 });

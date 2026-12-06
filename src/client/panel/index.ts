@@ -9,9 +9,10 @@ import React from 'react';
 import { errorText } from '../../shared/error-text.ts';
 import {
 	cancelOperation, discardPaths, fetchRepo, initRepository, initSubmodule, loadBranchBase, loadRefs,
-	abortMerge, pushStash, stagePaths, unstagePaths,
+	abortOperation, pushStash, stagePaths, unstagePaths,
 	resolveConflict as resolveConflictCommand, loadConflictStagesOf, CONFLICT_ACTION_TEXT,
 } from '../api/index.ts';
+import { REPO_OPERATION_TEXT } from '../../shared/repo-operation.ts';
 import { unresolvedConflictCountOf } from './conflicts.ts';
 import { showCheckbox, showError, showText } from '../ui/dialog.ts';
 import { RefFilterDialog } from './ref-filter-dialog.ts';
@@ -31,15 +32,15 @@ import {
 import { logClient, migrateLegacyState } from '../api/index.ts';
 import { useAutoFetch } from './use-auto-fetch.ts';
 import { useCommitStats } from './use-commit-stats.ts';
-import { useFileChangeRefresh, type SessionsLike } from './use-file-change-refresh.ts';
+import { useRepositoryWriteEvents } from './use-repository-write-events.ts';
 import { dropGraphWindows, rememberedMaxCommits, useGraphData } from './use-graph-data.ts';
 import { discardNoticeOf } from './discard-notice.ts';
 import { backgroundFlagsOf, refreshNoticeSince } from './refresh-status.ts';
 import { lastRefreshText as relativeRefreshText } from './refresh-time.ts';
 import type { RefreshBaseline } from './refresh-status.ts';
-import { useRepositoryWriteEvents } from './use-repository-write-events.ts';
 import { useRepos } from './use-repos.ts';
 import { findNodeByPath } from './repo-tree.ts';
+import { mentionPathOf } from './change-tree.ts';
 import { workspaceEmptyOf } from './workspace-empty.ts';
 import { addBusy, busyFlagsOf, removeBusy, setBusyLabel } from './busy.ts';
 import { primaryActionOf } from './submit-state.ts';
@@ -53,7 +54,7 @@ import { CancelDialog, CancelRow } from './cancel-banner.ts';
 import { cancellableEntriesOf } from './busy.ts';
 import { openRepoBranchMenu, openRepoMenu } from './repo-menu.ts';
 import { PLUGIN_VERSION } from '../shared/version.ts';
-import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoSync, Settings } from '../shared/types.ts';
+import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
 import css from '../css/panel.module.css';
 import shared from '../css/shared.module.css';
 
@@ -74,14 +75,18 @@ export interface GitGraphPanelProps extends Pick<ExternalOpenHandlers, 'onReveal
 	readonly pickDirectory?: (() => Promise<string | null>) | undefined;
 	/** 在侧边栏终端里执行命令；未装载时为 undefined。 */
 	readonly runInTerminal?: ((sessionId: string, command: string) => Promise<boolean>) | undefined;
-	/** 取会话服务；未装载时为 null。 */
-	readonly getSessions?: (() => unknown) | undefined;
 	/**
 	 * 本面板当前是否在屏幕上：所在会话是当前会话，且源代码管理侧栏页可见。
 	 *
 	 * 异步结果（AI 生成的提交信息）只在它为真时写进提交框，否则暂存到所属仓库。
 	 */
 	readonly onScreen?: boolean | undefined;
+	/**
+	 * 把一段文本插进当前会话输入框，不发送；成功时返回 true。未装载对话时省略。
+	 *
+	 * 变更区的 `@` 引用走这条路径：插入的是官方的纯文本文件引用。
+	 */
+	readonly onInsertText?: ((text: string) => boolean) | undefined;
 }
 
 /** 提交信息中的 Issue 是否开启链接（依赖设置）。 */
@@ -95,7 +100,7 @@ function issueLinkingConfigOf(settings: Settings): unknown {
  * @param props - 见 {@link GitGraphPanelProps}。
  * @returns 面板元素。
  */
-export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, getSessions, onScreen = true }: GitGraphPanelProps): React.ReactElement {
+export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
 	const [settings, setSettings] = React.useState<Settings>(() => loadSettings());
 	const [settingsOpen, setSettingsOpen] = React.useState(false);
 	/** 打开设置时直接落位的页签；仓库区标题行与反馈入口各自指定。 */
@@ -169,7 +174,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 
 	const {
 		repoNodes, treeStatus, treeNote, selectedId, expandedIds, visibleRows, syncById, selectedNode,
-		selectNode, toggleNode, setSelectedId, rescan, refreshTree,
+		selectNode, toggleNode, setSelectedId, rescan, refreshTree, rescanTree, treeRefreshing,
 	} = useRepos({ cwd });
 
 	/*
@@ -183,7 +188,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 * 每一条 git 命令都以 `not a git repository` 失败：一轮刷新起五六个必然失败的子进程，
 	 * 日志里全是错误。判据是树里有没有该路径的节点——发现层只产出仓库节点。
 	 *
-	 * 发现结束前不按工作区根加载，避免先加载一次再被选中结果覆盖。路径已不存在的节点
+	 * 发现结束前不按工作区根加载：否则按根加载的结果会被随后到达的选中结果覆盖。路径已不存在的节点
 	 * （刚被移除的工作树或子模块）按未选中处理：否则 git 子进程的工作目录不存在，
 	 * 命令以 `spawn git ENOENT` 失败，而重取尚未返回时节点仍在树上。
 	 */
@@ -206,7 +211,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 *
 	 * 触底自动加载会持续累加，切换仓库时收回到该仓库上次的值（没有记录时用初始值）：避免跨仓库
 	 * 累积，同时保证切回同一仓库时提交图窗口缓存的键不变、不必重发 `git log`。初值同样取缓存，
-	 * 否则首帧会先按初始值取一次、再按恢复值重取。
+	 * 否则首帧按初始值取数后，又按恢复值重取一次。
 	 */
 	const [maxCommits, setMaxCommits] = React.useState(
 		() => (workingTreePath === null ? INITIAL_MAX_COMMITS : (rememberedMaxCommits(workingTreePath) ?? INITIAL_MAX_COMMITS)),
@@ -238,7 +243,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	/*
 	 * 弹窗与手选校验需要的全部引用。
 	 *
-	 * 只在打开弹窗或处于手选模式时读：刷新路径不为筛选列表起这次 `for-each-ref`。
+	 * 只在打开弹窗或处于手选模式时读：刷新路径不为筛选列表额外发起 `for-each-ref`。
 	 */
 	React.useEffect(() => {
 		if (workingTreePath === null) return undefined;
@@ -272,7 +277,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	const { state, setState, refresh, refreshEntries, loadMore, busyRef, graphScope } = useGraphData({
 		workingTreePath, hasWorkspace, maxCommits, settings, selectedId,
 		filter: refFilter, branchBase, headHint: selectedNode?.branch ?? null,
-		// 仅作首轮筛选的起点提示：这是渲染态缺席时的兜底，取数结果仍以本轮快照为准。
+		// 仅作首轮筛选的起点提示：这是渲染态缺席时的兜底，取数结果仍以该轮快照为准。
 		upstreamHint: currentSync?.upstream ?? null,
 		// 完整引用一并给出：缺了它只能按远程跟踪引用猜种类，本地上游会被拼成不存在的引用。
 		upstreamRefHint: currentSync?.upstreamRef ?? null,
@@ -289,33 +294,10 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		hoverCommit, translateCommit, cancelTranslateCommit, translateCommits, cancelTranslateCommits,
 	} = useCommitStats({ workingTreePath, translateReady, onTranslateError: (message: string) => { void showError(message); }, cleanupSeconds: settings.cleanupSeconds });
 
-	// 会话服务只在渲染期读取：该插件的客户端半边可能晚于本插件激活。
-	const sessions = React.useMemo(() => {
-		try {
-			return (getSessions?.() ?? null) as SessionsLike | null;
-		} catch {
-			return null;
-		}
-	}, [getSessions]);
-
 	/*
-	 * 文件改动事件驱动的自动刷新：工具写入/编辑落地、且目标确实在所选仓库内时重取工作区快照。
-	 * 事件窗口覆盖当前会话（含 run_code 里的嵌套调用）。
-	 */
-	useFileChangeRefresh({
-		sessions,
-		sessionId,
-		workingTreePath,
-		cwd: cwd ?? null,
-		enabled: settings.autoRefresh,
-		busyRef,
-		// 写入与编辑不移动 HEAD：只重取工作区快照，图形区不参与。
-		refresh: refreshEntries,
-	});
-
-	/*
-	 * 宿主事件流：别的会话、别的工作区或外部进程对当前仓库的写操作不产生本会话事件，
-	 * 事件驱动的刷新看不到。订阅宿主推送的仓库写事件补上这条通道，按仓库路径过滤。
+	 * 宿主事件流：别处的写操作、agent 经 `ctx.fs` 的写入，以及仓库目录句柄发现的引用变化，
+	 * 都由宿主折算成「哪个仓库变了」后推给面板。宿主侧的 `fs/*-intent` 监听覆盖会话内写入，
+	 * 不需要客户端重放事件窗口。
 	 * 同一通道的结构事件（工作树登记、子模块目录、`.gitmodules`）触发仓库树重取。
 	 */
 	useRepositoryWriteEvents({
@@ -500,7 +482,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	}, [state.busy, workingTreePath]);
 
 	/**
-	 * 阻塞型可停止操作的弹窗：用户可暂时收起，收起后仍以行为单位提供停止入口。
+	 * 阻塞型可停止操作的弹窗：用户可收起，收起后仍以行为单位提供停止入口。
 	 */
 	const [cancelDialogDismissed, setCancelDialogDismissed] = React.useState<string | null>(null);
 	const blockingCancellable = React.useMemo(
@@ -527,7 +509,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 
 	/* 提交框：草稿、钩子勾选、AI 生成、翻译与提交。 */
 	const composer = useCommitComposer({
-		workingTreePath, settings, commits: state.commits, merging: state.merging,
+		workingTreePath, settings, commits: state.commits, merging: state.operation === 'merge',
 		entries: state.entries, translateReady, commitBusy: busyFlags.commit, onScreen, run,
 		notify,
 	});
@@ -549,7 +531,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 */
 	const runEmptyAction = React.useCallback((empty: { readonly actionKind: string; readonly path: string }) => {
 		if (emptyActionBusy) return;
-		/** 本次动作的目标与执行体；两种动作只有这两项不同。 */
+		/** 该动作的目标与执行体；两种动作只有这两项不同。 */
 		let target: string;
 		let perform: () => Promise<void>;
 		if (empty.actionKind === 'init-workspace') {
@@ -693,18 +675,36 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		})();
 	}, [run, workingTreePath, notify]);
 
-	/** 中止进行中的合并，把工作区恢复到合并前。已解决的冲突改动会一并丢弃，因此先确认。 */
-	const handleAbortMerge = React.useCallback(() => {
+	/**
+	 * 把变更区的一行写成 `@` 文件引用插进对话输入框。
+	 *
+	 * 路径按工作区根换算：工作区内的目标写相对路径，工作区外的目标写绝对路径。
+	 * 插入被拒时给一条提示，避免点了没有反应。
+	 *
+	 * @param path - 目标路径，相对仓库根。
+	 * @param folder - 目标是文件夹时为 true。
+	 * @returns 无。
+	 */
+	const handleAddToChat = React.useCallback((path: string, folder: boolean): void => {
+		const target = workingTreePath;
+		if (target === null || onInsertText === undefined) return;
+		const accepted = onInsertText(mentionPathOf(cwd ?? '', target, path, folder));
+		if (!accepted) showToast('输入框当前不接受插入', { tone: 'info' });
+	}, [cwd, workingTreePath, onInsertText]);
+
+	/** 中止停下的操作，把工作区恢复到操作前。已解决的冲突改动与未应用的拣选会一并丢弃，因此先确认。 */
+	const handleAbortOperation = React.useCallback((operation: RepoOperation) => {
 		void (async () => {
+			const name = REPO_OPERATION_TEXT[operation];
 			const ok = await showCheckbox({
-				title: '取消合并',
-				message: '中止当前合并，把工作区恢复到合并前的状态。\n已解决的冲突改动会一并丢弃。',
-				checkboxLabel: '确认取消合并', danger: true,
+				title: `取消${name}`,
+				message: `中止当前${name}，把工作区恢复到${name}前的状态。\n已解决的冲突改动会一并丢弃。`,
+				checkboxLabel: `确认取消${name}`, danger: true,
 			});
 			if (!ok) return;
 			await run('history', async () => {
-				await abortMerge(workingTreePath as string);
-			}, undefined, undefined, { intent: '中止合并' });
+				await abortOperation(workingTreePath as string, operation);
+			}, undefined, undefined, { intent: `中止${name}` });
 		})();
 	}, [run, workingTreePath]);
 
@@ -782,7 +782,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	/*
 	 * 主按钮的动作：待合并状态与修补期间固定为提交，其余按有无暂存改动、领先落后与是否已发布决定。
 	 */
-	const primaryAction = primaryActionOf({ workAreaEmpty, hasRemoteDiff, isUnpublishedBranch, amend: composer.amend, merging: state.merging });
+	const primaryAction = primaryActionOf({ workAreaEmpty, hasRemoteDiff, isUnpublishedBranch, amend: composer.amend, merging: state.operation === 'merge' });
 	const showSyncButton = primaryAction === 'sync';
 	const showPublishButton = primaryAction === 'publish';
 	/*
@@ -1024,6 +1024,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			onOpenSettings: openSettingsPanel,
 			onOpenFeedback: openFeedbackPanel,
 			onClone: repoCommands.handleClone, cloneBusy: repoCommands.cloneBusy,
+			refreshing: treeRefreshing, onRescanTree: rescanTree,
 			onSelect: selectNodeAndReset,
 			onToggle: toggleNode,
 			onMoreActions: (node, event) => { openRepoMenu({ workingTreePath, state, settings, pushHookActive: composer.hooksState.push, runHooks: composer.runHooks, setRunHooks: composer.setRunHooks, setState, selectNodeAndReset, setSelectedId, run, refresh, rescan, refreshTree, pushCurrentBranch: remoteSync.pushCurrentBranch }, node, event); },
@@ -1063,8 +1064,9 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			onOpenConflict: handleOpenConflict,
 			stagePaths, unstagePaths, discardPaths: handleDiscardPaths, openDiff,
 			onAddToGitignore: repoCommands.handleAddToGitignore, onAddToLocalExclude: repoCommands.handleAddToLocalExclude,
+			onAddToChat: onInsertText === undefined ? undefined : handleAddToChat,
 			hasLocalExclude: (repoCommands.localExclude?.entries.length ?? 0) > 0, onShowLocalExclude: repoCommands.handleShowLocalExclude,
-			merging: state.merging, onAbortMerge: handleAbortMerge,
+			operation: state.operation, onAbortOperation: handleAbortOperation,
 			refreshing: backgroundFlags.entries, lastRefresh: lastRefreshText,
 			empty: workspaceEmpty, emptyBusy: emptyActionBusy,
 			onEmptyAction: () => { if (workspaceEmpty !== null) runEmptyAction(workspaceEmpty); },

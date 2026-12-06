@@ -121,6 +121,18 @@
 			],
 			"group": "copy",
 			"title": "复制路径"
+		},
+		{
+			"id": "addToChat",
+			"targets": [
+				"folder",
+				"file"
+			],
+			"group": "chat",
+			"title": "插入对话引用",
+			"titles": {
+				"folder": "插入此文件夹的对话引用"
+			}
 		}
 	]
 }

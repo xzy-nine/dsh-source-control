@@ -1,7 +1,7 @@
 /**
- * 仓库树节点：宿主枚举与客户端渲染共用同一份形状。
+ * 仓库树节点：宿主枚举与客户端渲染共用同一数据形状。
  *
- * 纯模块：无平台依赖，两个半边各自打进自己的产物。
+ * 运行时无平台依赖，宿主与客户端各自打包。
  */
 
 /** 节点种类：主工作树仓库、链接工作树、子模块。 */
@@ -17,8 +17,6 @@ export interface RepoNode {
 	readonly name: string;
 	/** 节点种类。 */
 	readonly kind: RepoNodeKind;
-	/** 展示缩进层级。 */
-	readonly depth: number;
 	/** 当前分支；分离头指针为 null。 */
 	readonly branch: string | null;
 	/** 分离头指针时的提交短哈希；已检出的子模块同样提供。 */

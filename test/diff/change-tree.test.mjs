@@ -5,7 +5,7 @@
  * 只会得到一串没有信息量的层级，因此合并成一行。
  */
 import assert from 'node:assert/strict';
-import { absolutePathOf, changeRowsOf } from '../../src/client/panel/change-tree.ts';
+import { absolutePathOf, changeRowsOf, mentionPathOf, nestedRowsOf, stickyPathOf } from '../../src/client/panel/change-tree.ts';
 import { parallel } from '../harness.mjs';
 
 /** 造一个条目。 */
@@ -18,7 +18,7 @@ const shape = (rows) => rows.map((row) => (row.kind === 'folder' ? `▸${row.pat
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */
 parallel('变更树', (t) => {
 	t.test('单链合并为一行，不再逐级展开', () => {
-		// 旧行为会输出 ▸src ▸src/client ▸src/client/panel 三行，再是文件。
+		// 单链合并为一行，不会输出 ▸src ▸src/client ▸src/client/panel 三行后才是文件。
 		const rows = changeRowsOf([entry('src/client/panel/a.ts'), entry('src/client/panel/b.ts')], new Set());
 		assert.deepEqual(shape(rows), ['▸src/client/panel', 'src/client/panel/a.ts', 'src/client/panel/b.ts']);
 		assert.equal(rows[0].name, 'src/client/panel', '合并行显示整条链');
@@ -92,7 +92,7 @@ parallel('变更树', (t) => {
 		assert.equal(absolutePathOf('E:\\repo', 'E:\\repo\\.git\\info\\exclude'), 'E:\\repo\\.git\\info\\exclude');
 		assert.equal(absolutePathOf('E:/repo', 'D:/other/a.ts'), 'D:/other/a.ts', '跨盘符原样');
 		assert.equal(absolutePathOf('/home/me/repo', '/etc/hosts'), '/etc/hosts');
-		// UNC 路径（双反斜杠开头）原样返回，不再拼一次仓库根。
+		// UNC 路径（双反斜杠开头）原样返回，不会拼上仓库根。
 		assert.equal(absolutePathOf('E:\\repo', '\\\\server\\share\\a.ts'), '\\\\server\\share\\a.ts');
 		assert.equal(absolutePathOf('/home/me/repo', '\\\\server\\share'), '\\\\server\\share');
 		// 仓库根未知时无从拼接，原样给出。
@@ -121,6 +121,72 @@ parallel('变更树', (t) => {
 	t.test('只有文件时不产生目录行', () => {
 		const rows = changeRowsOf([entry('a.ts')], new Set());
 		assert.deepEqual(rows.map((row) => row.kind), ['file']);
+	});
+
+	t.test('拍平的行按层级嵌成子树', () => {
+		const rows = changeRowsOf([
+			entry('src/a.ts'), entry('src/client/b.ts'), entry('src/client/panel/c.ts'), entry('test/d.mjs'),
+		], new Set());
+		const tree = nestedRowsOf(rows);
+		// 顶层是 src 与 test 两个文件夹，src 下是 client 子树与自己的文件。
+		assert.deepEqual(tree.map((node) => node.kind), ['folder', 'folder']);
+		const src = tree[0];
+		assert.equal(src.kind, 'folder');
+		assert.equal(src.row.path, 'src');
+		assert.deepEqual(src.children.map((node) => node.kind), ['folder', 'file']);
+		const client = src.children[0];
+		assert.equal(client.row.path, 'src/client');
+		assert.equal(client.children.length, 2, 'client 下是 panel 子树与 b.ts');
+		// 节点总数等于拍平的行数：嵌套不增不减。
+		const count = (nodes) => nodes.reduce((total, node) => total + 1 + (node.kind === 'folder' ? count(node.children) : 0), 0);
+		assert.equal(count(tree), rows.length);
+	});
+
+	t.test('折叠的文件夹在子树里没有子节点', () => {
+		const rows = changeRowsOf([entry('src/client/a.ts')], new Set(['src/client']));
+		const tree = nestedRowsOf(rows);
+		assert.equal(tree[0].kind, 'folder');
+		assert.deepEqual(tree[0].children, []);
+	});
+
+	t.test('扁平目录只产生一层子树', () => {
+		const tree = nestedRowsOf(changeRowsOf([entry('a.ts'), entry('b.ts')], new Set()));
+		assert.deepEqual(tree.map((node) => node.kind), ['file', 'file']);
+	});
+
+	t.test('文件夹提及保留尾斜杠、工作区内取相对路径', () => {
+		// 相对基准是会话工作区根：仓库在工作区里，路径因此带上仓库目录名。
+		assert.equal(mentionPathOf('E:/work', 'E:/work/repo', 'src/client', true), '@repo/src/client/');
+		assert.equal(mentionPathOf('E:/work/repo', 'E:/work/repo', 'src/a.ts'), '@src/a.ts', '仓库就是工作区根时直接从仓库根起算');
+		// 含空白的路径按官方写法加引号。
+		assert.equal(mentionPathOf('E:/work', 'E:/work/repo', 'docs/a b.md'), '@"repo/docs/a b.md"');
+	});
+
+	t.test('工作区外的目标取绝对路径', () => {
+		const outside = mentionPathOf('E:/work', 'D:/other/repo', 'src/a.ts');
+		assert.equal(outside, '@D:/other/repo/src/a.ts', '与工作区不同盘符时给绝对路径');
+		// 仓库根本身就是工作区根时仍是相对路径。
+		assert.equal(mentionPathOf('E:/work/repo', 'E:/work/repo', 'src/a.ts'), '@src/a.ts');
+		// 根未知时没有相对基准，退回绝对路径。
+		assert.equal(mentionPathOf('', 'E:/work/repo', 'src/a.ts'), '@E:/work/repo/src/a.ts');
+	});
+
+	t.test('吸顶路径是从仓库根起的完整路径', () => {
+		// 吸顶时上游各级已被压到该行上方，只有完整路径才读得出它在哪里。
+		const tree = nestedRowsOf(changeRowsOf([
+			entry('src/client/translate/a.ts'), entry('src/server/b.ts'),
+		], new Set()));
+		const src = tree[0];
+		assert.equal(src.kind, 'folder');
+		assert.equal(stickyPathOf(src.row), 'src/', '分叉层的吸顶路径只到该层');
+		const client = src.children[0];
+		assert.equal(client.kind, 'folder');
+		assert.equal(stickyPathOf(client.row), 'src/client/translate/', '单链已在建树时合并，路径是完整的那一段');
+	});
+
+	t.test('吸顶路径带尾斜杠以区分同名文件', () => {
+		const tree = nestedRowsOf(changeRowsOf([entry('a/b.ts')], new Set()));
+		assert.equal(stickyPathOf(tree[0].row), 'a/');
 	});
 
 	t.test('倒序时同层文件夹与文件都按路径倒排', () => {

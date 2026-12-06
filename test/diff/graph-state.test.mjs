@@ -15,7 +15,7 @@ function makeState(overrides = {}) {
 		phase: 'loading', entriesPhase: 'loading', error: null,
 		commits: [], head: 'main', headHash: null, upstream: null, ahead: 0, behind: 0,
 		more: false, nextSkip: 0, entries: [], entriesTruncated: false,
-		selectedHash: null, detail: null, busy: [], remotes: [], foreignBranches: [], merging: false,
+		selectedHash: null, detail: null, busy: [], remotes: [], foreignBranches: [], operation: null,
 		background: [], lastRefreshAt: 0,
 		...overrides,
 	};
@@ -25,7 +25,7 @@ function makeState(overrides = {}) {
 function makeSnapshot(overrides = {}) {
 	return {
 		entries: [], head: 'aaa', branch: 'main', upstream: null, ahead: 0, behind: 0,
-		merging: false, truncated: false, ...overrides,
+		operation: null, truncated: false, ...overrides,
 	};
 }
 

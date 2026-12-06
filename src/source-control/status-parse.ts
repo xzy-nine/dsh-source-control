@@ -4,6 +4,7 @@
  * 纯解析，不调用 git、不读写文件系统，可直接单测。
  */
 import { conflictKindOfPair } from '../shared/conflict-kind.js';
+import type { WorkingTreeStateFields } from '../shared/working-tree-state.js';
 import { pickByDepth } from './depth-limit.js';
 import { upstreamShortName } from './git-parse.js';
 /**
@@ -58,7 +59,7 @@ interface NulCursor {
  * 建立 NUL 分隔记录的游标。
  *
  * 逐条扫描而不把整段输出切成数组：几十万条记录的仓库上，整段切分会一次性造出同等数量的
- * 临时字符串，解析本身因此成为内存负担。
+ * 未截断的字符串，解析本身因此成为内存负担。
  *
  * @param text - git 的标准输出。
  * @returns 游标。
@@ -160,24 +161,10 @@ export function parseStatus(stdout: string, limit = STATUS_LIMIT): WorkingTreeEn
 	return entries.length > limit ? pickByDepth(entries, limit, (entry) => entry.path) : entries;
 }
 
-/** 工作区快照：变更条目与当前分支的上游关系。 */
-export interface WorkingTreeSnapshot {
+/** 工作区快照：变更条目与仓库状态字段。 */
+export interface WorkingTreeSnapshot extends WorkingTreeStateFields {
 	/** 工作区变更条目，按路径升序。 */
 	readonly entries: WorkingTreeEntry[];
-	/** 本次读取时的 HEAD 提交哈希；尚无提交时为 null。 */
-	readonly head: string | null;
-	/** 当前分支短名；分离头指针时为 null。 */
-	readonly branch: string | null;
-	/** 上游短名；无上游或上游引用不存在时为 null。 */
-	readonly upstream: string | null;
-	/** 相对上游的领先提交数。 */
-	readonly ahead: number;
-	/** 相对上游的落后提交数。 */
-	readonly behind: number;
-	/** 是否处于未完成的合并：`MERGE_HEAD` 存在即为 true。 */
-	readonly merging: boolean;
-	/** 是否因条目上限而截断：为 true 时 entries 只是前一部分。 */
-	readonly truncated: boolean;
 }
 
 /** v2 的 XY 列取值：`.` 表示该侧无改动，按空列输出。 */
@@ -208,7 +195,7 @@ export function parseStatusSnapshot(stdout: string, limit = STATUS_LIMIT): Worki
 	let upstream = '';
 	let ab: { ahead: number; behind: number } | null = null;
 	/*
-	 * 记录先全部收下、解析完再按深度取：上限要按完整深度决定保留哪一层，
+	 * 记录全部解析完后再按深度截取：上限要按完整深度决定保留哪一层，
 	 * 边读边截会在某一层中途停下，得到的是一棵被切开的树。
 	 */
 	const collect = (entry: WorkingTreeEntry): void => { entries.push(entry); };
@@ -263,6 +250,6 @@ export function parseStatusSnapshot(stdout: string, limit = STATUS_LIMIT): Worki
 		entries: truncated ? pickByDepth(entries, limit, (entry) => entry.path) : entries,
 		head, branch,
 		upstream: upstream !== '' && ab !== null ? upstream : null,
-		ahead: ab?.ahead ?? 0, behind: ab?.behind ?? 0, merging: false, truncated,
+		ahead: ab?.ahead ?? 0, behind: ab?.behind ?? 0, operation: null, truncated,
 	};
 }

@@ -9,7 +9,7 @@
 import type { GitDiffScope } from './resource-path.ts';
 
 /** 引用里被评论的那几行。 */
-export interface CommentRange {
+interface CommentRange {
 	/** 注释所在的一侧：新侧（改动后）或旧侧（改动前）。 */
 	readonly side: 'L' | 'R';
 	/** 起始行号，闭区间。 */
@@ -24,7 +24,7 @@ export interface CommentRange {
  * @param scope - 比较作用域。
  * @returns 一句描述，例如 `提交 abc1234`、`工作区`、`暂存区`。
  */
-export function scopeLabel(scope: GitDiffScope): string {
+function scopeLabel(scope: GitDiffScope): string {
 	if (scope.kind === 'worktree') return scope.staged ? '暂存区' : '工作区';
 	if (scope.kind === 'commit') return `提交 ${scope.hash.slice(0, 7)}`;
 	return `提交 ${scope.baseHash.slice(0, 7)} → ${scope.hash.slice(0, 7)}`;
@@ -59,17 +59,6 @@ function linesOfRange(startLine: number, endLine: number): string {
 }
 
 /**
- * 定位文本后接用户正文。
- *
- * @param header - 定位文本。
- * @param body - 用户写的评论正文；空白时不追加。
- * @returns 定位文本与正文。
- */
-function withNote(header: string, body: string): string {
-	const note = body.trim();
-	return note === '' ? header : `${header}\n${note}`;
-}
-/**
  * 构造评论引用的定位部分。
  *
  * 顺序是「版本 → 文件地址 → 行号」，形如 `工作区 Docs/实现/代码结构.md 第 12-14 行`：
@@ -88,23 +77,7 @@ export function commentReference(path: string, scope: GitDiffScope, range: Comme
 }
 
 /**
- * 构造评论的引用：一行定位，必要时接用户正文。
- *
- * 只给行号，不给代码片段：定位到具体版本与行号后，模型按需自己读文件，
- * 比把片段抄进消息更省 token，也不会因为片段过期而与实际内容不符。
- *
- * @param path - 文件路径，相对仓库根。
- * @param scope - 比较作用域。
- * @param range - 被评论的行。
- * @param body - 用户写的评论正文；空白时不追加正文。
- * @returns 可插入对话输入框的文本。
- */
-export function formatCommentQuote(path: string, scope: GitDiffScope, range: CommentRange, body: string): string {
-	return withNote(commentReference(path, scope, range), body);
-}
-
-/**
- * 构造合并视图里的评论引用。
+ * 构造合并视图里的定位引用。
  *
  * 合并视图里两栏是**两份不同的内容**（当前更改与传入的更改），行号各按自己那份编号，
  * 因此必须写明是哪一栏，不能套用差异页的新侧 / 旧侧。
@@ -113,10 +86,9 @@ export function formatCommentQuote(path: string, scope: GitDiffScope, range: Com
  * @param side - `ours` 或 `theirs`。
  * @param startLine - 起始行号。
  * @param endLine - 结束行号。
- * @param body - 用户写的评论正文。
- * @returns 可插入对话输入框的文本。
+ * @returns 可插入对话输入框的定位文本。
  */
-export function formatMergeComment(path: string, side: 'ours' | 'theirs', startLine: number, endLine: number, body: string): string {
+export function formatMergeComment(path: string, side: 'ours' | 'theirs', startLine: number, endLine: number): string {
 	const label = side === 'ours' ? '当前更改' : '传入的更改';
-	return withNote(`合并冲突 ${path} ${label}第 ${linesOfRange(startLine, endLine)} 行（行号为该侧内容自身的行号）`, body);
+	return `合并冲突 ${path} ${label}第 ${linesOfRange(startLine, endLine)} 行（行号为该侧内容自身的行号）`;
 }

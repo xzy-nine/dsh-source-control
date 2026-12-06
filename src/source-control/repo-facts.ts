@@ -136,6 +136,19 @@ export function repoLayout(repo: string): Promise<RepoLayout | null> {
 }
 
 /**
+ * 取仓库的 git 目录。
+ *
+ * 调用方只需要目录本身时用它，省去在每处重复「解析布局再判空」这两步。
+ *
+ * @param repo - 仓库路径。
+ * @returns git 目录；路径自身不是仓库根时为 null。
+ */
+export async function repoGitDir(repo: string): Promise<string | null> {
+	const layout = await repoLayout(repo);
+	return layout === null ? null : layout.gitDir;
+}
+
+/**
  * 取 `packed-refs` 的解析结果。
  *
  * 守卫是文件的修改时刻与大小：`pack-refs`、`gc` 与 `fetch` 都会改这两项，守卫不通过即重读。
@@ -174,7 +187,7 @@ export async function readPackedRef(commonDir: string, refName: string): Promise
 }
 
 /**
- * 读一个引用的提交哈希：先找松散引用，再查打包引用。
+ * 读一个引用的提交哈希：松散引用优先，未命中时查打包引用。
  *
  * @param commonDir - git 公共目录。
  * @param refName - 完整引用名。

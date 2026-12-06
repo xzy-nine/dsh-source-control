@@ -6,6 +6,9 @@
 
 .chip{display:inline-flex;align-items:center;gap:4px;min-width:0}
 
+/* 差异页标题：文件图标之后是比较作用域，过长时省略而不是撑开标签条。 */
+.chipText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
 .chip svg{flex:none}
 
 /* ── 会话 header 入口 ─────────────────────────────────────── */
