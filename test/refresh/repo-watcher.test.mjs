@@ -28,10 +28,13 @@ const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8
 /**
  * 造一个只观察直接子项的 `ctx.fs`，并记录它挂过的目录。
  *
- * @returns 服务对象与它当前挂着的目录集合。
+ * `mounts` 记录每个目录被挂了几次：同一路径挂两次说明两层监视都给它挂了句柄。
+ *
+ * @returns 服务对象、当前句柄集合与挂载计数。
  */
 function recordingFs() {
 	const handles = new Map();
+	const mounts = new Map();
 	const service = {
 		resolve: async (path) => ({ targetKey: path, displayPath: path }),
 		stat: async (target) => {
@@ -51,11 +54,12 @@ function recordingFs() {
 			})),
 		watch: async (target, changed) => {
 			handles.set(target.displayPath, changed);
+			mounts.set(target.displayPath, (mounts.get(target.displayPath) ?? 0) + 1);
 			const handle = watchFs(target.displayPath, { depth: 0, persistent: false }, () => { changed(); });
 			return async () => { handles.delete(target.displayPath); handle.close(); };
 		},
 	};
-	return { service, handles };
+	return { service, handles, mounts };
 }
 
 /**
@@ -167,8 +171,8 @@ serial('自触发静音期间不通知', async () => {
 	}
 });
 
-serial('句柄只挂在 git 目录、仓库根与工作区根，不逐子目录', async () => {
-	const { service, handles } = recordingFs();
+serial('句柄挂在 git 目录、仓库根、工作区根与其直接子目录，不递归', async () => {
+	const { service, handles, mounts } = recordingFs();
 	installHostCapabilities(hostWith(service));
 	const root = mkdtempSync(join(tmpdir(), 'gg-watch-handles-'));
 	try {
@@ -180,11 +184,30 @@ serial('句柄只挂在 git 目录、仓库根与工作区根，不逐子目录'
 		assert.ok(await waitFor(() => handles.has(join(repo, '.git'))), '仓库的 git 目录应有句柄');
 		assert.ok(await waitFor(() => handles.has(repo)), '仓库根应有句柄（`.gitmodules` 在那里）');
 		assert.ok(await waitFor(() => handles.has(root)), '工作区根应有句柄');
-		// 这是本轮监视重构的核心约束：句柄数不随目录树规模增长。
-		assert.equal(handles.has(join(root, 'beta')), false, '普通子目录不挂句柄');
-		assert.equal(handles.has(join(root, 'gamma')), false, '普通子目录不挂句柄');
+		// 直接子目录要挂：目录句柄不递归，Linux 的 inotify 收不到子目录内部的变化。
+		assert.ok(await waitFor(() => handles.has(join(root, 'beta'))), '普通直接子目录应有句柄');
+		assert.ok(await waitFor(() => handles.has(join(root, 'gamma'))), '普通直接子目录应有句柄');
 		assert.equal(handles.has(join(repo, 'src')), false, '仓库内的子目录不挂句柄');
-		assert.equal(handles.size, 3, '一个仓库（git 目录 + 仓库根）加一个工作区共三个句柄');
+		assert.equal(handles.size, 5, '仓库 2 个 + 工作区根 1 个 + 两个普通子目录');
+		// 已是仓库的子目录只由仓库级监视挂一次：两层都给同一路径挂句柄会重复投递事件。
+		assert.equal(mounts.get(repo), 1, '仓库目录只被挂一次');
+	} finally {
+		closeRepositoryWatchers();
+		resetHostCapabilities();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+serial('子目录句柄在目录消失后摘掉', async () => {
+	const { service, handles } = recordingFs();
+	installHostCapabilities(hostWith(service));
+	const root = mkdtempSync(join(tmpdir(), 'gg-watch-child-rm-'));
+	try {
+		mkdirSync(join(root, 'gone'), { recursive: true });
+		watchWorkspace(root);
+		assert.ok(await waitFor(() => handles.has(join(root, 'gone'))), '子目录应有句柄');
+		rmSync(join(root, 'gone'), { recursive: true, force: true });
+		assert.ok(await waitFor(() => !handles.has(join(root, 'gone'))), '目录消失后句柄应摘掉');
 	} finally {
 		closeRepositoryWatchers();
 		resetHostCapabilities();

@@ -85,19 +85,22 @@ interface WorkspaceWatch {
 	readonly root: string;
 	/** 根目录句柄；挂载完成前为 null。 */
 	handle: WatchCloser | null;
+	/** 直接子目录句柄：目录 -> 关闭函数；已是仓库的子目录不在此列（它们有自己的句柄）。 */
+	readonly children: Map<string, WatchCloser>;
 	/** 合并定时器。 */
 	timer: ReturnType<typeof setTimeout> | null;
 	/** 上次核对到的仓库集合快照。 */
 	repos: string;
 	/** 是否已建立基线；首次核对只记基线，不通知。 */
 	initialized: boolean;
+	/** 是否有核对在跑：目录树的一次改动会同时触发根与多个子目录的句柄。 */
+	checking: boolean;
+	/** 核对期间又收到的事件：结束后补跑一次。 */
+	pendingCheck: boolean;
 }
 
 /** 工作区标识 -> 监视状态。 */
 const watchedWorkspaces = new Map<string, WorkspaceWatch>();
-
-/** 工作区标识 -> 挂载取消信号。 */
-const workspaceSignals = new Map<string, AbortController>();
 
 /** 正在自触发静音的仓库标识；静音到期时刻。 */
 const mutedUntil = new Map<string, number>();
@@ -302,6 +305,38 @@ function openWatch(
 }
 
 /**
+ * 挂一个句柄并返回关闭函数。
+ *
+ * 三处监视（仓库目录、工作区根、工作区直接子目录）的骨架相同：开句柄、记下关闭函数、返回一个
+ * 「中止 + 关闭」的收尾。挂载失败只记一条调试日志，不抛错 —— 目录尚不存在时由后续事件再挂。
+ *
+ * @param directory - 被监视的目录。
+ * @param onChange - 目录变化回调。
+ * @param label - 失败日志的文案。
+ * @param onFailed - 挂载失败时的收尾；省略时不做。
+ * @returns 关闭函数。
+ */
+function attachWatch(
+	directory: string,
+	onChange: DirChangeListener,
+	label: string,
+	onFailed?: () => void,
+): WatchCloser {
+	const opened = openWatch(directory, onChange);
+	let closer: WatchCloser | null = null;
+	void opened.opening.then((close) => {
+		closer = close;
+	}).catch((error: unknown) => {
+		logDebug('watcher', `${label}：${directory}：${errorText(error)}`);
+		onFailed?.();
+	});
+	return async () => {
+		opened.controller.abort();
+		if (closer !== null) await closer();
+	};
+}
+
+/**
  * 在一个目录上挂句柄。
  *
  * @param key - 仓库标识。
@@ -311,27 +346,18 @@ function openWatch(
  */
 function attachDirectory(key: string, watch: RepoWatch, directory: string): void {
 	if (watch.closers.has(directory)) return;
-	let closer: WatchCloser | null = null;
-	const opened = openWatch(directory, changeListener(
+	/** 重新挂载：句柄报错后隔一小段时间再挂一次，目录被移走再移回时由此恢复。 */
+	const rearm = (): void => {
+		watch.closers.delete(directory);
+		const timer = setTimeout(() => { attachDirectory(key, watch, directory); }, REARM_MS);
+		if (typeof timer.unref === 'function') timer.unref();
+	};
+	const close = attachWatch(directory, changeListener(
 		(message) => `监视句柄报错，${String(REARM_MS)} ms 后重挂：${directory}：${message}`,
-		() => {
-			watch.closers.delete(directory);
-			opened.controller.abort();
-			const timer = setTimeout(() => { attachDirectory(key, watch, directory); }, REARM_MS);
-			if (typeof timer.unref === 'function') timer.unref();
-		},
+		rearm,
 		() => { noteRepoChange(key, watch, directory); },
-	));
-	void opened.opening.then((close) => {
-		closer = close;
-	}).catch((error: unknown) => {
-		// 目录尚不存在：由工作区级事件或下一次登记触发补挂。
-		logDebug('watcher', `暂时无法监视，等待后续事件再挂：${directory}：${errorText(error)}`);
-	});
-	watch.closers.set(directory, async () => {
-		opened.controller.abort();
-		if (closer !== null) await closer();
-	});
+	), '暂时无法监视，等待后续事件再挂');
+	watch.closers.set(directory, close);
 }
 
 /**
@@ -460,10 +486,37 @@ function scheduleWorkspace(watch: WorkspaceWatch): void {
 }
 
 /**
- * 核对一个工作区的仓库集合。
+ * 排一次工作区核对。
  *
- * 探测到 {@link WORKSPACE_PROBE_DEPTH} 层：句柄只给「这个目录变了」而不给名字，因此需要
- * 下探才能看到深层新建的仓库。
+ * 一次目录树改动会同时触发根句柄与多个子目录句柄；核对本身要读目录，重入会重复付出同一份代价，
+ * 且两次核对的快照可能交错、把「未变」误判成「变了」。在跑时只置位，结束后补跑一次。
+ *
+ * @param watch - 监视状态。
+ * @returns 无。
+ */
+function scheduleCheck(watch: WorkspaceWatch): void {
+	if (watch.checking) {
+		watch.pendingCheck = true;
+		return;
+	}
+	watch.checking = true;
+	void noteWorkspaceChange(watch).finally(() => {
+		watch.checking = false;
+		if (!watch.pendingCheck) return;
+		watch.pendingCheck = false;
+		scheduleCheck(watch);
+	});
+}
+
+/**
+ * 核对一个工作区的仓库集合，并按结果给需要下探的直接子目录补挂句柄。
+ *
+ * 两层来源：
+ * - 工作区根句柄：只报「根目录变了」，覆盖直接子项的新增与删除。
+ * - 直接子目录句柄：覆盖「子目录已存在、随后在其中新建仓库」。目录句柄不递归，Linux 的
+ *   inotify 句柄收不到子目录内部的变化，因此这一层不能省。
+ *
+ * 已是仓库的直接子目录不挂这一层：它们有自己的仓库级句柄。
  *
  * 基线核对只记录快照、不发通知：句柄挂载时目录内容尚未变化。
  *
@@ -472,7 +525,9 @@ function scheduleWorkspace(watch: WorkspaceWatch): void {
  */
 async function noteWorkspaceChange(watch: WorkspaceWatch): Promise<void> {
 	const names: string[] = [];
-	/** 收集一层里的仓库：自身是仓库即记名，否则下探一层。 */
+	/** 需要下探句柄的直接子目录。 */
+	const wanted = new Set<string>();
+	/** 收集一层里的仓库：自身是仓库即记名，否则记下需要下探。 */
 	const collect = async (dir: string, depth: number): Promise<void> => {
 		if (await gitDirAt(dir) !== null) {
 			names.push(nodeId(dir));
@@ -489,8 +544,13 @@ async function noteWorkspaceChange(watch: WorkspaceWatch): Promise<void> {
 			if (child.type !== 'directory') continue;
 			if (shouldPruneDirectory(child.name)) continue;
 			const path = join(dir, child.name);
-			if (await gitDirAt(path) !== null) names.push(nodeId(path));
-			else if (depth > 1) await collect(path, depth - 1);
+			if (await gitDirAt(path) !== null) {
+				names.push(nodeId(path));
+				continue;
+			}
+			// 工作区根的直接子目录且不是仓库：补一个句柄，覆盖它内部新建仓库的情形。
+			if (depth === WORKSPACE_PROBE_DEPTH) wanted.add(path);
+			if (depth > 1) await collect(path, depth - 1);
 		}
 	};
 	try {
@@ -500,10 +560,12 @@ async function noteWorkspaceChange(watch: WorkspaceWatch): Promise<void> {
 		const changed = watch.initialized && watch.repos !== '';
 		watch.repos = '';
 		watch.initialized = true;
+		syncChildWatches(watch, new Set());
 		if (changed) scheduleWorkspace(watch);
 		return;
 	}
 	await collect(watch.root, WORKSPACE_PROBE_DEPTH);
+	syncChildWatches(watch, wanted);
 	const snapshot = names.sort().join(',');
 	const first = !watch.initialized;
 	watch.initialized = true;
@@ -511,6 +573,56 @@ async function noteWorkspaceChange(watch: WorkspaceWatch): Promise<void> {
 	watch.repos = snapshot;
 	if (first) return;
 	scheduleWorkspace(watch);
+}
+
+/**
+ * 让直接子目录句柄集合与期望集合一致。
+ *
+ * 新增的挂上，已不需要的摘掉：子目录变成仓库后由仓库级句柄接管，消失的子目录不能再留句柄。
+ *
+ * @param watch - 监视状态。
+ * @param wanted - 期望挂句柄的目录。
+ * @returns 无。
+ */
+function syncChildWatches(watch: WorkspaceWatch, wanted: ReadonlySet<string>): void {
+	for (const directory of [...watch.children.keys()]) {
+		if (!wanted.has(directory)) detachWorkspaceChild(watch, directory);
+	}
+	for (const directory of wanted) {
+		if (watch.children.has(directory)) continue;
+		watch.children.set(directory, attachWorkspaceChild(watch, directory));
+	}
+}
+
+/**
+ * 给一个直接子目录挂句柄。
+ *
+ * 变化时只重算仓库集合，不直接发通知：新建的目录可能不是仓库，由集合比较决定是否通知。
+ *
+ * @param watch - 监视状态。
+ * @param directory - 子目录。
+ * @returns 关闭函数。
+ */
+function attachWorkspaceChild(watch: WorkspaceWatch, directory: string): WatchCloser {
+	return attachWatch(directory, changeListener(
+		(message) => `工作区子目录监视句柄报错，已停止该句柄：${directory}：${message}`,
+		() => { detachWorkspaceChild(watch, directory); },
+		() => { scheduleCheck(watch); },
+	), '暂时无法监视子目录，等待后续事件再挂', () => { detachWorkspaceChild(watch, directory); });
+}
+
+/**
+ * 摘掉一个直接子目录句柄。
+ *
+ * @param watch - 监视状态。
+ * @param directory - 子目录。
+ * @returns 无。
+ */
+function detachWorkspaceChild(watch: WorkspaceWatch, directory: string): void {
+	const close = watch.children.get(directory);
+	if (close === undefined) return;
+	watch.children.delete(directory);
+	void close().catch(() => { /* 句柄已关闭 */ });
 }
 
 /**
@@ -527,14 +639,20 @@ export function watchWorkspace(root: string): void {
 	const key = nodeId(root);
 	if (watchedWorkspaces.has(key)) return;
 	// 先占位：挂载是异步的，同步段里重复调用不能挂两套句柄。
-	const watch: WorkspaceWatch = { root, handle: null, timer: null, repos: '', initialized: false };
+	const watch: WorkspaceWatch = {
+		root, handle: null, children: new Map(), timer: null, repos: '', initialized: false,
+		checking: false, pendingCheck: false,
+	};
 	watchedWorkspaces.set(key, watch);
+	/*
+	 * 工作区根句柄要等挂载完成才记基线：句柄挂上之前的目录内容不产生事件，先算基线会把
+	 * 挂载期间的变化当成「本来就这样」。因此这里用 openWatch 拿挂载结果，不用 attachWatch。
+	 */
 	const opened = openWatch(root, changeListener(
 		(message) => `工作区监视句柄报错，已停止监视：${root}：${message}`,
 		() => { closeWorkspace(key); },
-		() => { void noteWorkspaceChange(watch); },
+		() => { scheduleCheck(watch); },
 	));
-	workspaceSignals.set(key, opened.controller);
 	void opened.opening.then(async (close) => {
 		const current = watchedWorkspaces.get(key);
 		if (current === undefined) {
@@ -566,10 +684,10 @@ export function watchWorkspace(root: string): void {
 function closeWorkspace(key: string): void {
 	const watch = watchedWorkspaces.get(key);
 	watchedWorkspaces.delete(key);
-	workspaceSignals.get(key)?.abort();
-	workspaceSignals.delete(key);
 	if (watch === undefined) return;
 	if (watch.timer !== null) clearTimeout(watch.timer);
+	for (const close of watch.children.values()) void close().catch(() => { /* 句柄已关闭 */ });
+	watch.children.clear();
 	void watch.handle?.().catch(() => { /* 句柄已关闭 */ });
 }
 

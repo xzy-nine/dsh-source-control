@@ -37,15 +37,17 @@ Status: implemented
 
 ### 监视范围
 
-句柄总数改为「仓库数 × 2 + 工作区数」：
+句柄总数改为「仓库数 × 2 + 1 + 普通直接子目录数」：
 
 | 层 | 句柄数 | 目标 | 触发后 |
 |---|---|---|---|
 | 上下文事件 | 0 | — | `fs/write-intent` / `fs/edit-intent` / `fs/delete-intent` 给出已解析路径，按前缀折算到所属仓库 |
 | 仓库 | 2 / 仓库 | git 目录、仓库根 | git 目录方向探测 `worktrees` / `modules` 的存在形态（两次 `stat`），仓库根方向探测 `.gitmodules` |
-| 工作区 | 1 / 工作区 | 工作区根 | 下探一层核对仓库集合，首次核对只记基线 |
+| 工作区 | 1 + 普通直接子目录数 | 工作区根与其直接子目录 | 根方向发现直接子项增删；子目录方向发现「目录已存在、随后在其中新建仓库」 |
 
-删除 `syncWorkspaceChildren`（每子目录一个句柄）、`confirmStructure` 与 `structureState`（结构状态快照）、`repositorySetChangedUnder` 的递归枚举，以及客户端的会话事件窗口订阅（`use-file-change-panel`）。`muteRepositoryEvents` 让插件自己执行的写命令期间及其结束后 1500ms 内不触发刷新。
+子目录这一层不能省：目录句柄不递归，Linux 的 inotify 收不到子目录内部的变化。已是仓库的直接子目录不挂这一层，由仓库级句柄接管。核对有重入保护：一次目录树改动会同时触发根与多个子目录的句柄，在跑时只置位、结束后补跑一次。
+
+删除 `syncWorkspaceChildren`（每子目录一个句柄的旧实现）、`confirmStructure` 与 `structureState`（结构状态快照）、`repositorySetChangedUnder` 的递归枚举，以及客户端的会话事件窗口订阅（`use-file-change-refresh`）。`muteRepositoryEvents` 让插件自己执行的写命令期间及其结束后 1500ms 内不触发刷新。
 
 ### 全局并发闸门与中止传播
 
@@ -59,6 +61,18 @@ Status: implemented
 
 只有一档，间隔取 `pollIdleSeconds`（默认 120s）。快档、`pollActiveSeconds` 设置项与自适应跳过一并删除。
 
+### 手动刷新必然生效
+
+降频的代价是遗漏风险，因此三处手动刷新各有独立保证：
+
+| 入口 | 保证 |
+|---|---|
+| 图形区与更改区的刷新按钮（`refresh('full')`） | 先 `invalidateHostCache` 作废宿主四层缓存，快照请求带 `noCache`，窗口按已加载的记录数取 |
+| 仓库树的重新扫描按钮（`rescanTree`） | `rescanWorkspace` 置位 `nextFullScan`，绕开持久化的仓库位置做完整扫描；同步取数带 `noCache`，不吃 200ms 结果缓存 |
+| 仓库树的结构事件重取（`refreshTree`） | 作废发现缓存后按最新结构重取，不受 30 秒重取冷却约束 |
+
+主动刷新（`mode === 'full'`）不作废已加载的分页：窗口按 `min(maxCommits, 已加载记录数)` 取，`mergeWithTail` 拼回尾部。收回初始一页会让用户翻过的位置消失。
+
 ## Consequences
 
 收益：宿主内存不再随浏览深度增长；`graphs` 的条目数与提交条数都有上限；外部写之后四层缓存一起失效；监视句柄从「随目录树增长」变成「按仓库与工作区计」；稳态轮询由 10 秒一次 `git status` 降到 120 秒一次；客户端常驻内存不再持有整份提交与条目。
@@ -66,7 +80,7 @@ Status: implemented
 代价与已知缺口：
 
 - 只改子目录内引用文件的操作（`git tag`、`git branch -f`）不被即时发现，最长延迟一个慢档周期。
-- 工作区内嵌套两层的仓库不在自动发现范围内，需要手动重扫。
+- 工作区内嵌套两层以上新建的仓库不在自动发现范围内，需要手动重扫。
 - 超过 2000 条之后的对账刷新只重取前缀，尾部依赖前缀关系拼回；历史被改写时尾部会被丢弃，用户需重新加载。
 - `pollActiveSeconds` 从设置类型中删除；已存设置里该字段被忽略。
 
@@ -74,13 +88,13 @@ Status: implemented
 
 | 文件 | 内容 |
 |---|---|
-| `test/refresh/repo-watcher.test.mjs` | 上下文事件的路径归属、静音期内不通知、句柄只挂在 git 目录与仓库根与工作区根（断言总数为 3） |
+| `test/refresh/repo-watcher.test.mjs` | 上下文事件的路径归属、静音期内不通知、句柄挂在 git 目录与仓库根与工作区根与其直接子目录（断言总数与仓库目录只挂一次）、子目录消失后摘句柄 |
 | `test/refresh/repo-watcher-live.test.mjs` | 真实仓库：普通 git 操作不触发结构事件、`.gitmodules` 增删触发、工作区新建与删除仓库触发、普通文件读写不触发、同一工作区只挂一套句柄 |
 | `test/state/host-cache.test.mjs` | 窗口按 `maxCommits` 区分、命中即最近使用、容量淘汰落在最久未用（断言上限 8） |
 | `test/state/panel-remount.test.mjs` | 只取回标量；响应里不含 `commits` 与 `entries` |
-| `test/refresh/refresh-contract.test.mjs` | 换仓库清空条目与提交、full 刷新不清分支字段、对账不收回已加载分页 |
+| `test/refresh/refresh-contract.test.mjs` | 换仓库清空条目与提交、full 刷新不清分支字段、对账不收回已加载分页、主动刷新先作废宿主缓存且不收回已加载分页、对账刷新不作废缓存 |
 
-`test/refresh/workspace-watch-depth.test.mjs` 随逐子目录句柄一并删除，其覆盖并入 `repo-watcher.test.mjs` 的句柄数断言。
+`test/refresh/workspace-watch-depth.test.mjs` 随逐子目录句柄的旧实现一并删除，其覆盖并入 `repo-watcher.test.mjs` 的句柄数与子目录句柄断言。
 
 ## Alternatives considered
 
@@ -89,6 +103,8 @@ Status: implemented
 **超过上限即停止加载。** 否决：用户在大仓库里翻到 2000 条之后会直接断流；增量追加在这一段只多一次 200 条遍历。
 
 **只靠 `ctx.fs.watch` 递归监视工作区树。** 否决：宿主契约的 `watch` 只观察直接子项且回调不带文件名，递归要靠逐层挂句柄，正是句柄数膨胀的来源。
+
+**工作区只挂根一个句柄。** 否决：目录句柄不递归，Linux 的 inotify 收不到子目录内部的变化，「目录已存在、随后在其中新建仓库」这条路完全不产生事件。直接子目录因此必须各挂一个，已是仓库的除外。
 
 **在仓库工作树上挂递归句柄以覆盖编辑器保存。** 否决：与本轮「范围最小」互斥，且 `fs/*-intent` 已覆盖 agent 自身的写入；编辑器保存由慢档兜底。
 
