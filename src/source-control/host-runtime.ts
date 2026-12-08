@@ -412,8 +412,7 @@ export type DirChangeListener = (error?: Error, name?: string | null, kind?: str
 /**
  * 观察一个目录的变化。
  *
- * `ctx.fs.watch` 只观察该目录的直接子项、回调只给错误，名字与类型因此为 null。需要第二层的
- * 调用方自己按层挂句柄，并按「名字未知」核对结构状态后决定是否通知。
+ * `ctx.fs.watch` 只观察该目录的直接子项、回调只给错误，名字与类型因此恒为 null。
  *
  * @param path - 绝对路径。
  * @param changed - 变化回调。

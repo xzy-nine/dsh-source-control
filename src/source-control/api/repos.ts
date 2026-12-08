@@ -2,7 +2,7 @@
  * 仓库发现与仓库树取数命令：发现、补齐、单仓库与批量领先/落后。
  */
 import { clearDiscoveryCache, discoverWorkspace, enrichRepositories, loadRepoSync, loadReposSync } from '../repo-discovery.js';
-import { watchRepositories, watchWorkspace } from '../repo-watcher.js';
+import { registerRepositories, registerWorkspace } from '../repo-watch-registry.js';
 import { whenLocalSettled } from '../git-exec.js';
 import { initRepository } from '../git-actions.js';
 import { logInfo } from '../logger.js';
@@ -45,9 +45,9 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 					knownRepos: knownRepos.length > 0 ? knownRepos : undefined,
 				});
 				// 顶层仓库纳入结构监视：工作树与子模块的增删由此即时反映。
-				watchRepositories(result.nodes.filter((node) => node.kind === 'repo').map((node) => node.path));
+				registerRepositories(result.nodes.filter((node) => node.kind === 'repo').map((node) => node.path));
 				// 工作区根本身纳入监视：新建或删除的仓库在仓库级监视里没有句柄，只能由这一层发现。
-				watchWorkspace(repo);
+				registerWorkspace(repo);
 				return { root: repo, nodes: result.nodes, truncated: result.truncated, usedCache: result.usedCache };
 			});
 			break;
@@ -58,7 +58,7 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 				if (repos.length === 0) return { nodes: [] };
 				const nodes = await enrichRepositories(repos);
 				// 补齐结果里的工作树与子模块同样纳入监视：它们的登记项增删要即时反映。
-				watchRepositories(flattenRepoPaths(nodes));
+				registerRepositories(flattenRepoPaths(nodes));
 				return { nodes };
 			});
 			break;
