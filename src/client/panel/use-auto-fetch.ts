@@ -35,6 +35,8 @@ export interface UseAutoFetchOptions {
 	readonly workingTreePath: string | null;
 	/** 是否启用。 */
 	readonly enabled: boolean;
+	/** 本面板是否在屏幕上；不在屏幕上时不发起定时抓取。 */
+	readonly active: boolean;
 	/** 抓取间隔（秒）。 */
 	readonly periodSeconds: number;
 	/** 进行中的操作记录；目标仓库忙时等待。 */
@@ -61,7 +63,7 @@ export interface UseAutoFetchOptions {
  * @param options - 见 {@link UseAutoFetchOptions}。
  * @returns 无。
  */
-export function useAutoFetch({ workingTreePath, enabled, periodSeconds, busyRef, fetch, onFetched }: UseAutoFetchOptions): void {
+export function useAutoFetch({ workingTreePath, enabled, periodSeconds, busyRef, fetch, onFetched, active }: UseAutoFetchOptions): void {
 	const fetchRef = React.useRef(fetch);
 	fetchRef.current = fetch;
 	const onFetchedRef = React.useRef(onFetched);
@@ -69,6 +71,7 @@ export function useAutoFetch({ workingTreePath, enabled, periodSeconds, busyRef,
 
 	React.useEffect(() => {
 		if (!enabled || workingTreePath === null) return undefined;
+		if (!active) return undefined;
 		const cancelled = { current: false };
 		/** 取消标志的取值函数；循环与循环体都经它读取。 */
 		const isCancelled = (): boolean => cancelled.current;
@@ -132,5 +135,5 @@ export function useAutoFetch({ workingTreePath, enabled, periodSeconds, busyRef,
 			if (timer !== null) window.clearTimeout(timer);
 			wake?.();
 		};
-	}, [workingTreePath, enabled, periodSeconds, busyRef]);
+	}, [workingTreePath, enabled, periodSeconds, busyRef, active]);
 }

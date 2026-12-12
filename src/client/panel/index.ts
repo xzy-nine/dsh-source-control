@@ -7,14 +7,15 @@
  */
 import React from 'react';
 import { errorText } from '../../shared/error-text.ts';
+import { unsafeRepositoryOf } from '../../shared/safe-directory.ts';
 import {
-	cancelOperation, discardPaths, fetchRepo, initRepository, initSubmodule, loadBranchBase, loadRefs,
+	addSafeDirectory, cancelOperation, discardPaths, fetchRepo, initRepository, initSubmodule, loadBranchBase, loadRefs,
 	abortOperation, pushStash, stagePaths, unstagePaths,
 	resolveConflict as resolveConflictCommand, loadConflictStagesOf, CONFLICT_ACTION_TEXT,
 } from '../api/index.ts';
 import { REPO_OPERATION_TEXT } from '../../shared/repo-operation.ts';
 import { unresolvedConflictCountOf } from './conflicts.ts';
-import { showCheckbox, showError, showText } from '../ui/dialog.ts';
+import { showCheckbox, showError, showMessageWithLinks, showText } from '../ui/dialog.ts';
 import { RefFilterDialog } from './ref-filter-dialog.ts';
 import { ChangesSection, GraphSection, RepoSection } from './sections.ts';
 import { reportError } from './errors.ts';
@@ -281,7 +282,21 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		upstreamHint: currentSync?.upstream ?? null,
 		// 完整引用一并给出：缺了它只能按远程跟踪引用猜种类，本地上游会被拼成不存在的引用。
 		upstreamRefHint: currentSync?.upstreamRef ?? null,
+		// 不在屏幕上时停掉兜底轮询；回到屏幕上由下面的一次重载补齐这段时间的变化。
+		active: onScreen,
 	});
+
+	/*
+	 * 回到屏幕上时重载一次。
+	 *
+	 * 切走的会话与页签期间轮询与事件订阅都停着，这一段的变化只能在回到屏幕上时补上；一次
+	 * reconcile 足够，无变化的字段按引用复用，不会重渲染。
+	 */
+	const wasOnScreen = React.useRef(onScreen);
+	React.useEffect(() => {
+		if (onScreen && !wasOnScreen.current) void refresh('reconcile');
+		wasOnScreen.current = onScreen;
+	}, [onScreen, refresh]);
 	/** 选中仓库的忙碌分级；分区按控件用途取用，慢操作不会禁用无关按钮。 */
 	const busyFlags = React.useMemo(() => busyFlagsOf(state.busy, workingTreePath), [state.busy, workingTreePath]);
 	/** 未解决的冲突条目数：大于零时提交按钮禁用，冲突分组据此显示。 */
@@ -303,7 +318,8 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	useRepositoryWriteEvents({
 		workingTreePath,
 		cwd: cwd ?? null,
-		enabled: settings.autoRefresh,
+		// 写事件只在上屏时订阅：看不见的面板不因别处的写操作重取仓库。
+		enabled: settings.autoRefresh && onScreen,
 		busyRef,
 		refresh,
 		refreshTree,
@@ -316,6 +332,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	useAutoFetch({
 		workingTreePath,
 		enabled: settings.autoFetch,
+		active: onScreen,
 		periodSeconds: settings.autoFetchPeriod,
 		busyRef,
 		/*
@@ -929,12 +946,41 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		return () => { cancelled.current = true; };
 	}, [workingTreePath, state.head, refFilter.mode, filterOpen]);
 
+	/**
+	 * 已提示过「仓库属于其他用户」的仓库。
+	 *
+	 * 这是持续状态而不是一次性失败：自动刷新每轮都会读失败，同一仓库因此只提示一次，
+	 * 直到用户点了弹窗里的动作或换了仓库。
+	 */
+	const unsafeOfferedRef = React.useRef<Set<string>>(new Set());
+
+	/** 把目录加入 git 的 `safe.directory` 并重取该仓库。 */
+	const acceptUnsafeRepository = React.useCallback((repo: string, directory: string): void => {
+		void run('read', async () => {
+			await addSafeDirectory(repo, directory);
+			unsafeOfferedRef.current.delete(repo);
+			await refresh('full');
+		}, repo, undefined, { intent: '标记仓库为安全目录' });
+	}, [run, refresh]);
+
 	// 错误以弹窗呈现：状态变化即弹一条；同时记一条错误日志。
 	React.useEffect(() => {
 		if (state.error === null) return;
+		const unsafe = unsafeRepositoryOf(state.error);
+		if (unsafe !== null && workingTreePath !== null && !unsafeOfferedRef.current.has(workingTreePath)) {
+			unsafeOfferedRef.current.add(workingTreePath);
+			const repo = workingTreePath;
+			void showMessageWithLinks({
+				title: '仓库属于其他用户',
+				message: `git 拒绝读写这个仓库，因为它的目录属于其他用户：\n${unsafe.root}\n\n把它加入 git 的 safe.directory 之后即可继续使用。`,
+				links: [{ label: '标记为安全并重试', onClick: () => { acceptUnsafeRepository(repo, unsafe.directory); } }],
+			});
+			logClient('W', 'panel', `仓库属于其他用户，已提示加入 safe.directory：${unsafe.root}`);
+			return;
+		}
 		void showError(state.error);
 		logClient('E', 'panel', `面板操作失败${workingTreePath === null ? '' : `，仓库 ${workingTreePath}`}：${state.error}`);
-	}, [state.error, workingTreePath]);
+	}, [state.error, workingTreePath, acceptUnsafeRepository]);
 
 	/*
 	 * 取数已按筛选在宿主侧完成（引用起点交给 `git log`），这里只整理弹窗要用的引用与勾选态。

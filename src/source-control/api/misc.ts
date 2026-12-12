@@ -19,6 +19,8 @@ import { applyMergeChoices, mergeContentsOf, readWorktreeText } from '../merge-o
 import { analyzeMerge } from '../../shared/merge-ranges.js';
 import type { MergeChoice } from '../../shared/merge-ranges.js';
 import { invalidateAllCaches } from '../invalidate.js';
+import { addSafeDirectory } from '../safe-directory.js';
+import { clearUnsafeRepositories } from '../unsafe-repos.js';
 import { submitFeedback } from '../feedback.js';
 import { currentLogFile, log, logDebug, logError, logInfo, logRoot, recentLogFiles } from '../logger.js';
 import { sshStatus } from '../ssh-status.js';
@@ -530,6 +532,24 @@ export async function handleMiscCommand(ctx: ApiContext): Promise<boolean> {
 			invalidateAllCaches(repo);
 			respond({ command: 'invalidateCache', repo, error: null });
 			break;
+		case 'addSafeDirectory': {
+			const directory = str('directory');
+			if (directory === '') { sendBadRequest('缺少 directory'); break; }
+			await respondResult('addSafeDirectory', async () => {
+				await addSafeDirectory(directory);
+				/*
+				 * 授权按目录生效：清掉该目录及其下仓库的登记，并清掉目标仓库的登记（工作区根与
+				 * 仓库根可能不同），随后的取数因此重新探测。
+				 */
+				clearUnsafeRepositories(directory);
+				clearUnsafeRepositories(repo);
+				// 全局配置改动不产生仓库写事件：目标仓库的缓存由这里作废，下一次取数即按新状态。
+				invalidateAllCaches(repo, { resetScanBackoff: false });
+				logInfo('repo', `已把目录加入 git 的 safe.directory：${directory}`);
+				return { repo, directory };
+			});
+			break;
+		}
 
 		/* --- 反馈与日志 --- */
 		case 'feedbackInfo':

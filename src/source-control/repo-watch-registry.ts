@@ -21,6 +21,14 @@ const watchedRepos = new Map<string, string>();
 const watchedWorkspaces = new Map<string, string>();
 
 /**
+ * 当前被会话显示的工作区根标识。
+ *
+ * `null` 表示客户端尚未声明，此时全部登记都按活跃处理（宿主单独运行时没有会话概念）。
+ * 声明之后后台扫描只看这一集合；回到前台的工作区由客户端触发一次取数。
+ */
+let activeWorkspaces: Set<string> | null = null;
+
+/**
  * 按登记顺序淘汰超出上限的最早项。
  *
  * @param registry - 登记表。
@@ -129,6 +137,36 @@ export function workspaceCount(): number {
 }
 
 /**
+ * 声明当前被会话显示的工作区。
+ *
+ * @param roots - 工作区根路径；空数组表示当前没有任何会话在屏幕上。
+ * @returns 被本次声明排除掉的已登记工作区标识。
+ */
+export function setActiveWorkspaces(roots: readonly string[]): string[] {
+	const next = new Set<string>();
+	for (const root of roots) {
+		if (root !== '') next.add(nodeId(root));
+	}
+	activeWorkspaces = next;
+	const inactive: string[] = [];
+	for (const [key] of watchedWorkspaces) {
+		if (!next.has(key)) inactive.push(key);
+	}
+	return inactive;
+}
+
+/**
+ * 判定一个工作区是否被会话显示。
+ *
+ * @param root - 工作区根路径。
+ * @returns 客户端尚未声明时恒为 true；声明后按集合判定。
+ */
+export function isWorkspaceActive(root: string): boolean {
+	if (activeWorkspaces === null) return true;
+	return activeWorkspaces.has(nodeId(root));
+}
+
+/**
  * 清空全部登记。
  *
  * @returns 无。
@@ -136,4 +174,5 @@ export function workspaceCount(): number {
 export function clearRegistry(): void {
 	watchedRepos.clear();
 	watchedWorkspaces.clear();
+	activeWorkspaces = null;
 }

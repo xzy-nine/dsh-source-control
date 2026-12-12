@@ -14,6 +14,8 @@ import { branchesOfOtherWorktrees } from '../repo-discovery.js';
 import { gitOrThrow, runGit, whenLocalSettled } from '../git-exec.js';
 import { CONTAINS_REF_FORMAT, parseContainingRefs } from '../git-parse.js';
 import { repoHeadHash } from '../repo-facts.js';
+import { setActiveWorkspaces } from '../repo-watch-registry.js';
+import { clearUnsafeRepositories } from '../unsafe-repos.js';
 import { logDebug, logInfo } from '../logger.js';
 import type { ApiContext } from './context.js';
 
@@ -67,6 +69,8 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 			// 结果自带 error 字段，因此不经 respondResult —— 它会在展开后再写一次 error: null。
 			// 只读工作区：抓取期间照常读，不必等它结束。
 			await whenLocalSettled(repo);
+			// 显式刷新重探一次：清掉所有权登记，让这一轮真的读一次当前值。
+			if (bool('fresh')) clearUnsafeRepositories(repo);
 			/*
 			 * 非仓库路径直接回空快照，不起子进程：工作区根常常只是一层目录，对它取数会让
 			 * 每条 git 命令都以 `not a git repository` 失败。
@@ -159,6 +163,14 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 				return { repo, submodulePath };
 			});
 			break;
+		case 'setActiveWorkspaces': {
+			// 会话显示集合由客户端声明：宿主据此只对看得见的工作区做后台扫描。
+			const roots = arr<string>('roots').filter((root) => typeof root === 'string');
+			const inactive = setActiveWorkspaces(roots);
+			logDebug('watcher', `会话显示的工作区：${String(roots.length)} 个；退出后台扫描：${String(inactive.length)} 个`);
+			respond({ command: 'setActiveWorkspaces', repo, removed: inactive, error: null });
+			break;
+		}
 		case 'hooksState':
 			await respondResult('hooksState', async () => {
 				// 非仓库路径没有钩子目录：直接回空，不起 git config 与文件系统探测。

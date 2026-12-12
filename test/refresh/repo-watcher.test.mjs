@@ -152,6 +152,32 @@ serial('上下文事件按所属仓库发一次内容变化通知', async () => 
 	}
 });
 
+serial('只有被会话显示的工作区参与后台扫描', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const visible = join('root', 'visible');
+		const hidden = join('root', 'hidden');
+		setRepos(harness, visible, [join(visible, 'repo')]);
+		setRepos(harness, hidden, [join(hidden, 'repo')]);
+		registerWorkspace(visible);
+		registerWorkspace(hidden);
+		const { setActiveWorkspaces } = await importHostModule('source-control/repo-watch-registry.js');
+
+		setActiveWorkspaces([visible]);
+		await scanRepositoriesNow();
+		assert.deepEqual(harness.calls.map((call) => call.root), [visible], '切走的工作区不参与扫描');
+
+		// 回到前台：重新声明后按首轮扫描一次。
+		harness.calls.length = 0;
+		setActiveWorkspaces([visible, hidden]);
+		await scanRepositoriesNow();
+		assert.ok(harness.calls.some((call) => call.root === hidden), '回到前台的工作区重新参与扫描');
+	} finally {
+		reset();
+	}
+});
+
 serial('节流窗口内的多次工具调用只触发一次扫描', async () => {
 	const harness = fakeScanner();
 	try {

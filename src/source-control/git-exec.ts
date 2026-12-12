@@ -11,6 +11,8 @@ import { createLimiter } from './limiter.js';
 import { logDebug, logInfo, logTrace, logWarn } from './logger.js';
 import { failureLogTail } from './log-format.js';
 import { errorText } from '../shared/error-text.js';
+import { unsafeRepositoryOf } from '../shared/safe-directory.js';
+import { noteUnsafeRepository, unsafeFailureOf } from './unsafe-repos.js';
 
 /** 一次 git 调用的结果。 */
 export interface GitResult {
@@ -647,6 +649,20 @@ export function notifyRepositoryWrite(repo: string): void {
 }
 
 /**
+ * 失败文本是「目录属于其他用户」时记下该仓库。
+ *
+ * 记下之后同一仓库的调用直接返回同一条失败而不起子进程，直到用户授权该目录或显式重试。
+ *
+ * @param stderr - git 的标准错误。
+ * @param cwd - 该次调用的工作目录。
+ * @returns 无。
+ */
+function noteUnsafeFrom(stderr: string, cwd: string): void {
+	const unsafe = unsafeRepositoryOf(stderr);
+	if (unsafe !== null) noteUnsafeRepository(cwd, unsafe.directory);
+}
+
+/**
  * 运行一次 git。
  *
  * 子进程无法启动（git 不在 PATH、工作目录不存在）时不抛错，而是以退出码 -1 与
@@ -663,6 +679,12 @@ export function notifyRepositoryWrite(repo: string): void {
 export async function runGit(args: readonly string[], cwd: string, options: GitOptions = {}): Promise<GitResult> {
 	const readOnly = isReadOnly(args);
 	const repo = normalizeRepo(cwd);
+	/*
+	 * 目录所有权被 git 拒绝的仓库不起子进程：这类失败在用户显式授权该目录之前不可能恢复，
+	 * 反复调用只会让后台扫描与轮询白白起进程。解除见 `unsafe-repos.ts`。
+	 */
+	const unsafeFailure = unsafeFailureOf(cwd);
+	if (unsafeFailure !== null) return { code: -1, stdout: '', stderr: unsafeFailure };
 	// 参数用 JSON 序列化：join(' ') 会让 ['a b'] 与 ['a','b'] 撞成同一个键。
 	const key = `${repo}\u0000${JSON.stringify(args)}`;
 	// 输出随工作区或索引当前内容变化的只读命令，以及自带标准输入的调用，都不进缓存。
@@ -712,6 +734,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 		 * 查询型只读命令的非零退出是正常答案（例如 `config --get` 未配置、`rev-parse --verify`
 		 * 目标不存在），不记警告，否则日志里全是「失败」而看不出真正的错误。
 		 */
+		if (result.code !== 0) noteUnsafeFrom(result.stderr, cwd);
 		if (result.code !== 0 && readOnly && isProbeCommand(args)) {
 			logDebug('git', `只读查询无结果（退出码 ${String(result.code)}）：git ${describeGitArgs(args)}，仓库 ${repo}`);
 		} else if (result.code !== 0) {

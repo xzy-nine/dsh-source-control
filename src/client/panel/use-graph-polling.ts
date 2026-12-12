@@ -32,6 +32,13 @@ export interface UseGraphPollingOptions {
 	readonly reloadGraphOnly: (repo: string, snapshot: WorkingTreeSnapshot) => Promise<void>;
 	/** 已加载的工作区签名：签名未变即不必重载。 */
 	readonly loadedSignature: string;
+	/**
+	 * 本面板是否在屏幕上。
+	 *
+	 * 切走的会话与切走的页签都算不在屏幕上：此时停掉轮询，回到屏幕上时由面板做一次重载。
+	 * 只按 `document.visibilityState` 判断会让切走的每个会话面板继续按周期读自己的仓库。
+	 */
+	readonly active: boolean;
 }
 
 /**
@@ -45,14 +52,14 @@ export interface UseGraphPollingOptions {
  * @returns 无。
  */
 export function useGraphPolling({
-	workingTreePath, settings, busyRef, setState, loadedHeadRef, reloadGraphOnly, loadedSignature,
+	workingTreePath, settings, busyRef, setState, loadedHeadRef, reloadGraphOnly, loadedSignature, active,
 }: UseGraphPollingOptions): void {
 	/** 已加载签名的当前值：effect 只在间隔变化时重建，读它必须走 ref。 */
 	const loadedSigRef = React.useRef(loadedSignature);
 	loadedSigRef.current = loadedSignature;
 
 	React.useEffect(() => {
-		if (!settings.autoRefresh || workingTreePath === null) return undefined;
+		if (!settings.autoRefresh || workingTreePath === null || !active) return undefined;
 		const cancelled = { current: false };
 		let polling = false;
 		let lastSeen = '';
@@ -109,5 +116,5 @@ export function useGraphPolling({
 			cancelled.current = true;
 			window.clearInterval(timerId);
 		};
-	}, [workingTreePath, reloadGraphOnly, settings.autoRefresh, settings.pollIdleSeconds, busyRef, setState, loadedHeadRef]);
+	}, [workingTreePath, reloadGraphOnly, settings.autoRefresh, settings.pollIdleSeconds, busyRef, setState, loadedHeadRef, active]);
 }

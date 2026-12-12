@@ -10,6 +10,7 @@ import { graphKey, noteOversizedRepo, readGraph, readRepoInfo, writeGraph, write
 import { repoHead } from '../repo-facts.js';
 import { whenLocalSettled } from '../git-exec.js';
 import { invalidateAllCaches } from '../invalidate.js';
+import { clearUnsafeRepositories } from '../unsafe-repos.js';
 import { logDebug } from '../logger.js';
 import type { CommitNode, CommitOrdering, RepoInfo, StashEntry } from '../git-types.js';
 import type { ApiContext } from './context.js';
@@ -155,7 +156,11 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 			 * `fresh`：读当前值，不受已有缓存影响。作废在缓存查找之前完成，客户端因此省一趟
 			 * `invalidateCache` 往返。
 			 */
-			if (bool('fresh')) invalidateAllCaches(repo, { resetScanBackoff: false });
+			if (bool('fresh')) {
+				// 显式刷新重探一次：清掉所有权登记，让这一轮真的读一次当前值。
+				clearUnsafeRepositories(repo);
+				invalidateAllCaches(repo, { resetScanBackoff: false });
+			}
 			/*
 			 * 非仓库路径直接回空窗口：对工作区根取提交图必然失败，且每次要起 git log、
 			 * for-each-ref 与 config 三条子进程。

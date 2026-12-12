@@ -27,7 +27,7 @@ import { nodeId } from './repo-node.js';
 import { listDirAt, statAt } from './host-runtime.js';
 import { repoLayout } from './repo-facts.js';
 import {
-	clearRegistry, registeredRepositories, registeredWorkspaces,
+	clearRegistry, isWorkspaceActive, registeredRepositories, registeredWorkspaces,
 	repositoryCount, repositoryOwningPath, workspaceCount,
 } from './repo-watch-registry.js';
 
@@ -401,6 +401,11 @@ async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
 	// 快照只对已登记的工作区有意义：登记表按上限淘汰最早的条目，这里同步跟上。
 	const live = new Set<string>();
 	for (const [key, root] of registeredWorkspaces()) {
+		/*
+		 * 只扫当前被会话显示的工作区：切走的会话不参与后台扫描，它的快照随之淘汰，
+		 * 回到前台时按首轮重新取一次。
+		 */
+		if (!isWorkspaceActive(root)) continue;
 		live.add(key);
 		const result = await scanWorkspace(key, root, fullScan);
 		if (result === null) {

@@ -282,6 +282,33 @@ export async function invalidateHostCache(cwd: string, signal?: AbortSignal): Pr
 }
 
 /**
+ * 把一个目录加入 git 的全局 `safe.directory`。
+ *
+ * git 对目录所有者与当前用户不一致的仓库一律拒绝读写，把这个路径记进全局配置即可解除。
+ * 调用方随后重取该仓库。
+ *
+ * @param cwd - 目标仓库路径，宿主按它作废缓存。
+ * @param directory - 要加入的目录，取自 git 的报错文本。
+ * @returns 无。
+ */
+export async function addSafeDirectory(cwd: string, directory: string): Promise<void> {
+	await callApi(cwd, { command: 'addSafeDirectory', directory });
+}
+
+/**
+ * 声明当前被会话显示的工作区。
+ *
+ * 宿主据此只对被会话显示的工作区做后台扫描；回到前台的工作区由面板重载一次。
+ *
+ * @param cwd - 任一会话工作区路径，宿主不据此取数。
+ * @param roots - 被会话显示的工作区根。
+ * @returns 无。
+ */
+export async function setActiveWorkspaces(cwd: string, roots: readonly string[]): Promise<void> {
+	await callApi(cwd, { command: 'setActiveWorkspaces', roots });
+}
+
+/**
  * 读取提交图。
  *
  * `withRepoInfo` 为 true 时宿主随本批取回仓库信息、引用集合与贮藏，这里不先发仓库信息请求：

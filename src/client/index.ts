@@ -29,7 +29,7 @@ import { useSharedContextMenu } from './ui/context-menu.ts';
 import type { ContextMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client';
 import {
 	API_PATH, applyHunk as applyHunkCommand, applyMergeChoices, fileDiffContent, installClientLog,
-	loadMergeContents, logClient, resolveConflict, stringsOf,
+	loadMergeContents, logClient, resolveConflict, setActiveWorkspaces, stringsOf,
 	type FileDiffContent, type FileHunk, type MergeContentsPayload,
 } from './api/index.ts';
 import { MergeView } from './diff/merge-view.ts';
@@ -882,6 +882,8 @@ function startWorkspacePreload(ctx) {
 	const retainSubscriptions = new Map();
 	/** 最近一次重放时被主视图持有的会话 id。 */
 	let retainedIds = new Set();
+	/** 最近一次声明给宿主的工作区集合；按内容去重，避免每次会话变动都发一条命令。 */
+	let declaredRoots = null;
 	let disposed = false;
 
 	/** 读一个会话的保留信息快照。 */
@@ -944,12 +946,38 @@ function startWorkspacePreload(ctx) {
 		}
 	};
 
+	/**
+	 * 声明当前被会话显示的工作区。
+	 *
+	 * 宿主据此只对这些工作区做后台扫描；切走的会话因此停止被轮询，回到前台由面板重载一次。
+	 * 声明按内容去重，并发的会话变动只发一条命令；失败时清掉记录，下一轮重发。
+	 *
+	 * @param infos - 当前会话信息。
+	 * @returns 无。
+	 */
+	function syncActiveWorkspaces(infos) {
+		const roots = [];
+		for (const info of infos) {
+			if (!isSessionDisplayed(info.retain)) continue;
+			if (typeof info.cwd !== 'string' || info.cwd === '') continue;
+			if (!roots.includes(info.cwd)) roots.push(info.cwd);
+		}
+		const signature = JSON.stringify(roots);
+		if (declaredRoots === signature) return;
+		declaredRoots = signature;
+		void setActiveWorkspaces(roots[0] ?? '', roots).catch(() => {
+			// 声明失败按未声明处理：下一轮会话变动时重发。
+			declaredRoots = null;
+		});
+	}
+
 	function apply() {
 		if (disposed) return;
 		const snapshot = listSnapshot();
 		if (snapshot === null) return;
 		const infos = sessionsOf(snapshot);
 		syncRetainSubscriptions(infos);
+		syncActiveWorkspaces(infos);
 		let active = null;
 		try {
 			active = activeWorkspaceOf(infos);

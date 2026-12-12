@@ -49,6 +49,12 @@ export interface UseGraphDataOptions {
 		readonly base: string | null;
 		readonly baseRef?: string | null;
 	} | null;
+	/**
+	 * 本面板是否在屏幕上。
+	 *
+	 * 不在屏幕上时不跑兜底轮询：切走的会话与页签不该继续按周期读自己的仓库。
+	 */
+	readonly active?: boolean;
 	/** 首帧可用的当前分支与上游（仓库树快照提供），避免首次进入少带筛选条件多取一次。 */
 	readonly headHint?: string | null;
 	readonly upstreamHint?: string | null;
@@ -219,6 +225,7 @@ function rememberFromGraph(repo: string, known: KnownRepoInfo | undefined, graph
 export function useGraphData({
 	workingTreePath, hasWorkspace, maxCommits, settings, selectedId,
 	filter = DEFAULT_REF_FILTER, branchBase = null, headHint = null, upstreamHint = null, upstreamRefHint = null,
+	active = true,
 }: UseGraphDataOptions): UseGraphDataResult {
 	/*
 	 * 初始状态取该仓库上一次渲染的标量字段。
@@ -458,7 +465,7 @@ export function useGraphData({
 				refreshId, fresh,
 				signal: controller.signal,
 			});
-			const snapshotSource = loadWorkingTreeSnapshot(workingTreePath, controller.signal, fresh, refreshId).then((snapshot) => {
+			const snapshotSource = loadWorkingTreeSnapshot(workingTreePath, controller.signal, fresh, refreshId, fresh).then((snapshot) => {
 				if (generation !== generationRef.current || controller.signal.aborted) return snapshot;
 				// 提交列表与快照同轮写入：HEAD 以快照为准，不从提交列表首条推导。
 				loadedHeadRef.current = snapshot.head;
@@ -700,6 +707,7 @@ export function useGraphData({
 	 */
 	const loadedSignature = React.useMemo(() => entriesSignature(state.entries), [state.entries]);
 	useGraphPolling({
+		active,
 		workingTreePath, settings, busyRef, setState, loadedHeadRef, reloadGraphOnly, loadedSignature,
 	});
 
