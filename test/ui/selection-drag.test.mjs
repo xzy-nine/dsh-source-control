@@ -36,7 +36,7 @@ async function platformModules() {
 	return {
 		react: React, 'react/jsx-runtime': jsxRuntime, 'react-dom': reactDom,
 		'react-dom/client': { createRoot },
-		'@deepseek-ai/dsh-client-ui-primitives': primitives,
+		'@deepseek-ai/dsh-client-ui-primitives/client': primitives,
 		'@deepseek-ai/dsh-client-store': { defineStore: () => ({}), createSnapshotStore: (v) => ({ getSnapshot: () => v, set: () => {}, subscribe: () => () => {} }) },
 		zod: await import(pathToFileURL(join(root, 'node_modules', 'zod', 'index.js')).href),
 	};
@@ -108,7 +108,7 @@ async function mountDiff() {
 		content: TEXT_DIFF,
 		scope: { kind: 'worktree', staged: false },
 		wrap: true,
-		state: { expanded: true, revealed: false, open: new Set() },
+		state: { expanded: true, revealed: false, open: new Map() },
 		setState: () => {},
 		reach: adapter.createSectionReach(),
 		addToInput: () => true,
@@ -140,6 +140,7 @@ async function mountDiff() {
 	};
 	const dispose = async () => {
 		await reactRoot.unmount();
+		await new Promise((resolve) => setImmediate(resolve));
 		for (const [key, descriptor] of saved) {
 			if (descriptor === undefined) delete globalThis[key];
 			else Object.defineProperty(globalThis, key, descriptor);

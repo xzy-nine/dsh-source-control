@@ -7,7 +7,7 @@ import React from 'react';
 import {
 	Button, Checkbox, IconArchiveOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular,
 	IconCloseOutlineRegular, IconSparkleRegular, FileTypeIcon, Menu, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { PublishIcon, TranslateIcon } from '../../ui/ref-icons.ts';
 import { ChangeGroup } from '../changes.ts';
 import { REPO_OPERATION_TEXT } from '../../../shared/repo-operation.ts';

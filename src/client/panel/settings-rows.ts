@@ -2,7 +2,7 @@
  * 设置面板的行级通用组件：分区标题、开关行、整数行、下拉行。
  */
 import React from 'react';
-import { Checkbox, Input, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Checkbox, Input, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { Dropdown, type DropdownValueProps } from '../ui/dropdown.ts';
 import css from '../css/settings.module.css';
 import { cx } from '../css/cx.ts';

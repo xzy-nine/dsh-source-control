@@ -7,7 +7,7 @@ import React from 'react';
 import {
 	FileTypeIcon, IconChevronDownOutlineRegular,
 	IconFolderCloseRegular, IconFolderOpenOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { forKey } from '../shared/cache.ts';
 import shared from '../css/shared.module.css';
 import changesCss from '../css/changes.module.css';

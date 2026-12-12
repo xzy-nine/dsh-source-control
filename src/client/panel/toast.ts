@@ -5,7 +5,7 @@
  * 不占焦点，适合读完即弃的一句话结果。同一时刻只显示一条，新的一条替换旧的。
  */
 import React from 'react';
-import { IconInfoOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconInfoOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { pushToast, removeToast } from '../ui/overlay-host.ts';
 
 /** 提示类别：成功结果用 `success`，其余中性告知用 `info`。 */

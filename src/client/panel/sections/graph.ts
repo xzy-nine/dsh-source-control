@@ -4,7 +4,7 @@
  * 只接收已算好的数据与回调，状态与数据加载由面板主体持有。
  */
 import React from 'react';
-import { IconDownloadOutlineRegular, IconGoalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconDownloadOutlineRegular, IconGoalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { CommitGraph } from '../../graph/index.ts';
 import type { ScrollToRowRequest } from '../../graph/use-graph-windowing.ts';
 import { RepoIcon, TranslateIcon } from '../../ui/ref-icons.ts';

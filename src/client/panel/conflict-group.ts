@@ -6,7 +6,7 @@
  * 「Merge Changes」同一位置；没有冲突时不渲染。
  */
 import React from 'react';
-import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { changeRowsOf, nestedRowsOf, type NestedChangeRow } from './change-tree.ts';
 import type { ChangeTreeGroupFields } from './change-tree-group.ts';
 import { addToChatButton, ChangeGroupShell, changeTreeNodes, openFileChangeMenu } from './changes.ts';

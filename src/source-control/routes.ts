@@ -359,7 +359,7 @@ function subscribeQuietly(ctx: ToolEventsLike | undefined, listen: (on: ToolEven
 /**
  * 订阅工具调用结算，把任意一次顶层工具调用折算成「仓库可能已变」。
  *
- * `tools/result` 是 emit：嵌套调用按 `exec.parent` 冒泡到顶层，因此只对 `parent` 缺失的那次
+ * `tools/result` 是 emit：嵌套调用按 `exec.parent.token` 冒泡到顶层，因此只对 `parent` 缺失的那次
  * 结算计数，一个程序化调用树只算一次。节流与扫描由 `repo-watcher.ts` 承担。
  *
  * @param ctx - cordis 上下文；测试可传最小面。
@@ -367,7 +367,7 @@ function subscribeQuietly(ctx: ToolEventsLike | undefined, listen: (on: ToolEven
  */
 function registerToolActivity(ctx: ToolEventsLike | undefined): () => void {
 	return subscribeQuietly(ctx, (on) => on('tools/result', (exec) => {
-		if (exec.parent !== undefined) return;
+		if (exec.parent?.token !== undefined) return;
 		noteToolActivity();
 	}));
 }
@@ -387,7 +387,7 @@ function registerSessionIdle(ctx: ToolEventsLike | undefined): () => void {
 /** 工具执行对象的最小面：只关心它是否为嵌套调用。 */
 interface ToolExecLike {
 	/** 外层程序化调用；顶层结算时缺失。 */
-	readonly parent?: unknown;
+	readonly parent?: { readonly token?: unknown; readonly environment?: unknown };
 }
 
 /** 事件订阅的最小面：只声明本插件旁听的两个事件。 */

@@ -31,7 +31,7 @@ async function platformModules() {
 	return {
 		react: React, 'react/jsx-runtime': jsxRuntime, 'react-dom': reactDom,
 		'react-dom/client': { createRoot },
-		'@deepseek-ai/dsh-client-ui-primitives': primitives,
+		'@deepseek-ai/dsh-client-ui-primitives/client': primitives,
 		'@deepseek-ai/dsh-client-store': { defineStore: () => ({}), createSnapshotStore: (v) => ({ getSnapshot: () => v, set: () => {}, subscribe: () => () => {} }) },
 		zod: await import(pathToFileURL(join(root, 'node_modules', 'zod', 'index.js')).href),
 	};

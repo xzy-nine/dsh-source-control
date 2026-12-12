@@ -23,11 +23,11 @@ export interface UseGraphPollingOptions {
 	/** 当前设置；只读取自动刷新开关与慢档间隔。 */
 	readonly settings: Settings;
 	/** 进行中的操作记录：面板正忙时跳过该轮。 */
-	readonly busyRef: React.MutableRefObject<readonly BusyEntry[]>;
+	readonly busyRef: React.RefObject<readonly BusyEntry[]>;
 	/** 面板状态写入器。 */
 	readonly setState: React.Dispatch<React.SetStateAction<PanelState>>;
 	/** 已加载提交图的 HEAD；取自最近一轮快照。 */
-	readonly loadedHeadRef: React.MutableRefObject<string | null>;
+	readonly loadedHeadRef: React.RefObject<string | null>;
 	/** 只重取提交图并合并进现有状态。 */
 	readonly reloadGraphOnly: (repo: string, snapshot: WorkingTreeSnapshot) => Promise<void>;
 	/** 已加载的工作区签名：签名未变即不必重载。 */

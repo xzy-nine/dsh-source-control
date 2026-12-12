@@ -65,7 +65,7 @@ export interface UseGraphDataResult extends PanelStateAccess {
 	/** 追加下一个提交窗口。 */
 	readonly loadMore: () => Promise<void>;
 	/** 进行中的操作记录；后台刷新据此判断目标仓库是否繁忙。 */
-	readonly busyRef: React.MutableRefObject<readonly BusyEntry[]>;
+	readonly busyRef: React.RefObject<readonly BusyEntry[]>;
 	/** 取数范围：仓库、引用起点、提交窗口与影响提交行的设置项。范围相同的两轮提交列表才可比。 */
 	readonly graphScope: string;
 }

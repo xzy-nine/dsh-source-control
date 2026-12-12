@@ -2,7 +2,7 @@
  * Issue 链接配置表单与用户身份表单。
  */
 import React from 'react';
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { showConfirmation } from '../ui/dialog.ts';
 import type { IssueLinkingConfig } from '../shared/types.ts';
 import { FieldBlock, formShell, ToggleRow } from './settings-rows.ts';

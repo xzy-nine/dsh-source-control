@@ -5,7 +5,7 @@
  * Issue Linking 与仓库配置导出。
  */
 import React from 'react';
-import { Button, SegmentedTabs, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, SegmentedTabs, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { FeedbackTab } from './feedback.ts';
 import type { SshStatusInfo } from '../api/index.ts';
 import type { Remote, Settings } from '../shared/types.ts';

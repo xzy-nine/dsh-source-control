@@ -1,7 +1,7 @@
 /**
  * 右键菜单的构建上下文与共用构件：分支项置灰、远程分支弹名、复制引用名、确认后执行、标签二级菜单。
  */
-import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { deleteRemoteBranch, throwIfError } from '../../api/index.ts';
 import type { ContextMenuItem } from '../../ui/context-menu.ts';
 import { showCheckbox, showConfirmation, showText } from '../../ui/dialog.ts';

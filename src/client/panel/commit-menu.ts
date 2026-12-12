@@ -11,7 +11,7 @@
 import {
 	addTag, branchesContaining, checkoutCommit, cherrypickCommit, createBranch, resetToCommit, revertCommit, throwIfError,
 } from '../api/index.ts';
-import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { openExternal, showContextMenu, type ContextMenuItem } from '../ui/context-menu.ts';
 import { showSelect, showText } from '../ui/dialog.ts';
 import { githubCommitUrl, githubRemoteNames, remoteNameOfBranch } from './github.ts';

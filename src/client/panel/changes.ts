@@ -7,7 +7,7 @@ import React from 'react';
 import {
 	FileTypeIcon, IconChevronDownOutlineRegular, IconCloseOutlineRegular,
 	IconFolderCloseRegular, IconFolderOpenOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { showContextMenu, type ContextMenuItem } from '../ui/context-menu.ts';
 import { showConfirmation } from '../ui/dialog.ts';
 import { changeMenuItems, type ChangeMenuContext, type ChangeMenuDeps } from './change-menu.ts';

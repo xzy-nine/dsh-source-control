@@ -2,7 +2,7 @@
  * 分区标题栏：折叠箭头、标题、后台刷新指示与「上次刷新」文案，三个分区共用。
  */
 import React from 'react';
-import { IconChevronDownOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconChevronDownOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import css from '../../css/sections.module.css';
 import { cx } from '../../css/cx.ts';
 

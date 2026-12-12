@@ -5,7 +5,7 @@
  * 选项较多时比分段按钮更合适。
  */
 import React from 'react';
-import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import css from '../css/dropdown.module.css';
 /** 一个下拉选项。 */
 export interface DropdownOption {

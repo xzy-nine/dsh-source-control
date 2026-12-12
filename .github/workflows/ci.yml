@@ -33,7 +33,7 @@ jobs:
       - name: 配置 Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: '24.22.3'
           cache: pnpm
 
       # 插件自身的 revert / cherry-pick 会 spawn git，测试依赖环境身份；runner 默认没有。

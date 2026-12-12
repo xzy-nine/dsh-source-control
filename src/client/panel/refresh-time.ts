@@ -3,7 +3,7 @@
  *
  * 分档与宿主其它界面共用同一份实现，本模块只把分档代入文案。
  */
-import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives';
+import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { refreshTextOf } from './refresh-status.ts';
 
 /**
