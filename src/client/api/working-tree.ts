@@ -1,21 +1,9 @@
 /**
- * 工作区变更、暂存提交、工作树移除、贮藏与清理操作。
+ * 暂存提交、工作树移除、贮藏与清理操作；读取变更列表由 `loadWorkingTreeSnapshot` 一处给出。
  */
-import type { DiscardReport, SubmoduleDiscardReport, SubmoduleDiscardStatus, WorkingTreeEntry } from '../shared/types.ts';
+import type { DiscardReport, SubmoduleDiscardReport, SubmoduleDiscardStatus } from '../shared/types.ts';
 import { callApi, callApiRaw, commandError, stringsOf } from './http.ts';
 import { recordListOf } from '../../shared/record-list.ts';
-
-/**
- * 读取工作区变更。
- *
- * @param cwd - 会话工作区路径。
- * @param signal - 取消信号。
- * @returns 变更列表。
- */
-export async function loadWorkingTree(cwd: string, signal?: AbortSignal): Promise<WorkingTreeEntry[]> {
-	const payload = await callApi(cwd, { command: 'loadWorkingTree' }, signal);
-	return (Array.isArray(payload.entries) ? payload.entries : []) as WorkingTreeEntry[];
-}
 
 /**
  * 暂存路径。

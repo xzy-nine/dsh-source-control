@@ -76,9 +76,9 @@ test('根提交的差异：旧侧为空，且仍给出逐块内容', async () =>
 	const result = await call({ command: 'fileDiffContent', commitHash: head, filePath: 'a.txt', staged: false, baseHash: '' });
 	assert.equal(result.error ?? null, null, '根提交不应产生失败');
 	assert.deepEqual(
-		spawned.filter(([command, ...args]) => command === 'git' && args.includes('rev-parse')).map(([, ...args]) => args.at(-1)),
-		[`${head}^`],
-		'先问父提交是否存在，替代一条注定失败的 show',
+		spawned.filter(([command, ...args]) => command === 'git' && args.includes('show')).map(([, ...args]) => args.at(-1)),
+		[],
+		'内容与父提交判定同在一次 cat-file 里取，不再逐侧 show',
 	);
 	assert.equal(result.oldText, null, '没有父提交时旧侧为空');
 	assert.equal(result.newText, 'one\ntwo\n', '新侧为该提交的内容');

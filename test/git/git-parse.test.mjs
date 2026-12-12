@@ -16,7 +16,7 @@ const mod = await importHostModule('source-control/git-parse.js');
 const {
 	DETAILS_FORMAT, GITLINK_MODE, LOG_FORMAT, REF_BRANCH_FORMAT, REF_FORMAT, STASH_FORMAT,
 	assembleCommits, generateFileChanges, parseCommitDetails, parseConfigList, parseDecorations,
-	parseIndexEntries, parseLog, parseNameStatus, parseNumStat, parseRefs, parseRefsAndBranches,
+	parseIndexEntries, parseLog, parseNameStatus, parseNumStat, parseRefs, parseRefsAndBranches, parseScopedConfigList,
 	parseStashReflog, refsFromDecorations, splitRecords, UNCOMMITTED,
 } = mod;
 
@@ -230,6 +230,19 @@ test('配置列表按键取值且值中的换行被保留', () => {
 	assert.equal(configs['user.name'], 'alice');
 	assert.equal(configs['core.bare'], 'false');
 	assert.equal(configs['weird.value'], 'line1\nline2');
+});
+
+test('带作用域的配置按来源分流，合并表以更近的作用域为准', () => {
+	// 作用域自成一个 NUL 字段，其后是 `键\n值`；git 按优先级从低到高输出。
+	const stdout = 'system\0core.autocrlf\ntrue\0global\0user.name\nglobal-user\0'
+		+ 'local\0user.name\nlocal-user\0worktree\0core.bare\nfalse\0command\0core.bare\ntrue\0';
+	const scoped = parseScopedConfigList(stdout);
+	assert.equal(scoped.global['user.name'], 'global-user');
+	assert.equal(scoped.local['user.name'], 'local-user');
+	assert.equal(scoped.local['core.bare'], 'false');
+	assert.equal(scoped.merged['user.name'], 'local-user', '合并表以更近的作用域覆盖');
+	assert.equal(scoped.merged['core.bare'], 'true', 'command 作用域优先级最高');
+	assert.equal(scoped.merged['core.autocrlf'], 'true');
 });
 
 test('提交详情解析正文并保留签名状态', () => {

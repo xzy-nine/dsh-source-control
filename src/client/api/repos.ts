@@ -21,6 +21,20 @@ function withRefreshId(message: Record<string, unknown>, refreshId: number | und
 	return refreshId === undefined ? message : { ...message, refreshId };
 }
 
+/**
+ * 给请求体加 `fresh` 标记。
+ *
+ * 为 false 时不带该字段：宿主按「未给出」处理，与显式传 false 同义，少一个字段就少一份
+ * 请求体差异。
+ *
+ * @param message - 请求体。
+ * @param fresh - 是否请宿主先作废该仓库的缓存。
+ * @returns 带标记的请求体。
+ */
+function withFresh(message: Record<string, unknown>, fresh: boolean): Record<string, unknown> {
+	return fresh ? { ...message, fresh: true } : message;
+}
+
 /** 仓库发现结果。 */
 export interface DiscoveryResult {
 	readonly nodes: RepoNode[];
@@ -156,10 +170,15 @@ export interface WorkingTreeSnapshot extends WorkingTreeStateFields {
  * @param noCache - 跳过宿主快照缓存，强制读当前值；兜底轮询用它，否则命中缓存会让签名
  *   永远不变，外部改动再也发现不了。
  * @param refreshId - 刷新编号；宿主按它把同一轮命令归成一组记耗时。
+ * @param fresh - 请宿主先作废该仓库的缓存再取数；主动刷新用它，省掉单独一趟
+ *   `invalidateCache`。
  * @returns 变更条目与分支、上游、领先/落后数与停下的操作。
  */
-export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal, noCache = false, refreshId?: number): Promise<WorkingTreeSnapshot> {
-	const payload = await callApi(cwd, withRefreshId({ command: 'loadWorkingTreeSnapshot', noCache }, refreshId), signal);
+export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal, noCache = false, refreshId?: number, fresh = false): Promise<WorkingTreeSnapshot> {
+	const payload = await callApi(cwd, withRefreshId(
+		withFresh({ command: 'loadWorkingTreeSnapshot', noCache }, fresh),
+		refreshId,
+	), signal);
 	/*
 	 * 快照命令把「仓库可用但工作区读不出来」放在 error 里回投（空条目 + 错误文本），
 	 * 而不是非 2xx：这类结果按失败抛出，否则界面会把空条目当成「没有改动」，刷新的相位也
@@ -243,6 +262,8 @@ export interface LoadGraphOptions {
 	readonly branches?: readonly string[] | null;
 	/** 刷新编号；宿主按它把同一轮命令归成一组记耗时。 */
 	readonly refreshId?: number;
+	/** 宿主取数前作废该仓库的缓存；主动刷新用它，省一趟 `invalidateCache` 往返。 */
+	readonly fresh?: boolean;
 	readonly signal?: AbortSignal;
 }
 
@@ -276,10 +297,10 @@ export async function loadGraph(cwd: string, {
 	maxCommits = 200, skip = 0, commitOrdering = 'topo',
 	showStashes = true, showTags = true, showRemoteBranches = true,
 	onlyFollowFirstParent = false, includeCommitsMentionedByReflogs = false,
-	withRepoInfo = false, remotes: givenRemotes, stashes: givenStashes, branch, branches = null, refreshId, signal,
+	withRepoInfo = false, remotes: givenRemotes, stashes: givenStashes, branch, branches = null, refreshId, fresh = false, signal,
 }: LoadGraphOptions = {}): Promise<GraphData> {
 	// 只取要显示的那一段：完整提交集驻留宿主，客户端不持有大数据。
-	const commitsPayload = await callApi(cwd, withRefreshId({
+	const commitsPayload = await callApi(cwd, withRefreshId(withFresh({
 		// 偏移分页：skip 是已加载条数，正反向都用它。
 		command: 'loadCommits', branches, skip, limit: maxCommits, showTags, showRemoteBranches,
 		includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, showStashes,
@@ -288,7 +309,7 @@ export async function loadGraph(cwd: string, {
 		...(givenRemotes === undefined ? {} : { remotes: givenRemotes }),
 		...(givenStashes === undefined ? {} : { stashes: givenStashes }),
 		hideRemotes: [],
-	}, refreshId), signal);
+	}, fresh), refreshId), signal);
 	const batch = commitsPayload.repoInfo;
 	const fetched = batch !== null && typeof batch === 'object' ? batch as Record<string, unknown> : null;
 	/*

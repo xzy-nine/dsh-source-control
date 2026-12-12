@@ -2,7 +2,9 @@
  * 提交改动、完整提交信息、包含分支与文件差异内容查询。
  */
 import { callApi, stringsOf } from './http.ts';
+import { fileHunksOf } from './merge.ts';
 import type { ConflictKind } from '../../shared/conflict-kind.ts';
+import type { FileHunk } from './merge.ts';
 import type { HunkRange } from '../../shared/patch-hunks.ts';
 
 /** 提交改动文件。 */
@@ -178,6 +180,13 @@ export interface FileDiffContent {
 	readonly conflictStages: { readonly base: boolean; readonly ours: boolean; readonly theirs: boolean } | null;
 	/** 由 git 算出的逐块差异（形状同 DSH 的 WorkspaceDiffHunk）。 */
 	readonly hunks: Array<HunkRange & { readonly lines: string[] }>;
+	/**
+	 * 分段暂存用的零上下文补丁块表。
+	 *
+	 * 只有工作区与暂存区两个作用域有值，其余作用域为 null：分段暂存的最小单位是 `@@` 块，
+	 * 块号来自这份补丁，随内容一并回投，差异页因此不必再发一次 `fileHunks`。
+	 */
+	readonly hunkList: FileHunk[] | null;
 }
 
 /**
@@ -222,5 +231,6 @@ export async function fileDiffContent(cwd: string, hash: string, path: string, s
 		conflictStages: stages === null
 			? null
 			: { base: stages.base === true, ours: stages.ours === true, theirs: stages.theirs === true },
+		hunkList: Array.isArray(payload.hunkList) ? fileHunksOf(payload.hunkList) : null,
 	};
 }

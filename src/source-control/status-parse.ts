@@ -142,25 +142,6 @@ function entryOf(path: string, origPath: string | null, index: string, worktree:
 		: { path, origPath, index, worktree };
 }
 
-/**
- * 解析 `git status --porcelain -z` 的输出。
- *
- * 记录格式为 `XY PATH`，重命名/复制时追加 `ORIG` 记录；`-z` 以 NUL 分隔，路径不做转义。
- *
- * 条目超过上限时按完整深度截断，规则与 {@link parseStatusSnapshot} 相同。
- *
- * @param stdout - git 的标准输出。
- * @param limit - 最多保留的条目数。
- * @returns 工作区变更列表。
- */
-export function parseStatus(stdout: string, limit = STATUS_LIMIT): WorkingTreeEntry[] {
-	const entries: WorkingTreeEntry[] = [];
-	forEachStatusRecord(stdout, Number.POSITIVE_INFINITY, (record) => {
-		entries.push(entryOf(record.path, record.origPath, record.index, record.worktree));
-	});
-	return entries.length > limit ? pickByDepth(entries, limit, (entry) => entry.path) : entries;
-}
-
 /** 工作区快照：变更条目与仓库状态字段。 */
 export interface WorkingTreeSnapshot extends WorkingTreeStateFields {
 	/** 工作区变更条目，按路径升序。 */

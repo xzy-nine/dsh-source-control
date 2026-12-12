@@ -96,20 +96,50 @@ function normalize(entries) {
 }
 
 /**
- * 同时请求快照命令与既有工作区命令，并断言两条独立实现的 entries 逐条全等（含顺序）。
+ * 独立推导工作区条目：直接用 `git status --porcelain -z` 的原始输出，不经过被测解析层。
+ *
+ * v1 的两列与 v2 的 XY 同义（`.` 与空格都表示该侧无改动），重命名记录同样是新路径在前、
+ * 旧路径在后；因此这份推导与快照解析互为独立实现，可用来对照。
+ *
+ * @param git - 在隔离仓库里执行 git 的函数。
+ * @returns 四字段归一后的条目，按路径升序。
+ */
+function deriveEntries(git) {
+	const raw = git('status', '--porcelain', '-z', '--untracked-files=all');
+	const records = raw.split('\0');
+	const entries = [];
+	for (let at = 0; at < records.length; at += 1) {
+		const record = records[at];
+		if (record.length < 4) continue;
+		const index = record.slice(0, 1) === '.' ? ' ' : record.slice(0, 1);
+		const worktree = record.slice(1, 2) === '.' ? ' ' : record.slice(1, 2);
+		const path = record.slice(3);
+		let origPath = null;
+		if (index === 'R' || index === 'C') {
+			at += 1;
+			origPath = records[at] ?? null;
+		}
+		entries.push({ path, origPath, index, worktree });
+	}
+	return entries.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/**
+ * 请求一次快照，并与独立推导的条目逐条对照（含顺序）。
  *
  * @param call - 经真实路由 handler 发请求的函数。
- * @returns 快照响应与工作区响应。
+ * @param git - 在隔离仓库里执行 git 的函数。
+ * @returns 快照响应与独立推导的条目。
  */
-async function snapshotWithWorkingTree(call) {
+async function snapshotWithWorkingTree(call, git) {
 	const snap = await call({ command: 'loadWorkingTreeSnapshot' });
-	const working = await call({ command: 'loadWorkingTree' });
+	const derived = deriveEntries(git);
 	assert.deepEqual(
 		normalize(snap.entries),
-		normalize(working.entries),
-		'快照条目应与 loadWorkingTree 条目逐条全等（含顺序）',
+		derived,
+		'快照条目应与 git status 的独立推导逐条全等（含顺序）',
 	);
-	return { snap, working };
+	return { snap, working: derived };
 }
 
 test('干净仓库：entries 为空且无上游', async () => {
@@ -119,7 +149,7 @@ test('干净仓库：entries 为空且无上游', async () => {
 		git('add', '-A');
 		git('commit', '-q', '-m', 'first');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo));
+		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
 		assert.equal(snap.command, 'loadWorkingTreeSnapshot');
 		assert.equal(String(snap.repo).replace(/\\/g, '/'), repo.replace(/\\/g, '/'));
 		assert.equal(snap.error, null);
@@ -150,7 +180,7 @@ test('工作区快照：未跟踪、已修改、已暂存、重命名（含中�
 		git('mv', '中文原.md', '中文新.md');
 		write('untracked.txt', 'u\n');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo));
+		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.entries.length, 5);
 
@@ -204,7 +234,7 @@ test('分离头指针：branch 为 null', async () => {
 		git('checkout', '-q', '--detach');
 		assert.equal(git('branch', '--show-current').trim(), '');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo));
+		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.branch, null);
 		assert.equal(snap.upstream, null);
@@ -226,7 +256,7 @@ test('无上游：已配置远程但分支未跟踪时 upstream 为 null、ahead
 		git('remote', 'add', 'origin', remote);
 		git('fetch', '-q', 'origin');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo));
+		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.branch, 'main');
 		assert.equal(snap.upstream, null);
@@ -253,7 +283,7 @@ test('有上游：领先 1 落后 0', async () => {
 		git('add', '-A');
 		git('commit', '-q', '-m', 'second');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo));
+		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.branch, 'main');
 		assert.equal(snap.upstream, 'origin/main');
@@ -280,7 +310,7 @@ test('上游引用被删除但 branch.<name>.remote 仍在：upstream 为 null�
 		assert.equal(git('config', 'branch.main.remote').trim(), 'origin');
 		assert.equal(git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main').trim(), '');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo));
+		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.branch, 'main');
 		assert.equal(snap.upstream, null);
@@ -292,7 +322,7 @@ test('上游引用被删除但 branch.<name>.remote 仍在：upstream 为 null�
 	}
 });
 
-test('对照：复杂工作区下快照条目与 loadWorkingTree 条目一致', async () => {
+test('对照：复杂工作区下快照条目与 git status 的独立推导一致', async () => {
 	const { repo, git, write } = makeRepo();
 	try {
 		write('keep.txt', 'keep\n');
@@ -310,9 +340,8 @@ test('对照：复杂工作区下快照条目与 loadWorkingTree 条目一致', 
 		write('keep.txt', 'keep2\n');
 		write('untracked.txt', 'u\n');
 
-		const { snap, working } = await snapshotWithWorkingTree(await makeCaller(repo));
+		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
 		assert.equal(snap.error, null);
-		assert.equal(working.error, null);
 		assert.ok(snap.entries.length > 0, '复杂工作区应有条目');
 
 		const byPath = new Map(normalize(snap.entries).map((entry) => [entry.path, entry]));

@@ -488,12 +488,23 @@ test('切换筛选会按新起点重取提交图', { skip }, async () => {
  * @param harness - 挂载句柄。
  * @returns 该字段；未给出时为 undefined。
  */
+/**
+ * 最近一次提交图请求是否带 `fresh`。
+ *
+ * @param harness - 挂载后的状态读取器。
+ * @returns 带 fresh 时为 true。
+ */
+function lastFresh(harness) {
+	const last = [...harness.bodies].reverse().find((body) => body.command === 'loadCommits');
+	return last === undefined ? undefined : last.fresh;
+}
+
 function lastSnapshotNoCache(harness) {
 	const last = [...harness.bodies].reverse().find((body) => body.command === 'loadWorkingTreeSnapshot');
 	return last === undefined ? undefined : last.noCache;
 }
 
-test('主动刷新：先作废宿主四层缓存，再取数', { skip }, async () => {
+test('主动刷新：作废随取数一并下发，不再单独发一趟', { skip }, async () => {
 	const harness = await mount();
 	await settleQuiescent(harness);
 	harness.calls.length = 0;
@@ -502,9 +513,8 @@ test('主动刷新：先作废宿主四层缓存，再取数', { skip }, async (
 	await harness.act(async () => { await harness.latest.refresh('full'); });
 
 	// 宿主的图窗口有效期 30s：不作废时两次点击之间读到的仍是同一份旧数据。
-	assert.equal(harness.calls[0], 'invalidateCache', '主动刷新先作废宿主缓存');
-	const loads = harness.calls.findIndex((command) => command === 'loadCommits');
-	assert.ok(loads > 0, '取数发生在作废之后');
+	assert.equal(harness.calls.includes('invalidateCache'), false, '作废并进取数请求，不再单独发一条命令');
+	assert.equal(lastFresh(harness), true, '主动刷新的提交图请求带 fresh');
 	assert.equal(lastSnapshotNoCache(harness), true, '主动刷新的快照跳过宿主结果缓存');
 	await harness.teardown();
 });
@@ -534,6 +544,7 @@ test('对账刷新不作废宿主缓存，也不跳过快照缓存', { skip }, a
 	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
 
 	assert.equal(harness.calls.includes('invalidateCache'), false, '后台对账沿用缓存');
+	assert.equal(lastFresh(harness) === true, false, '后台对账不作废宿主缓存');
 	assert.equal(lastSnapshotNoCache(harness) === true, false, '后台对账允许命中快照缓存');
 	await harness.teardown();
 });

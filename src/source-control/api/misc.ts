@@ -10,7 +10,7 @@ import { cancelGitOperation, gitOrThrow, runGit } from '../git-exec.js';
 import { getConfig, getRepoInfo } from '../git-query.js';
 import { parseUnifiedDiffHunks } from '../diff-hunks.js';
 import type { DiffHunkText } from '../diff-hunks.js';
-import { conflictDiffOf, conflictSourcesOf, conflictStagesOf, conflictTextsOf, CONFLICT_ACTIONS, contentAt, resolveConflicts, worktreeText } from '../conflict-ops.js';
+import { batchContents, conflictDiffOf, conflictSourcesOf, conflictStagesOf, conflictTextsOf, CONFLICT_ACTIONS, parentCountOf, resolveConflicts, worktreeText } from '../conflict-ops.js';
 import { conflictKindOfPair } from '../../shared/conflict-kind.js';
 import type { ConflictAction, ConflictStages } from '../conflict-ops.js';
 import type { ConflictKind } from '../../shared/conflict-kind.js';
@@ -18,11 +18,7 @@ import { applyHunks, hunkListOf } from '../hunk-ops.js';
 import { applyMergeChoices, mergeContentsOf, readWorktreeText } from '../merge-ops.js';
 import { analyzeMerge } from '../../shared/merge-ranges.js';
 import type { MergeChoice } from '../../shared/merge-ranges.js';
-import { invalidateRepo } from '../host-cache.js';
-import { invalidateReadCache } from '../git-exec.js';
-import { invalidateRepoFacts } from '../repo-facts.js';
-import { invalidateDiscoveryCacheFor } from '../repo-discovery.js';
-import { resetToolScanBackoff } from '../repo-watcher.js';
+import { invalidateAllCaches } from '../invalidate.js';
 import { submitFeedback } from '../feedback.js';
 import { currentLogFile, log, logDebug, logError, logInfo, logRoot, recentLogFiles } from '../logger.js';
 import { sshStatus } from '../ssh-status.js';
@@ -115,21 +111,6 @@ async function diffHunksOf(repo: string, commitHash: string, filePath: string, s
 	} catch {
 		return { hunks: [], binary: false };
 	}
-}
-
-/**
- * 判定一个提交是否有父提交。
- *
- * 根提交没有父提交：对它的 `~1` 取内容或取差异会以退出码 128 失败，因此用 `rev-parse` 判定。
- * `rev-parse` 属查询型命令，非零退出不记警告，且只读结果有短时缓存。
- *
- * @param repo - 仓库路径。
- * @param commitHash - 提交哈希。
- * @returns 有父提交时为 true。
- */
-async function revParseHasParent(repo: string, commitHash: string): Promise<boolean> {
-	const result = await runGit(['rev-parse', '--verify', '--quiet', `${commitHash}^`], repo);
-	return result.code === 0;
 }
 
 /** 一次冲突取数的结果：种类、阶段与两侧正文，供 `fileDiffContent` 使用。 */
@@ -370,38 +351,38 @@ export async function handleMiscCommand(ctx: ApiContext): Promise<boolean> {
 				break;
 			}
 			try {
-				let oldText: string | null = null;
-				let newText: string | null = null;
-				/** 单提交差异的旧侧是否存在；根提交为 false。 */
-				let hasParent = true;
-				if (baseHash !== '') {
-					// 两提交对比：旧侧取 baseHash，新侧取 commitHash（'*' 表示工作区文件）。
-					oldText = await contentAt(repo, filePath, `${baseHash}:`);
-					newText = commitHash === '*' ? await worktreeText(repo, filePath) : await contentAt(repo, filePath, `${commitHash}:`);
-				} else if (commitHash === '*') {
-					if (staged) {
-						// 暂存区 vs HEAD
-						oldText = await contentAt(repo, filePath, 'HEAD:');
-						newText = await contentAt(repo, filePath, ':');
-					} else {
-						// 工作区 vs 暂存区
-						oldText = await contentAt(repo, filePath, ':');
-						newText = await worktreeText(repo, filePath);
-					}
-				} else {
-					/*
-					 * 提交差异：oldText 取父提交，newText 取该提交。
-					 *
-					 * 根提交没有父提交：直接给空旧侧，不先跑一条注定失败的 `show <hash>~1:<path>`。
-					 */
-					hasParent = await revParseHasParent(repo, commitHash);
-					if (hasParent) oldText = await contentAt(repo, filePath, `${commitHash}~1:`);
-					newText = await contentAt(repo, filePath, `${commitHash}:`);
-				}
-				// 真实 hunk 由 git 算出：交给前端的本地 diff 在改动量超过其搜索上限时
-				// 会退化成整文件「全删全加」，因此这里直接给出逐块内容。
-				const { hunks, binary } = await diffHunksOf(repo, commitHash, filePath, staged, baseHash, hasParent);
-				respond({ command: 'fileDiffContent', path: filePath, oldText, newText, hunks, binary });
+				/*
+				 * 两侧内容由一次 `cat-file --batch` 取回。该侧不存在时 git 回答 missing，
+				 * 根提交与「父提交里没有该路径」都按旧侧为空处理，与取到的内容同一批返回。
+				 */
+				// 工作区作用域的新侧：暂存区取索引（`:`），未暂存取工作区文件本身（null）。
+				const newRef = commitHash === '*' ? (staged ? ':' : null) : `${commitHash}:`;
+				/** 单提交差异要连提交对象一起取：父提交数由它给出，省掉一条 `rev-parse`。 */
+				const needsParents = baseHash === '' && commitHash !== '*';
+				const queries = needsParents ? [commitHash] : [];
+				if (needsParents) queries.push(`${commitHash}~1:${filePath}`);
+				else queries.push(`${baseHash !== '' ? baseHash : staged ? 'HEAD' : ''}:${filePath}`);
+				if (newRef !== null) queries.push(`${newRef}${filePath}`);
+				const [contents, worktree] = await Promise.all([
+					batchContents(repo, queries),
+					newRef === null ? worktreeText(repo, filePath) : Promise.resolve(null),
+				]);
+				const oldText = needsParents ? contents[1] : contents[0];
+				const newText = newRef === null ? worktree : contents[contents.length - 1];
+				// 根提交没有父提交：差异的旧侧以提交自身为准，与 `getCommitDetails` 的判据一致。
+				const hasParent = needsParents ? parentCountOf(contents[0]) > 0 : true;
+				/*
+				 * 真实 hunk 由 git 算出：交给前端的本地 diff 在改动量超过其搜索上限时
+				 * 会退化成整文件「全删全加」，因此这里直接给出逐块内容。
+				 *
+				 * 工作区与暂存区两个作用域另附零上下文的补丁块表：分段暂存的块号来自那份补丁，
+				 * 随本响应一并给出，差异页因此不必再发一次 `fileHunks`。
+				 */
+				const [{ hunks, binary }, hunkList] = await Promise.all([
+					diffHunksOf(repo, commitHash, filePath, staged, baseHash, hasParent),
+					commitHash === '*' && baseHash === '' ? hunkListOf(repo, filePath, staged) : Promise.resolve(null),
+				]);
+				respond({ command: 'fileDiffContent', path: filePath, oldText, newText, hunks, binary, hunkList });
 			} catch (e) {
 				respond({ command: 'fileDiffContent', path: filePath, oldText: null, newText: null, hunks: [], binary: false, error: e instanceof Error ? e.message : String(e) });
 			}
@@ -546,12 +527,7 @@ export async function handleMiscCommand(ctx: ApiContext): Promise<boolean> {
 		 * 表现为「点了刷新还是旧数据」。只作废目标仓库及其祖先与后代，无关仓库保留。
 		 */
 		case 'invalidateCache':
-			invalidateRepo(repo);
-			invalidateReadCache(repo);
-			invalidateRepoFacts(repo);
-			invalidateDiscoveryCacheFor(repo);
-			// 用户手动刷新把工具调用扫描的退避复位：接下来的工具活动按初时间隔重取。
-			resetToolScanBackoff();
+			invalidateAllCaches(repo);
 			respond({ command: 'invalidateCache', repo, error: null });
 			break;
 

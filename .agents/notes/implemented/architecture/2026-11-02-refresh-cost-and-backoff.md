@@ -35,9 +35,9 @@ Status: implemented
 
 `api/coalesce.ts` 的 `waitCoalesced(inFlight, timeoutMs)` 等到载荷或超时；超时返回 `null` 而不是错误载荷。等待方拿到 `null` 时改为自己执行一遍（合并集合只含只读命令），发起方仍按原超时清理在飞项。
 
-### 差异旧侧先问父提交
+### 差异旧侧不产生注定失败的子进程
 
-`api/misc.ts` 的提交差异分支先用 `rev-parse --verify --quiet <hash>^` 判定父提交；无父提交时不跑 `show`，`oldText` 为 `null`，并把该判定传给 `diffHunksOf`，使其以提交自身为旧侧（与 `git-query.ts` 的 `getCommitDetails` 一致）。`rev-parse` 属查询型命令，非零退出不记警告，且只读结果有 200 ms 缓存。
+`api/misc.ts` 的提交差异分支把两侧内容与提交对象并进同一次 `cat-file --batch`：无父提交（根提交）或父提交里没有该路径时，git 对该条查询回答 missing，`oldText` 为 `null`，`diffHunksOf` 随之以提交自身为旧侧（与 `git-query.ts` 的 `getCommitDetails` 一致）。判定与内容同批返回，不另起探针。
 
 ## Alternatives considered
 
@@ -60,7 +60,7 @@ Status: implemented
 - 退避把「远端有新提交」的发现延迟推到最多 30 分钟，前提是没人手动抓取、窗口重新聚焦也没拉到新引用；事件驱动的刷新与兜底轮询不依赖抓取，工作区变化仍即时可见。
 - 影响面判定以子命令白名单为依据，白名单只覆盖确认不改引用的六个子命令，未知子命令按 `history` 处理 —— 误判方向是「多清一次」，不是「读到旧窗口」。
 - 超时后等待方会重跑一次只读命令，最坏情形下慢仓库上多一份并发读；发起方仍在跑，两者结果落进同一份缓存，不累积。
-- 差异旧侧多一次 `rev-parse`，仅在打开提交差异时发生，不在刷新路径上。
+- 差异旧侧的内容与父提交判定并进一次 `cat-file --batch`（见[取数对齐 VS Code](2026-12-13-git-fetch-parity-with-vscode.md)），只在打开提交差异时发生，不在刷新路径上。
 
 ## Testing
 
@@ -68,8 +68,8 @@ Status: implemented
 - `test/state/host-cache.test.mjs`：「索引类写只清工作区快照，保留提交图与仓库信息」与「索引类写同样按祖先与公共目录覆盖快照」。
 - `test/refresh/change-events.test.mjs`：「抓取退避：无新引用翻倍，封顶后不再涨，有变化复位」与「基础周期已超过上限时按设置走，不压低」（把函数改成恒返回基础周期即变红）。
 - `test/refresh/coalesce.test.mjs`：等待、超时返回 `null`、超时后在飞项仍跑完、默认上限 30 秒。
-- `test/api/file-diff-content.test.mjs`：根提交、父提交里没有该路径、两提交对比三种情形；第一条断言 `rev-parse` 探针替代了那条注定失败的 `show`（把探针短路即变红）。
+- `test/api/file-diff-content.test.mjs`：根提交、父提交里没有该路径、两提交对比三种情形；第一条断言不再逐侧 `show`（改回逐侧 `show` 即变红）。
 
 ## Related
 
-[取数性能与缓存分层](2026-10-28-fetch-performance-and-cache-layers.md) 是本决策的前一轮；[第二轮余量](../../proposed/architecture/2026-10-28-fetch-performance-round-two.md) 的 R1「写命令按影响面分级作废宿主缓存」在本记录里落地，该提案仍保留 —— R2 / R3 等其余候选项尚未实施。
+[取数性能与缓存分层](2026-10-28-fetch-performance-and-cache-layers.md) 是本决策的前一轮；[第二轮余量](../../proposed/architecture/2026-10-28-fetch-performance-round-two.md) 的 R1「写命令按影响面分级作废宿主缓存」在本记录里落地，该提案仍保留 —— R2 / R3 等其余候选项尚未实施。[取数对齐 VS Code](2026-12-13-git-fetch-parity-with-vscode.md) 取代本记录「差异旧侧」一节的做法，并取代 R4。

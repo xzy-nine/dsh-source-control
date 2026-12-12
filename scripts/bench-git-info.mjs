@@ -151,6 +151,9 @@ const syncRepos = Array.from({ length: 8 }, (_, index) => {
 	return dir;
 });
 
+/** 被测仓库的 HEAD 提交：提交详情与单文件差异两个场景取它。 */
+const headHash = cp.execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+
 /** 首屏取数：提交图（带仓库信息）∥ 工作区快照。 */
 const firstPaint = () => Promise.all([call(firstPaintMessage), call({ command: 'loadWorkingTreeSnapshot' })]);
 /** 刷新取数：提交图（已知信息）∥ 工作区快照。 */
@@ -192,6 +195,18 @@ const scenarios = [
 		label: '⑧ 钩子探测命中：同一仓库的第二次 hooksState',
 		warm: () => call({ command: 'hooksState' }),
 		run: () => call({ command: 'hooksState' }),
+	},
+	{
+		label: '⑨ 提交详情：一次 log 拿全字段与改动',
+		run: () => call({ command: 'commitDetails', commitHash: headHash, hasParents: true, stash: null }),
+	},
+	{
+		label: '⑩ 仓库配置：一次 config --show-scope',
+		run: () => call({ command: 'loadConfig', remotes: [] }),
+	},
+	{
+		label: '⑪ 单文件差异：cat-file 一批 + 一次 diff',
+		run: () => call({ command: 'fileDiffContent', commitHash: headHash, filePath: 'package.json', staged: false, baseHash: '' }),
 	},
 ];
 

@@ -8,8 +8,8 @@
  */
 import fs from 'node:fs/promises';
 import nodePath from 'node:path';
-import { gitOrThrow, runGitAttempt } from './git-exec.js';
-import { parseIndexEntries, type IndexEntry } from './git-parse.js';
+import { gitOrThrow, runGit, runGitAttempt } from './git-exec.js';
+import { parseBatchContents, parseIndexEntries, type IndexEntry } from './git-parse.js';
 import { conflictKindOfPair, type ConflictKind } from '../shared/conflict-kind.js';
 
 /** 索引里某个路径的三个阶段是否存在。 */
@@ -141,22 +141,63 @@ export async function conflictDiffOf(repo: string, path: string, sources: Confli
 	}
 }
 
+/** 一次批量取内容的查询：引用前缀与文件路径。 */
+export interface ContentSpec {
+	/** 引用前缀，形如 `HEAD:` 或 `:2:`。 */
+	readonly ref: string;
+	/** 文件路径，相对仓库根。 */
+	readonly path: string;
+}
+
 /**
- * 取一个路径在某个引用前缀下的内容。
+ * 一次取多份引用内容。
  *
- * 前缀形如 `HEAD:` 或 `:2:`；合并时的各阶段内容也经这一处读，因此导出供 `merge-ops` 复用。
+ * 逐个 `git show` 要各起一个子进程；`cat-file --batch` 从标准输入一次读完全部查询，
+ * 该侧不存在时 git 回答 `<查询> missing`，与逐个调用取不到时同样得到 null。
  *
  * @param repo - 仓库路径。
- * @param path - 文件路径，相对仓库根。
- * @param ref - 引用前缀。
- * @returns 内容；该侧不存在时返回 null。
+ * @param specs - 要取的引用与路径。
+ * @returns 与 `specs` 同序的内容；取不到的一项为 null。
  */
-export async function contentAt(repo: string, path: string, ref: string): Promise<string | null> {
-	try {
-		return await gitOrThrow(['show', `${ref}${path}`], repo);
-	} catch {
-		return null;
+export async function contentsAt(repo: string, specs: readonly ContentSpec[]): Promise<Array<string | null>> {
+	return batchContents(repo, specs.map((spec) => `${spec.ref}${spec.path}`));
+}
+
+/**
+ * 一次取多份对象内容。
+ *
+ * 每条查询是 `cat-file --batch` 认得的任意对象名：`<引用>:<路径>` 取该引用下的文件，
+ * 裸提交哈希取提交对象本身。对象不存在时该条为 null。
+ *
+ * @param repo - 仓库路径。
+ * @param specs - 查询列表，按顺序对应结果。
+ * @returns 与 `specs` 同序的内容；取不到的一项为 null。
+ */
+export async function batchContents(repo: string, specs: readonly string[]): Promise<Array<string | null>> {
+	if (specs.length === 0) return [];
+	const input = specs.map((spec) => `${spec}\n`).join('');
+	const result = await runGit(['cat-file', '--batch'], repo, { input });
+	if (result.code !== 0) return specs.map(() => null);
+	return parseBatchContents(result.stdout, specs.length);
+}
+
+/**
+ * 读一个提交的父提交数。
+ *
+ * 提交对象本身也在同一次 `cat-file --batch` 里取，解析头部 `parent` 行即可；比另跑一条
+ * `rev-parse` 判定父提交是否存在更省一次子进程。
+ *
+ * @param commitObject - 提交对象的原始文本。
+ * @returns 父提交数；文本不是提交对象时为 0。
+ */
+export function parentCountOf(commitObject: string | null): number {
+	if (commitObject === null) return 0;
+	let count = 0;
+	for (const line of commitObject.split('\n')) {
+		if (line === '') break;
+		if (line.startsWith('parent ')) count += 1;
 	}
+	return count;
 }
 
 /**
@@ -168,10 +209,16 @@ export async function contentAt(repo: string, path: string, ref: string): Promis
  * @returns 旧侧与新侧正文；取不到的一侧为 null。
  */
 export async function conflictTextsOf(repo: string, path: string, sources: ConflictSources): Promise<{ oldText: string | null; newText: string | null }> {
-	const oldText = sources.old.ref === null ? null : await contentAt(repo, path, sources.old.ref);
-	const newText = sources.next.ref === null
-		? await worktreeText(repo, path)
-		: await contentAt(repo, path, sources.next.ref);
+	const specs: ContentSpec[] = [];
+	if (sources.old.ref !== null) specs.push({ ref: sources.old.ref, path });
+	if (sources.next.ref !== null) specs.push({ ref: sources.next.ref, path });
+	const [contents, worktree] = await Promise.all([
+		contentsAt(repo, specs),
+		sources.next.ref === null ? worktreeText(repo, path) : Promise.resolve(null),
+	]);
+	let at = 0;
+	const oldText = sources.old.ref === null ? null : contents[at++];
+	const newText = sources.next.ref === null ? worktree : contents[at];
 	return { oldText, newText };
 }
 

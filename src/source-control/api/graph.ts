@@ -9,6 +9,7 @@ import { branchesOfOtherWorktrees } from '../repo-discovery.js';
 import { graphKey, noteOversizedRepo, readGraph, readRepoInfo, writeGraph, writeRepoInfo } from '../host-cache.js';
 import { repoHead } from '../repo-facts.js';
 import { whenLocalSettled } from '../git-exec.js';
+import { invalidateAllCaches } from '../invalidate.js';
 import { logDebug } from '../logger.js';
 import type { CommitNode, CommitOrdering, RepoInfo, StashEntry } from '../git-types.js';
 import type { ApiContext } from './context.js';
@@ -150,6 +151,11 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 			 * 整段空白。提交、检出、合并这类连续改写多个引用的操作仍要等。
 			 */
 			await whenLocalSettled(repo);
+			/*
+			 * `fresh`：读当前值，不受已有缓存影响。作废在缓存查找之前完成，客户端因此省一趟
+			 * `invalidateCache` 往返。
+			 */
+			if (bool('fresh')) invalidateAllCaches(repo, { resetScanBackoff: false });
 			/*
 			 * 非仓库路径直接回空窗口：对工作区根取提交图必然失败，且每次要起 git log、
 			 * for-each-ref 与 config 三条子进程。

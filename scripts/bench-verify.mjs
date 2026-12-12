@@ -101,7 +101,7 @@ for (let round = 0; round < rounds; round += 1) {
 	record('loadCommits(limit 200, skip 0) 单次往返', single.ms);
 
 	record('loadWorkingTreeSnapshot', (await time({ command: 'loadWorkingTreeSnapshot' })).ms);
-	record('loadWorkingTree', (await time({ command: 'loadWorkingTree' })).ms);
+	record('loadWorkingTreeSnapshot(noCache)', (await time({ command: 'loadWorkingTreeSnapshot', noCache: true })).ms);
 
 	// 旧路径代理：仓库信息与提交图分两次往返、串行等待。
 	const info = await time({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });

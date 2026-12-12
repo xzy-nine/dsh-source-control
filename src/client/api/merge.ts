@@ -42,7 +42,19 @@ export async function applyHunk(repo: string, filePath: string, indexes: readonl
  */
 export async function loadFileHunks(repo: string, filePath: string, staged: boolean): Promise<FileHunk[]> {
 	const payload = await callApi(repo, { command: 'fileHunks', filePath, staged });
-	const raw = hunksOf(payload);
+	return fileHunksOf(hunksOf(payload));
+}
+
+/**
+ * 把宿主的补丁块数组换算成补丁块列表。
+ *
+ * 分段暂存轨道与差异页读的是同一份形状：`fileDiffContent` 的 `hunkList` 与 `fileHunks`
+ * 的 `hunks` 都由这里转换，两处因此不会出现字段解释不一致。
+ *
+ * @param raw - 宿主回投的块数组。
+ * @returns 补丁块列表；元素形状不符的项被丢弃。
+ */
+export function fileHunksOf(raw: unknown[]): FileHunk[] {
 	return raw.flatMap((item) => {
 		if (item === null || typeof item !== 'object') return [];
 		const record = item as Record<string, unknown>;

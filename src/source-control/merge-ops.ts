@@ -7,23 +7,11 @@
 import fs from 'node:fs/promises';
 import { errorText } from '../shared/error-text.js';
 import nodePath from 'node:path';
-import { contentAt, worktreeText } from './conflict-ops.js';
+import { contentsAt, worktreeText } from './conflict-ops.js';
 import { analyzeMerge, resultLinesOf, type MergeChoice } from '../shared/merge-ranges.js';
 import type { MergeContents } from '../shared/merge-contents.js';
 
 export type { MergeContents } from '../shared/merge-contents.js';
-
-/**
- * 取一个路径某个阶段的全文。
- *
- * @param repo - 仓库路径。
- * @param stage - 阶段号，1 为基线、2 为我方、3 为对方。
- * @param path - 文件路径，相对仓库根。
- * @returns 全文；该阶段不存在时为 null。
- */
-async function stageText(repo: string, stage: 1 | 2 | 3, path: string): Promise<string | null> {
-	return contentAt(repo, path, `:${String(stage)}:`);
-}
 
 /**
  * 取一个未合并路径的三方内容。
@@ -33,10 +21,11 @@ async function stageText(repo: string, stage: 1 | 2 | 3, path: string): Promise<
  * @returns 三方全文；缺失的一侧为 null。
  */
 export async function mergeContentsOf(repo: string, path: string): Promise<MergeContents> {
-	const [base, ours, theirs] = await Promise.all([
-		stageText(repo, 1, path),
-		stageText(repo, 2, path),
-		stageText(repo, 3, path),
+	// 三个阶段合并成一次 cat-file：逐个 show 要起三个子进程。
+	const [base, ours, theirs] = await contentsAt(repo, [
+		{ ref: ':1:', path },
+		{ ref: ':2:', path },
+		{ ref: ':3:', path },
 	]);
 	return { base, ours, theirs };
 }

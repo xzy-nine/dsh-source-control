@@ -44,6 +44,13 @@ export interface GitOptions {
 	 * 给出时该子进程登记到可停止集合，用户可据此手动停止；省略时不可单独停止。
 	 */
 	readonly cancelKey?: string | undefined;
+	/**
+	 * 送进标准输入的内容。
+	 *
+	 * 给出时该次调用不进结果缓存、不与在途调用复用：缓存键只含参数，同一批参数配不同输入
+	 * 会互相顶替（`cat-file --batch` 的输入就是查询本身）。
+	 */
+	readonly input?: string | undefined;
 }
 
 /**
@@ -658,8 +665,8 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	const repo = normalizeRepo(cwd);
 	// 参数用 JSON 序列化：join(' ') 会让 ['a b'] 与 ['a','b'] 撞成同一个键。
 	const key = `${repo}\u0000${JSON.stringify(args)}`;
-	// 输出随工作区或索引当前内容变化的只读命令不进缓存。
-	const cacheable = readOnly && !dependsOnWorktree(args) && options.noCache !== true;
+	// 输出随工作区或索引当前内容变化的只读命令，以及自带标准输入的调用，都不进缓存。
+	const cacheable = readOnly && !dependsOnWorktree(args) && options.noCache !== true && options.input === undefined;
 
 	if (cacheable) {
 		const cached = resultCache.get(key);
@@ -670,7 +677,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	 * 当前内容变化，因此不进结果缓存，但仍可复用正在跑的那个进程。客户端中止后重发、刷新与只取
 	 * 快照并发时因此只跑一次 git。写命令一律独立执行。
 	 */
-	if (readOnly) {
+	if (readOnly && options.input === undefined) {
 		const pending = inFlightGit.get(key);
 		if (pending !== undefined) return pending;
 	}
@@ -685,7 +692,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	 */
 	const run = async (): Promise<GitResult> => {
 		try {
-			return await spawnGit(args, cwd, options.cancelKey);
+			return await spawnGit(args, cwd, options.cancelKey, options.input);
 		} finally {
 			endOperation(repo, operation);
 		}
@@ -696,7 +703,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	// 所有 git 调用都经这里，因此无需在二十余处写操作里各自挂失效。
 	if (!readOnly) invalidateRepo(repo);
 
-	if (readOnly) inFlightGit.set(key, task);
+	if (readOnly && options.input === undefined) inFlightGit.set(key, task);
 	try {
 		const result = await task;
 		/*
@@ -722,7 +729,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 		if (!readOnly && result.code >= 0 && options.quietWrite !== true) notifyWrite(cwd, writeSurfaceOf(args));
 		return result;
 	} finally {
-		if (readOnly) inFlightGit.delete(key);
+		if (readOnly && options.input === undefined) inFlightGit.delete(key);
 	}
 }
 
@@ -819,15 +826,18 @@ export function isProbeCommand(args: readonly string[]): boolean {
  *
  * @param args - 参数数组。
  * @param cwd - 工作目录。
+ * @param cancelKey - 可停止的登记键。
+ * @param input - 送进标准输入的内容。
  * @returns 子进程结果。
  */
-function spawnGit(args: readonly string[], cwd: string, cancelKey?: string): Promise<GitResult> {
+function spawnGit(args: readonly string[], cwd: string, cancelKey?: string, input?: string): Promise<GitResult> {
 	const signal = currentAbortSignal();
 	if (signal?.aborted === true) return Promise.resolve({ code: -1, stdout: '', stderr: '请求已中止' });
 	countSpawnInScope();
 	return runCollect({
 		command: 'git', args, cwd, env: gitEnvironment(isReadOnly(args)),
 		...(cancelKey === undefined ? {} : { cancelKey }),
+		...(input === undefined ? {} : { input }),
 		...(signal === undefined ? {} : { abortSignal: signal }),
 	});
 }

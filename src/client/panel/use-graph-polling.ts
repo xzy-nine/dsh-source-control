@@ -7,7 +7,7 @@
  * 页签不可见、上一次未结束、面板正忙时跳过。
  */
 import React from 'react';
-import { invalidateHostCache, loadWorkingTreeSnapshot, type WorkingTreeSnapshot } from '../api/index.ts';
+import { loadWorkingTreeSnapshot, type WorkingTreeSnapshot } from '../api/index.ts';
 import { entriesSignature } from './optimistic.ts';
 import { fallbackPollMs, shouldFallbackRefresh } from './change-events.ts';
 import { isReadBlocked } from './busy.ts';
@@ -91,7 +91,7 @@ export function useGraphPolling({
 					 * （大仓库数百毫秒），并让图形区整体重渲染。
 					 */
 					if (snapshot.head !== null && snapshot.head !== loadedHead()) {
-						await invalidateHostCache(workingTreePath).catch(() => { /* 作废失败按未作废处理 */ });
+						// 取数自带作废：宿主在该次请求里先清该仓库的缓存，省掉单独一趟往返。
 						await reloadGraphOnly(workingTreePath, snapshot);
 						return;
 					}

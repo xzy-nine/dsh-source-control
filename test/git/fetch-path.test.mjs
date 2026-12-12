@@ -159,6 +159,68 @@ test('常规刷新恰起 2 个 git 子进程', async () => {
 	assert.equal(countAllGit(), 2, '刷新路径的 git 子进程数');
 });
 
+test('提交详情一次 git log 拿全字段与改动', async () => {
+	const { repo, git } = makeRepo('gg-fetch-details-');
+	writeFileSync(join(repo, 'a.txt'), 'one\ntwo\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'second');
+	const head = git('rev-parse', 'HEAD').trim();
+	const call = await makeCaller(repo);
+	await cooldown();
+
+	resetSpawns();
+	const details = await call({ command: 'commitDetails', commitHash: head, hasParents: true, stash: null });
+	assert.equal(details.error, null);
+	assert.equal(countAllGit(), 1, '提交详情只起 1 个 git 子进程');
+	assert.equal(countGit('log'), 1);
+	assert.equal(countGit('show'), 0, '不再单独 show 提交字段');
+	assert.equal(countGit('diff'), 0, '改动与字段来自同一次 log');
+	const expected = git('diff', '--name-status', '-z', head + '^', head).split('\0').filter(Boolean).length / 2;
+	assert.equal(details.commitDetails.fileChanges.length, expected);
+});
+
+test('仓库配置一次 git config --show-scope', async () => {
+	const { repo } = makeRepo('gg-fetch-config-');
+	const call = await makeCaller(repo);
+	await cooldown();
+
+	resetSpawns();
+	const config = await call({ command: 'loadConfig', remotes: [] });
+	assert.equal(config.error, null);
+	assert.equal(countAllGit(), 1, '配置只起 1 个 git 子进程');
+	assert.equal(countGit('config'), 1);
+});
+
+test('提交所属分支一次 for-each-ref --contains', async () => {
+	const { repo, git } = makeRepo('gg-fetch-contains-');
+	const head = git('rev-parse', 'HEAD').trim();
+	const call = await makeCaller(repo);
+	await cooldown();
+
+	resetSpawns();
+	const containing = await call({ command: 'branchesContaining', commitHash: head });
+	assert.equal(containing.error, null);
+	assert.equal(countAllGit(), 1, '包含关系只起 1 个 git 子进程');
+	assert.equal(countGit('for-each-ref'), 1);
+	assert.ok(containing.local.includes('main'));
+});
+
+test('单文件差异：内容一批取、差异一次算，不再逐侧 show', async () => {
+	const { repo, git } = makeRepo('gg-fetch-filediff-');
+	const head = git('rev-parse', 'HEAD').trim();
+	const call = await makeCaller(repo);
+	await cooldown();
+
+	resetSpawns();
+	const diff = await call({ command: 'fileDiffContent', commitHash: head, filePath: 'a.txt', staged: false, baseHash: '' });
+	assert.equal(diff.error ?? null, null);
+	// 一次未合并探测（`ls-files -u`）、一次 `cat-file --batch` 取两侧内容、一次 `diff` 算块。
+	assert.equal(countAllGit(), 3, '内容与差异各一次，另加一次未合并探测');
+	assert.equal(countGit('cat-file'), 1, '两侧内容一批取回');
+	assert.equal(countGit('show'), 0, '不再逐侧 show');
+	assert.equal(countGit('rev-parse'), 0, '父提交数由同一次 cat-file 给出');
+});
+
 test('远程操作进行中，提交图与工作区快照照常返回', async () => {
 	const { repo, git } = makeRepo('gg-fetch-netgate-');
 	const call = await makeCaller(repo);

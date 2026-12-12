@@ -29,7 +29,7 @@ import { useSharedContextMenu } from './ui/context-menu.ts';
 import type { ContextMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client';
 import {
 	API_PATH, applyHunk as applyHunkCommand, applyMergeChoices, fileDiffContent, installClientLog,
-	loadFileHunks, loadMergeContents, logClient, resolveConflict, stringsOf,
+	loadMergeContents, logClient, resolveConflict, stringsOf,
 	type FileDiffContent, type FileHunk, type MergeContentsPayload,
 } from './api/index.ts';
 import { MergeView } from './diff/merge-view.ts';
@@ -46,6 +46,9 @@ import { PluginLogoIcon } from './ui/plugin-icon.ts';
 import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace } from './panel/repo-preload.ts';
 import css from './css/index.module.css';
 import shared from './css/shared.module.css';
+/** 没有补丁块时的稳定空表：避免每次渲染新建数组让下游按引用记忆化失效。 */
+const NO_HUNKS: FileHunk[] = [];
+
 /** 页类型身份：正文与标题席位都用它当键。 */
 const TAB_ID = 'dsh-source-control/panel';
 /** 页类型 kind：`ctx.sidebarRight.openTab` 用它打开。 */
@@ -453,22 +456,13 @@ function GitDiffTab(props) {
 			.catch(reportFailure)
 			.finally(() => { setMergeBusy(false); });
 	}, [gitCwd, parsed, currentPath, choices, load, loadMerge]);
-	/** 文件当前的补丁块；分段暂存轨道据此列出可处理的块。 */
-	const [hunks, setHunks] = React.useState<FileHunk[]>([]);
-	React.useEffect(() => {
-		// 提交与对比作用域没有「暂存这一块」的语义：只对工作区与暂存区两个作用域取块。
-		if (typeof gitCwd !== 'string' || currentPath === '' || commitHash !== '*') { setHunks([]); return undefined; }
-		const cancelled = { current: false };
-		void (async () => {
-			try {
-				const list = await loadFileHunks(gitCwd, currentPath, staged);
-				if (!cancelled.current) setHunks(list);
-			} catch {
-				if (!cancelled.current) setHunks([]);
-			}
-		})();
-		return () => { cancelled.current = true; };
-	}, [gitCwd, currentPath, staged, commitHash, diffData]);
+	/*
+	 * 文件当前的补丁块；分段暂存轨道据此列出可处理的块。
+	 *
+	 * 块表随 `fileDiffContent` 一并回投：单独发一次 `fileHunks` 要多一趟往返，而两者读的
+	 * 是同一个文件的同一侧。提交与对比作用域没有「暂存这一块」的语义，宿主回投 null。
+	 */
+	const hunks: FileHunk[] = diffData?.hunkList ?? NO_HUNKS;
 	/**
 	 * 一侧被搬空后就地切到另一侧并继续看同一个文件。
 	 *

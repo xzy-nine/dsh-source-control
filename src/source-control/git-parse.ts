@@ -664,6 +664,47 @@ export function parseConfigList(stdout: string): Record<string, string> {
 	return configs;
 }
 
+/** 按配置来源拆开的键值对。 */
+export interface ScopedConfigs {
+	/** 合并后的配置：同名键以作用域更近的取值为准。 */
+	readonly merged: Record<string, string>;
+	/** 本地（含 worktree）作用域给出的键值对。 */
+	readonly local: Record<string, string>;
+	/** 全局作用域给出的键值对。 */
+	readonly global: Record<string, string>;
+}
+
+/**
+ * 解析 `git config --list -z --show-scope` 的输出。
+ *
+ * 输出按 `-z` 切成 NUL 字段：作用域自成一个字段（system / global / local / worktree /
+ * command），紧随其后的字段是 `<键>\n<值>`，两者交替出现。git 按优先级从低到高输出，
+ * 因此合并表顺序覆盖即以作用域更近的一侧为准；本地表收 local 与 worktree 两类，全局表只收
+ * global。
+ *
+ * @param stdout - git 的标准输出。
+ * @returns 合并表、本地表与全局表。
+ */
+export function parseScopedConfigList(stdout: string): ScopedConfigs {
+	const merged: Record<string, string> = {};
+	const local: Record<string, string> = {};
+	const global: Record<string, string> = {};
+	const fields = stdout.split(FIELD);
+	for (let at = 0; at + 1 < fields.length; at += 2) {
+		const scope = fields[at];
+		const record = fields[at + 1];
+		if (scope === '' || record === '') continue;
+		const valueStart = record.indexOf('\n');
+		const key = valueStart === -1 ? record : record.slice(0, valueStart);
+		const value = valueStart === -1 ? '' : record.slice(valueStart + 1);
+		if (key === '') continue;
+		merged[key] = value;
+		if (scope === 'local' || scope === 'worktree') local[key] = value;
+		else if (scope === 'global') global[key] = value;
+	}
+	return { merged, local, global };
+}
+
 /**
  * 把 `-z` 的差异输出切成字段：去掉末尾空字段，按需跳过首条记录的对象名。
  *
@@ -861,6 +902,139 @@ export function parseCommitDetails(stdout: string): {
 		signature: status === null ? null : { status, signer: fields[9].trim(), key: fields[10].trim() },
 		body,
 	};
+}
+
+/** 一次提交详情的全部字段与改动记录。 */
+export interface LogWithChanges {
+	/** 提交详情中除改动列表以外的字段。 */
+	readonly base: ReturnType<typeof parseCommitDetails> & object;
+	/** `--raw` 记录给出的状态与新旧路径。 */
+	readonly nameStatus: DiffNameStatusRecord[];
+	/** `--numstat` 记录给出的增删数。 */
+	readonly numStat: DiffNumStatRecord[];
+}
+
+/**
+ * 解析 `git log -1 --raw --numstat -z --format=<DETAILS_FORMAT>` 的组合输出。
+ *
+ * 详情字段占据前 {@link DETAILS_FIELD_COUNT} 个 NUL 字段，正文是其中最后一个；正文之后是
+ * `--raw` 与 `--numstat` 交错的记录：raw 记录以 `:` 起头，字段内以空格分隔、末位是状态字符，
+ * 其后紧跟路径（重命名与复制为旧路径、新路径两条）；numstat 记录形如 `增\t删\t路径`，重命名
+ * 与复制时路径字段为空、新路径紧随其后。两类记录按各自的形态消费，互不干扰。
+ *
+ * @param stdout - git 的标准输出。
+ * @returns 详情字段与改动记录；字段数不足时为 null。
+ */
+export function parseLogWithChanges(stdout: string): LogWithChanges | null {
+	const fields = stdout.split(FIELD);
+	// 带 `-z` 时末尾会多一个空字段（记录终止符）。
+	while (fields.length > DETAILS_FIELD_COUNT && fields[fields.length - 1] === '') fields.pop();
+	if (fields.length < DETAILS_FIELD_COUNT) return null;
+	const base = parseCommitDetails(fields.slice(0, DETAILS_FIELD_COUNT).join(FIELD));
+	if (base === null) return null;
+	const nameStatus: DiffNameStatusRecord[] = [];
+	const numStat: DiffNumStatRecord[] = [];
+	let at = DETAILS_FIELD_COUNT;
+	while (at < fields.length) {
+		// raw 记录在正文之后以换行起头，先剥掉它。
+		const raw = fields[at].replace(/^\r?\n/, '');
+		if (raw === '') { at += 1; continue; }
+		if (raw.startsWith(':')) {
+			const status = raw.slice(raw.lastIndexOf(' ') + 1);
+			const code = status.slice(0, 1);
+			if (code === 'R' || code === 'C') {
+				if (at + 2 >= fields.length) break;
+				nameStatus.push({ type: 'R', oldFilePath: fields[at + 1], newFilePath: fields[at + 2] });
+				at += 3;
+				continue;
+			}
+			if (at + 1 >= fields.length) break;
+			if (code === 'A' || code === 'M' || code === 'D') {
+				nameStatus.push({ type: code, oldFilePath: fields[at + 1], newFilePath: fields[at + 1] });
+			}
+			at += 2;
+			continue;
+		}
+		const counts = raw.split('\t');
+		if (counts.length !== 3) { at += 1; continue; }
+		const additions = parseCount(counts[0]);
+		const deletions = parseCount(counts[1]);
+		if (counts[2] !== '') {
+			numStat.push({ filePath: counts[2], additions, deletions });
+			at += 1;
+			continue;
+		}
+		if (at + 2 >= fields.length) break;
+		numStat.push({ filePath: fields[at + 2], additions, deletions });
+		at += 3;
+	}
+	return { base, nameStatus, numStat };
+}
+
+/**
+ * 解析 `git cat-file --batch` 的输出。
+ *
+ * 每条回答形如 `<对象名> <类型> <字节数>\n<内容>\n`，对象不存在时整条是 `<查询> missing`。
+ * 字节数按 UTF-8 字节计，因此这里先把整份输出还原成字节再按偏移切片，多字节字符才不会错位。
+ *
+ * @param stdout - git 的标准输出。
+ * @param count - 期望的回答条数；不足的部分补 null。
+ * @returns 各条查询的内容；对象不存在或输出提前结束时为 null。
+ */
+export function parseBatchContents(stdout: string, count: number): Array<string | null> {
+	const bytes = Buffer.from(stdout, 'utf8');
+	const contents: Array<string | null> = [];
+	let at = 0;
+	while (contents.length < count && at < bytes.length) {
+		const headerEnd = bytes.indexOf(0x0a, at);
+		if (headerEnd === -1) break;
+		const header = bytes.toString('utf8', at, headerEnd);
+		at = headerEnd + 1;
+		const match = /^[0-9a-f]+ \S+ (\d+)$/.exec(header);
+		if (match === null) {
+			contents.push(null);
+			continue;
+		}
+		const size = Number.parseInt(match[1], 10);
+		contents.push(bytes.toString('utf8', at, at + size));
+		// 内容之后固定跟一个换行。
+		at += size + 1;
+	}
+	while (contents.length < count) contents.push(null);
+	return contents;
+}
+
+/** 包含某个提交的引用，按本地与远程分列。 */
+export interface ContainingRefs {
+	/** 本地分支短名。 */
+	readonly local: string[];
+	/** 远程分支短名；远程 HEAD 这类符号引用不计入。 */
+	readonly remote: string[];
+}
+
+/** `for-each-ref --contains` 的格式串：全名、短名、符号引用目标。 */
+export const CONTAINS_REF_FORMAT = ['%(refname)', '%(refname:short)', '%(symref)'].join('%00');
+
+/**
+ * 解析 `git for-each-ref --contains <提交> --format=<CONTAINS_REF_FORMAT>` 的输出。
+ *
+ * 记录以换行分隔、字段以 NUL 分隔：本地分支取 `refs/heads/` 前缀，远程分支取
+ * `refs/remotes/` 且符号引用为空（远程 HEAD 指向分支，不是可操作的分支）。标签不参与：
+ * 提交所属分支只关心分支。
+ *
+ * @param stdout - git 的标准输出。
+ * @returns 本地与远程分支短名，按 git 的输出顺序。
+ */
+export function parseContainingRefs(stdout: string): ContainingRefs {
+	const local: string[] = [];
+	const remote: string[] = [];
+	for (const line of stdout.split('\n')) {
+		if (line === '') continue;
+		const [refname, short, symref] = line.split(FIELD);
+		if (refname.startsWith('refs/heads/')) local.push(short);
+		else if (refname.startsWith('refs/remotes/') && symref === '') remote.push(short);
+	}
+	return { local, remote };
 }
 
 /**

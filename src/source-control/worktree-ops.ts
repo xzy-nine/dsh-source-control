@@ -1,23 +1,12 @@
 /**
- * 工作区读写：读取变更列表、暂存、取消暂存、提交。
+ * 工作区写入：暂存、取消暂存、提交。读取变更列表由 `git-query.ts` 的 `getWorkingTreeSnapshot` 统一给出。
  */
 import { gitInPathBatches, gitOrThrow } from './git-exec.js';
 import { errorText } from '../shared/error-text.js';
-import { parseStatus, type WorkingTreeEntry } from './status-parse.js';
+
 
 /** 仓库尚无提交时 `git restore --staged` 的报错；git 会给出带引号的 HEAD。 */
 const NO_HEAD_PATTERN = /could not resolve ['"]?HEAD['"]?|unknown revision|ambiguous argument ['"]?HEAD['"]?/i;
-
-/**
- * 读取仓库的工作区变更。
- *
- * @param repo - 仓库路径。
- * @returns 变更列表，按路径排序。
- */
-export async function loadWorkingTree(repo: string): Promise<WorkingTreeEntry[]> {
-	const stdout = await gitOrThrow(['status', '--porcelain', '-z', '--untracked-files=all'], repo);
-	return parseStatus(stdout).sort((left, right) => left.path.localeCompare(right.path));
-}
 
 /**
  * 暂存指定路径；不传路径时暂存全部变更。

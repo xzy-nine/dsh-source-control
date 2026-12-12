@@ -3,7 +3,7 @@
  *
  */
 import React from 'react';
-import { invalidateHostCache, loadGraph, loadWorkingTreeSnapshot, logClient, type WorkingTreeSnapshot } from '../api/index.ts';
+import { loadGraph, loadWorkingTreeSnapshot, logClient, type WorkingTreeSnapshot } from '../api/index.ts';
 import { reportCaught, reportRefreshFailure } from './errors.ts';
 import { entriesSignature } from './optimistic.ts';
 import { beginBackground, endBackground } from './refresh-status.ts';
@@ -432,12 +432,10 @@ export function useGraphData({
 			setState((previous) => ({ ...previous, error: null }));
 		}
 		/*
-		 * 主动刷新作废宿主的全部四层缓存。
-		 *
-		 * 缓存的有效期按后台节奏定（图窗口 30s、钩子路径 60s、布局 10s、子进程结果 200ms）。
+		 * 主动刷新要求宿主在取数前作废该仓库的缓存（缓存有效期按后台节奏定：图窗口 30s、
+		 * 钩子路径 60s、布局 10s、子进程结果 200ms）。
 		 */
 		const fresh = mode === 'full';
-		if (fresh) await invalidateHostCache(workingTreePath).catch(() => { /* 作废失败按未作废处理，仍然重新取数 */ });
 		try {
 			/*
 			 * 提交图与工作区快照互不依赖，两路并行：串行要等两组请求依次结束，并行只等最慢的一组。
@@ -457,7 +455,7 @@ export function useGraphData({
 			const known = rememberedRepoInfo(workingTreePath);
 			const graphSource = loadGraph(workingTreePath, {
 				...graphRequest(workingTreePath, requestMax, settings, undefined, requestBranches),
-				refreshId,
+				refreshId, fresh,
 				signal: controller.signal,
 			});
 			const snapshotSource = loadWorkingTreeSnapshot(workingTreePath, controller.signal, fresh, refreshId).then((snapshot) => {
@@ -572,7 +570,7 @@ export function useGraphData({
 			const known = rememberedRepoInfo(repo);
 			const graph = await loadGraph(repo, {
 				...graphRequest(repo, reconcileWindow(maxCommits, stateRef.current.nextSkip), settings, undefined, branchesRef.current),
-				refreshId: nextRefreshId(),
+				refreshId: nextRefreshId(), fresh: true,
 			});
 			if (generation !== generationRef.current || repo !== loadedRepoRef.current) return;
 			loadedHeadRef.current = snapshot.head;
