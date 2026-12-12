@@ -31,6 +31,9 @@ const TOOL_SCAN_THROTTLE_MS = 3000;
 /** 会话空闲判定所需的静默时长（毫秒）。 */
 const SESSION_IDLE_DELAY_MS = 5000;
 
+/** 持续工作时的全局刷新保底间隔（毫秒）。 */
+const SESSION_WORK_IDLE_MS = 30_000;
+
 /** 两次完整扫描的最小间隔（毫秒）。 */
 const FULL_SCAN_INTERVAL_MS = 600_000;
 
@@ -71,6 +74,9 @@ let toolScanThrottleMs = TOOL_SCAN_THROTTLE_MS;
 /** 会话空闲判定的静默时长（毫秒）。 */
 let sessionIdleDelayMs = SESSION_IDLE_DELAY_MS;
 
+/** 持续工作时的全局刷新保底间隔（毫秒）。 */
+let sessionWorkIdleMs = SESSION_WORK_IDLE_MS;
+
 /** 扫描实现的替换值；null 表示尚未注入。 */
 let scannerOverride: WorkspaceScanner | null = null;
 
@@ -80,8 +86,17 @@ let toolScanTimer: Timer | null = null;
 /** 节流窗口内是否收到过工具调用结算。 */
 let toolScanPending = false;
 
-/** 会话空闲判定的定时器。 */
+/** 单个空闲定时器：指向两个截止时刻里较早的那一个。 */
 let idleTimer: Timer | null = null;
+
+/** 单个空闲定时器指向的截止时刻；用于判断是否需要重排。 */
+let idleDeadline: number | null = null;
+
+/** 回合结束给出的空闲截止时刻；重复回合结束会重置它。 */
+let turnIdleDeadline: number | null = null;
+
+/** 持续工作给出的保底截止时刻；一个工作区间内只设定一次。 */
+let workIdleDeadline: number | null = null;
 
 /** 正在跑的扫描；期间收到的触发共享它的结果。 */
 let activeScan: Promise<string[]> | null = null;
@@ -280,15 +295,49 @@ export function scanRepositoriesNow(noCache = false): Promise<string[]> {
 }
 
 /**
+ * 取两个截止时刻里较早的那一个。
+ *
+ * @param a - 第一个截止时刻；null 表示不存在。
+ * @param b - 第二个截止时刻；null 表示不存在。
+ * @returns 较早的截止时刻；两者都不存在时为 null。
+ */
+function earliest(a: number | null, b: number | null): number | null {
+	if (a === null) return b;
+	if (b === null) return a;
+	return Math.min(a, b);
+}
+
+/**
+ * 让唯一的空闲定时器指向两个截止时刻里较早的那一个。
+ *
+ * 只在生效截止时刻变化时重排：两个候选都没变时保留原定时器，避免一次工具调用重复清建句柄。
+ *
+ * @returns 无。
+ */
+function syncIdleTimer(): void {
+	const next = earliest(turnIdleDeadline, workIdleDeadline);
+	if (next === idleDeadline) return;
+	idleDeadline = next;
+	if (idleTimer !== null) {
+		clearTimeout(idleTimer);
+		idleTimer = null;
+	}
+	if (next === null) return;
+	idleTimer = rearm(null, Math.max(0, next - Date.now()), onIdleDue);
+}
+
+/**
  * 记一次工具调用结算：节流窗口到期后触发一次扫描。
  *
- * 窗口内的重复调用只置「有待处理」标志，不排新的扫描；已排的会话空闲判定被重置。
+ * 窗口内的重复调用只置「有待处理」标志，不排新的扫描。工具活动不推迟空闲判定，只设定一次
+ * 持续工作的保底截止时刻，因此工作再密集也会到期刷新。
  *
  * @returns 无。
  */
 export function noteToolActivity(): void {
 	toolScanPending = true;
-	if (idleTimer !== null) idleTimer = rearm(idleTimer, sessionIdleDelayMs, onIdleDue);
+	if (workIdleDeadline === null) workIdleDeadline = Date.now() + sessionWorkIdleMs;
+	syncIdleTimer();
 	if (toolScanTimer !== null) return;
 	toolScanTimer = rearm(null, toolScanThrottleMs, () => {
 		toolScanTimer = null;
@@ -301,21 +350,27 @@ export function noteToolActivity(): void {
 /**
  * 排一次会话空闲判定：静默 `sessionIdleDelayMs` 之后做全局刷新。
  *
- * 重复调用重置静默计时；期间的工具调用结算同样重置它。
+ * 重复调用重置该截止时刻；工具活动不重置它。
  *
  * @returns 无。
  */
 export function noteSessionIdleSoon(): void {
-	idleTimer = rearm(idleTimer, sessionIdleDelayMs, onIdleDue);
+	turnIdleDeadline = Date.now() + sessionIdleDelayMs;
+	syncIdleTimer();
 }
 
 /**
- * 会话空闲判定的到期动作。
+ * 空闲判定的到期动作。
+ *
+ * 单个定时器到期即消费两个候选，因此不会连续刷新两次。
  *
  * @returns 无。
  */
 function onIdleDue(): void {
 	idleTimer = null;
+	idleDeadline = null;
+	turnIdleDeadline = null;
+	workIdleDeadline = null;
 	void noteSessionIdle();
 }
 
@@ -363,6 +418,9 @@ export function closeRepositoryWatchers(): void {
 	if (idleTimer !== null) clearTimeout(idleTimer);
 	toolScanTimer = null;
 	idleTimer = null;
+	idleDeadline = null;
+	turnIdleDeadline = null;
+	workIdleDeadline = null;
 	toolScanPending = false;
 	scanAgain = false;
 	worktreeListeners.clear();
@@ -399,6 +457,16 @@ export function setToolScanThrottleForTest(ms: number): void {
  */
 export function setSessionIdleDelayForTest(ms: number): void {
 	sessionIdleDelayMs = ms;
+}
+
+/**
+ * 设置持续工作时的全局刷新保底间隔。
+ *
+ * @param ms - 保底间隔毫秒数。
+ * @returns 无。
+ */
+export function setSessionWorkIdleForTest(ms: number): void {
+	sessionWorkIdleMs = ms;
 }
 
 /**

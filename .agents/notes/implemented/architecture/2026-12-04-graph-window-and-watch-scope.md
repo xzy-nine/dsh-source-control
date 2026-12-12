@@ -42,12 +42,14 @@ Status: implemented
 | 触发源 | 来源 | 动作 |
 |---|---|---|
 | 工具调用结算 | `tools/result`，嵌套调用按 `exec.parent` 冒泡到顶层，一个程序化调用树只算一次 | 3 秒窗口节流后调 `scanRepositoriesNow()` |
-| 会话空闲 | `agent/turn-stopping` 之后静默 5 秒，期间的工具调用结算重置计时 | 全局刷新：扫描仓库树，并对扫描看不到的已登记工作树与子模块逐个发 `repository-write` |
+| 会话空闲 | 单定时器取两个截止时刻的较早者：`agent/turn-stopping` 后 5 秒，或首次工具活动起 30 秒的保底；工具活动不重置判定 | 全局刷新：扫描仓库树，并对扫描看不到的已登记工作树与子模块逐个发 `repository-write` |
 | 手动刷新 | 面板的重新扫描与主动刷新 | 直接取数，不经过 `repo-watcher.ts` |
 
 扫描走 `discoverWorkspace(root, { shallow: true, knownRepos })` 的持久化快路径：每个已知仓库位置一次 `.git` 探测，不列目录，成本 O(仓库数)。距上次完整扫描超过 `FULL_SCAN_INTERVAL_MS`（10 分钟）、已知位置为空或调用方强制时改为完整扫描，用来发现新建的仓库。扫描结果与上次快照比对：仓库集合变化按工作区根发 `repository-tree`，集合未变的仓库逐个发 `repository-write`——浅层扫描看不到内容，而两个触发源都意味着内容可能已变。
 
 `repo-watch-registry.ts` 只存登记表，`repo-watcher.ts` 的扫描实现由宿主入口注入 `discoverWorkspace`，发现层经登记表登记目标。依赖因此是单向的：监视模块不导入发现层，两边没有循环边。
+
+会话空闲用单定时器调度两个截止时刻，不用两个定时器：工具活动重置单一 idle 定时器会让持续工作期间的全局刷新永不执行；两个定时器同时到期又有清理竞态。单定时器取较早者、一个回调消费两个候选，因此工作中按 30 秒保底刷新，短回合按 5 秒刷新，任一时刻都只有一次刷新。
 
 登记表承担路径归属折算与会话空闲的逐个通知。`noteContextTouch` 与 `repositoryOwningPath` 保留零成本路径折算。`muteRepositoryEvents` 随句柄一并删除：没有句柄就没有自触发回路，执行层的写事件直接广播。
 
