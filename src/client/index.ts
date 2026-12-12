@@ -16,7 +16,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { GitGraphPanel } from './panel/index.ts';
 import { ForgeDiffView, toForgeHunks, type DiffFileState } from './diff/forge-adapter.tsx';
-import { revealGap, type GapReveal } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/diff-rows.ts';
+import type { GapReveal } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/diff-rows.ts';
 import { SectionReach } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/section-reach.ts';
 import { diffStats } from './diff/diff-stats.ts';
 import { useDiffView } from './diff/use-diff-view.ts';
@@ -587,14 +587,19 @@ function GitDiffTab(props) {
 	 * 上限的块切成若干小块，切分后的块数多于 `diffData.hunks.length`。按宿主块数算会让
 	 * 末尾那些区段拿不到下标、展不开。越界下标不会画出任何行，因此宁可多算。
 	 *
+	 * 全部展开按区段下标一次建表，不逐段调 `revealGap`：那个函数每次调用都复制整份映射，逐段调用
+	 * 的复制量按平方增长，区段多时阻塞主线程。
+	 *
 	 * @returns 无。
 	 */
 	const toggleGaps = React.useCallback((): void => {
 		setFileState((previous) => {
 			if (previous.open.size > 0) return { ...previous, open: new Map() };
 			const count = diffData === null ? 0 : toForgeHunks(diffData).length + 1;
-			let open: ReadonlyMap<number, GapReveal> = new Map();
-			for (let at = 0; at < count; at += 1) open = revealGap(open, at, 'all');
+			const all: GapReveal = { top: Number.POSITIVE_INFINITY, bottom: 0 };
+			const open: ReadonlyMap<number, GapReveal> = new Map(
+				Array.from({ length: count }, (_, at): [number, GapReveal] => [at, all]),
+			);
 			return { ...previous, open };
 		});
 	}, [diffData]);
@@ -1050,15 +1055,19 @@ export function apply(ctx) {
 	/** 在系统文件管理器中定位一个路径；宿主不具备桌面能力时返回 false。 */
 	const revealPath = async (path: string): Promise<boolean> => {
 		try {
-			const remote = ctx.get?.('remote') as { desktopFiles?: { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ opened: true }> } } | undefined;
+			const remote = ctx.get?.('remote') as { desktopFiles?: { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ ok?: boolean; value?: { opened: true }; error?: { code?: string } }> } } | undefined;
 			const desktopFiles = remote?.desktopFiles;
 			if (desktopFiles === undefined || typeof desktopFiles.open !== 'function') {
 				logClient('W', 'open-in-app', `宿主未提供文件管理器能力，无法定位路径 ${path}`);
 				return false;
 			}
-			await desktopFiles.open({ path, action: 'reveal' }, new AbortController().signal);
-			logClient('I', 'open-in-app', `已在文件管理器中打开路径 ${path}`);
-			return true;
+			const answer = await desktopFiles.open({ path, action: 'reveal' }, new AbortController().signal);
+			if (answer.ok === true) {
+				logClient('I', 'open-in-app', `已在文件管理器中打开路径 ${path}`);
+				return true;
+			}
+			logClient('W', 'open-in-app', `宿主拒绝在文件管理器中打开路径 ${path}：${answer.error?.code ?? 'unknown'}`);
+			return false;
 		} catch (error) {
 			logClient('W', 'open-in-app', `在文件管理器中打开路径失败 ${path}：${errorText(error)}`);
 			return false;

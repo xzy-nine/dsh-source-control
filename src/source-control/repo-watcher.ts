@@ -10,6 +10,9 @@
  * 规模增长。距上次完整扫描超过 `FULL_SCAN_INTERVAL_MS`、已知位置为空或调用方要求完整扫描时，
  * 枚举目录以发现新建的仓库。
  *
+ * 顶层仓库路径不变的仓库另核一次子节点结构指纹：链接工作树与子模块的增删不改变顶层路径，
+ * 只比路径发现不了它们。
+ *
  * 扫描实现由调用方注入（`setRepositoryScan`），本模块因此不依赖发现层；登记表在
  * `repo-watch-registry.ts`，发现层与手动重扫都经它登记目标。两条依赖因此都是单向的。
  *
@@ -18,8 +21,11 @@
  */
 import { errorText } from '../shared/error-text.js';
 import { createListenerSet, subscribeIn } from '../shared/listener-set.js';
+import { join } from 'node:path';
 import { logDebug, logInfo } from './logger.js';
 import { nodeId } from './repo-node.js';
+import { listDirAt, statAt } from './host-runtime.js';
+import { repoLayout } from './repo-facts.js';
 import {
 	clearRegistry, registeredRepositories, registeredWorkspaces,
 	repositoryCount, repositoryOwningPath, workspaceCount,
@@ -61,6 +67,9 @@ const treeListeners = createListenerSet<(repo: string) => void>();
 
 /** 工作区标识 -> 上次扫描到的顶层仓库路径。 */
 const workspaceSnapshots = new Map<string, string[]>();
+
+/** 仓库标识 -> 上次核对到的子节点结构指纹。 */
+const repoStructures = new Map<string, string>();
 
 /** 仓库标识 -> 合并中的内容变化通知。 */
 const repoPending = new Map<string, Timer>();
@@ -197,6 +206,9 @@ function scheduleRepo(key: string, repo: string): void {
  * 扫描失败时保留上一份快照并返回 `null`：失败不等于「这个工作区没有仓库」，写进快照会让下一轮
  * 失去已知位置，退化成每次完整扫描。
  *
+ * 首轮快照只记基线，不按「仓库集合变化」通知：登记时磁盘上就有的仓库不是变化。登记表里没有的
+ * 仓库说明面板的树比基线旧（登记之后、首次扫描之前新建），对它补一次结构通知，让面板重取树。
+ *
  * @param key - 工作区标识。
  * @param root - 工作区根路径。
  * @param fullScan - 本轮枚举目录而不是只核对已知位置。
@@ -222,7 +234,10 @@ async function scanWorkspace(
 		return null;
 	}
 	workspaceSnapshots.set(key, repos);
-	if (previous === undefined) return { repos, changed: [] };
+	if (previous === undefined) {
+		if (repos.some((path) => repositoryOwningPath(path) !== path)) dispatch(treeListeners, root);
+		return { repos, changed: [] };
+	}
 	const before = new Set(previous.map((path) => nodeId(path)));
 	const after = new Set(repos.map((path) => nodeId(path)));
 	const changed = [
@@ -234,10 +249,77 @@ async function scanWorkspace(
 }
 
 /**
+ * 取一个仓库子节点结构的指纹。
+ *
+ * 两处来源：git 公共目录的 `worktrees`（链接工作树登记，读目录项名）与仓库根的 `.gitmodules`
+ * （子模块声明，取新鲜度令牌）。子模块的 git 目录由声明驱动，声明不变时它不单独出现或消失。
+ *
+ * @param repo - 仓库路径。
+ * @returns 指纹；公共目录不可解析时为空串。
+ */
+async function structureStampOf(repo: string): Promise<string> {
+	const commonDir = (await repoLayout(repo))?.commonDir ?? null;
+	if (commonDir === null) return '';
+	const [worktrees, gitmodules] = await Promise.all([
+		worktreeStampOf(join(commonDir, 'worktrees')),
+		stampOf(join(repo, '.gitmodules')),
+	]);
+	return `${worktrees}|${gitmodules}`;
+}
+
+/**
+ * 取链接工作树登记的指纹。
+ *
+ * @param directory - 公共目录下的 `worktrees` 目录。
+ * @returns 目录项名排序后的拼接；目录不存在或不可读时为 `absent`。
+ */
+async function worktreeStampOf(directory: string): Promise<string> {
+	try {
+		const entries = await listDirAt(directory);
+		return entries.map((entry) => entry.name).sort().join(',');
+	} catch {
+		return 'absent';
+	}
+}
+
+/**
+ * 取一个路径的存在形态与新鲜度令牌。
+ *
+ * @param path - 绝对路径。
+ * @returns 类型与令牌；不存在时为 `absent`。
+ */
+async function stampOf(path: string): Promise<string> {
+	const info = await statAt(path);
+	if (info === undefined) return 'absent';
+	const token = typeof info.version === 'string' ? info.version : String(info.size ?? '');
+	return `${info.type}:${token}`;
+}
+
+/**
+ * 核对一个仓库的子节点结构是否变了，并记下新指纹。
+ *
+ * 首次核对只记基线：登记时磁盘上已有的工作树与子模块不是变化。
+ *
+ * @param repo - 仓库路径。
+ * @returns 结构变了时为 true。
+ */
+async function structureChanged(repo: string): Promise<boolean> {
+	const key = nodeId(repo);
+	const stamp = await structureStampOf(repo);
+	if (stamp === '') return false;
+	const previous = repoStructures.get(key);
+	repoStructures.set(key, stamp);
+	return previous !== undefined && previous !== stamp;
+}
+
+/**
  * 扫描全部已登记工作区。
  *
  * 集合未变的仓库逐个发内容变化通知：浅层扫描看不到工作区内容，而触发扫描的工具调用与会话
  * 空闲都意味着内容可能已变。集合有变的仓库由结构事件覆盖。
+ *
+ * 集合未变的仓库另核子节点结构指纹，变了按工作区根发结构事件：链接工作树与子模块的增删不改变
+ * 顶层仓库路径，只比顶层路径发现不了。
  *
  * @param noCache - 强制完整扫描。
  * @returns 仓库集合发生变化的仓库路径。
@@ -259,6 +341,10 @@ async function scanWorkspaces(noCache: boolean): Promise<string[]> {
 			const id = nodeId(repo);
 			lastScanned.add(id);
 			if (changedIds.has(id)) continue;
+			if (await structureChanged(repo)) {
+				dispatch(treeListeners, root);
+				continue;
+			}
 			dispatch(worktreeListeners, repo);
 		}
 	}
@@ -413,6 +499,7 @@ export function closeRepositoryWatchers(): void {
 	logInfo('watcher', `关闭全部仓库监视登记：${String(repositoryCount())} 个仓库、${String(workspaceCount())} 个工作区`);
 	clearRegistry();
 	workspaceSnapshots.clear();
+	repoStructures.clear();
 	for (const key of [...repoPending.keys()]) clearRepoPending(key);
 	if (toolScanTimer !== null) clearTimeout(toolScanTimer);
 	if (idleTimer !== null) clearTimeout(idleTimer);

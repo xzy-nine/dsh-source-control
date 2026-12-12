@@ -9,6 +9,7 @@ import { errorText } from '../shared/error-text.js';
 import { onRepositoryWrite } from './git-exec.js';
 import { AI_COMMIT_PROMPTS, fillPrompt } from './ai-commit-prompts.js';
 import { clearDiscoveryCache } from './repo-discovery.js';
+import { invalidateRepo } from './host-cache.js';
 import {
 	closeRepositoryWatchers, noteSessionIdleSoon, noteToolActivity, onRepositoryTreeChange, onRepositoryWorktreeChange,
 } from './repo-watcher.js';
@@ -346,7 +347,7 @@ function getAgentDefaultSelection(getAgentDefaultModel?: () => unknown): { provi
  * @param listen - 在 `ctx` 上登记该事件的回调。
  * @returns 取消订阅。
  */
-function subscribeQuietly(ctx: ToolEventsLike | undefined, listen: (on: ToolEventsLike['on']) => (() => void) | void): () => void {
+function subscribeQuietly(ctx: ToolEventsLike | undefined, listen: (on: ToolEventsLike['on']) => (() => void) | undefined): () => void {
 	if (ctx === undefined || typeof ctx.on !== 'function') return () => {};
 	try {
 		const off = listen(ctx.on.bind(ctx));
@@ -390,10 +391,10 @@ interface ToolExecLike {
 	readonly parent?: { readonly token?: unknown; readonly environment?: unknown };
 }
 
-/** 事件订阅的最小面：只声明本插件旁听的两个事件。 */
+/** 事件订阅的最小面：只声明本插件旁听的两个事件，返回取消订阅（宿主未给时为空）。 */
 export interface ToolEventsLike {
-	on(event: 'tools/result', listener: (exec: ToolExecLike) => void): (() => void) | void;
-	on(event: 'agent/turn-stopping', listener: () => void): (() => void) | void;
+	on(event: 'tools/result', listener: (exec: ToolExecLike) => void): (() => void) | undefined;
+	on(event: 'agent/turn-stopping', listener: () => void): (() => void) | undefined;
 }
 
 export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDeps, ctx?: ToolEventsLike): Array<() => void> {
@@ -450,8 +451,16 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 		broadcastRepositoryTree(repo);
 	}));
 
-	// 仓库内容或引用变化：与写事件同一条通道，客户端按仓库过滤后重载。
-	disposers.push(onRepositoryWorktreeChange((repo) => { broadcastRepositoryWrite(repo); }));
+	/*
+	 * 仓库内容或引用变化：与写事件同一条通道，客户端按仓库过滤后重载。
+	 *
+	 * 通知前作废该仓库的宿主缓存：扫描不经过执行层，没有写事件那条自动作废路径；只改引用的操作
+	 * （`git tag`、`git branch -f`）HEAD 不变，缓存键相同，不作废会把旧标签回投。
+	 */
+	disposers.push(onRepositoryWorktreeChange((repo) => {
+		invalidateRepo(repo);
+		broadcastRepositoryWrite(repo);
+	}));
 	disposers.push(closeRepositoryWatchers);
 	logInfo('source-control', '仓库监视已登记，正在注册事件流与命令路由');
 

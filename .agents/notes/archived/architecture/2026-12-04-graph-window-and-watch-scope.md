@@ -1,6 +1,7 @@
 # Agent Note: 提交图窗口、监视范围与全局并发闸门
 
 Status: implemented
+Archived: 2026-12-12
 
 ## Problem
 
@@ -37,23 +38,17 @@ Status: implemented
 
 ### 监视范围
 
-监视不挂任何目录句柄，触发源是三个，句柄数恒为零：
+句柄总数改为「仓库数 × 2 + 1 + 普通直接子目录数」：
 
-| 触发源 | 来源 | 动作 |
-|---|---|---|
-| 工具调用结算 | `tools/result`，嵌套调用按 `exec.parent` 冒泡到顶层，一个程序化调用树只算一次 | 3 秒窗口节流后调 `scanRepositoriesNow()` |
-| 会话空闲 | 单定时器取两个截止时刻的较早者：`agent/turn-stopping` 后 5 秒，或首次工具活动起 30 秒的保底；工具活动不重置判定 | 全局刷新：扫描仓库树，并对扫描看不到的已登记工作树与子模块逐个发 `repository-write` |
-| 手动刷新 | 面板的重新扫描与主动刷新 | 直接取数，不经过 `repo-watcher.ts` |
+| 层 | 句柄数 | 目标 | 触发后 |
+|---|---|---|---|
+| 上下文事件 | 0 | — | `fs/write-intent` / `fs/edit-intent` / `fs/delete-intent` 给出已解析路径，按前缀折算到所属仓库 |
+| 仓库 | 2 / 仓库 | git 目录、仓库根 | git 目录方向探测 `worktrees` / `modules` 的存在形态（两次 `stat`），仓库根方向探测 `.gitmodules` |
+| 工作区 | 1 + 普通直接子目录数 | 工作区根与其直接子目录 | 根方向发现直接子项增删；子目录方向发现「目录已存在、随后在其中新建仓库」 |
 
-扫描走 `discoverWorkspace(root, { shallow: true, knownRepos })` 的持久化快路径：每个已知仓库位置一次 `.git` 探测，不列目录，成本 O(仓库数)。距上次完整扫描超过 `FULL_SCAN_INTERVAL_MS`（10 分钟）、已知位置为空或调用方强制时改为完整扫描，用来发现新建的仓库。扫描结果与上次快照比对：仓库集合变化按工作区根发 `repository-tree`，集合未变的仓库逐个发 `repository-write`——浅层扫描看不到内容，而两个触发源都意味着内容可能已变。
+子目录这一层不能省：目录句柄不递归，Linux 的 inotify 收不到子目录内部的变化。已是仓库的直接子目录不挂这一层，由仓库级句柄接管。核对有重入保护：一次目录树改动会同时触发根与多个子目录的句柄，在跑时只置位、结束后补跑一次。
 
-`repo-watch-registry.ts` 只存登记表，`repo-watcher.ts` 的扫描实现由宿主入口注入 `discoverWorkspace`，发现层经登记表登记目标。依赖因此是单向的：监视模块不导入发现层，两边没有循环边。
-
-会话空闲用单定时器调度两个截止时刻，不用两个定时器：工具活动重置单一 idle 定时器会让持续工作期间的全局刷新永不执行；两个定时器同时到期又有清理竞态。单定时器取较早者、一个回调消费两个候选，因此工作中按 30 秒保底刷新，短回合按 5 秒刷新，任一时刻都只有一次刷新。
-
-登记表承担路径归属折算与会话空闲的逐个通知。`noteContextTouch` 与 `repositoryOwningPath` 保留零成本路径折算。`muteRepositoryEvents` 随句柄一并删除：没有句柄就没有自触发回路，执行层的写事件直接广播。
-
-`api/refresh-scope.ts` 之外的三处接线都在 `routes.ts`：`registerToolActivity` 与 `registerSessionIdle` 各订阅一个事件，`onRepositoryTreeChange` / `onRepositoryWorktreeChange` 两条广播接线不变。
+删除 `syncWorkspaceChildren`（每子目录一个句柄的旧实现）、`confirmStructure` 与 `structureState`（结构状态快照）、`repositorySetChangedUnder` 的递归枚举，以及客户端的会话事件窗口订阅（`use-file-change-refresh`）。`muteRepositoryEvents` 让插件自己执行的写命令期间及其结束后 1500ms 内不触发刷新。
 
 ### 全局并发闸门与中止传播
 
@@ -81,13 +76,12 @@ Status: implemented
 
 ## Consequences
 
-收益：宿主内存不再随浏览深度增长；`graphs` 的条目数与提交条数都有上限；外部写之后四层缓存一起失效；仓库变化监视不持有任何目录句柄，稳态轮询由 10 秒一次 `git status` 降到 120 秒一次；客户端常驻内存不再持有整份提交与条目。
+收益：宿主内存不再随浏览深度增长；`graphs` 的条目数与提交条数都有上限；外部写之后四层缓存一起失效；监视句柄从「随目录树增长」变成「按仓库与工作区计」；稳态轮询由 10 秒一次 `git status` 降到 120 秒一次；客户端常驻内存不再持有整份提交与条目。
 
 代价与已知缺口：
 
-- 不经本进程 agent 的改动（编辑器保存、用户终端里跑 git）不再即时反映，依赖手动刷新或兜底轮询。
-- 只改引用的操作（`git fetch` 拉到新分支、`git tag`、`git branch -f`）轮询发现不了：轮询的两条判据——工作区签名与 HEAD——都命中不了。插件自己发起的抓取有 `onFetched` 主动重载，不受影响；用户手动抓取需手动刷新。会话空闲的全局刷新无条件对每个已登记仓库发 `repository-write`，因此这类改动在一个回合结束后也会被覆盖，代价是每个回合重取一次。
-- 工具调用扫描走持久化快路径，新建仓库要等周期性完整扫描（最长 10 分钟）或手动重扫才出现。
+- 只改子目录内引用文件的操作（`git tag`、`git branch -f`）不被即时发现，最长延迟一个慢档周期。
+- 工作区内嵌套两层以上新建的仓库不在自动发现范围内，需要手动重扫。
 - 超过 2000 条之后的对账刷新只重取前缀，尾部依赖前缀关系拼回；历史被改写时尾部会被丢弃，用户需重新加载。
 - `pollActiveSeconds` 从设置类型中删除；已存设置里该字段被忽略。
 
@@ -95,13 +89,13 @@ Status: implemented
 
 | 文件 | 内容 |
 |---|---|
-| `test/refresh/repo-watcher.test.mjs` | 路径归属按最深仓库折算、上下文事件发一次内容变化通知、工具调用节流窗口内只扫描一次、窗口过后另起一次、`tools/result` 的嵌套调用不计数、会话空闲对扫描看不到的工作树逐个通知、仓库集合增删发结构事件而其余发内容变化通知、新建仓库由工具调用扫描发现、在跑的扫描被复用并在结束后补跑、关闭后登记与定时器一并清空、同一工作区的不同写法只登记一次 |
-| `test/refresh/session-idle.test.mjs` | 静默到期才扫描、静默期内再排一次会重置计时、工具调用结算同样重置计时、没排过判定时不扫描 |
+| `test/refresh/repo-watcher.test.mjs` | 上下文事件的路径归属、静音期内不通知、句柄挂在 git 目录与仓库根与工作区根与其直接子目录（断言总数与仓库目录只挂一次）、子目录消失后摘句柄 |
+| `test/refresh/repo-watcher-live.test.mjs` | 真实仓库：普通 git 操作不触发结构事件、`.gitmodules` 增删触发、工作区新建与删除仓库触发、普通文件读写不触发、同一工作区只挂一套句柄 |
 | `test/state/host-cache.test.mjs` | 窗口按 `maxCommits` 区分、命中即最近使用、容量淘汰落在最久未用（断言上限 8） |
 | `test/state/panel-remount.test.mjs` | 只取回标量；响应里不含 `commits` 与 `entries` |
 | `test/refresh/refresh-contract.test.mjs` | 换仓库清空条目与提交、full 刷新不清分支字段、对账不收回已加载分页、主动刷新先作废宿主缓存且不收回已加载分页、对账刷新不作废缓存 |
 
-监视用例的扫描经 `setRepositoryScanForTest` 换成计数替身，节流窗口与静默时长经 `setToolScanThrottleForTest` / `setSessionIdleDelayForTest` 收窄到毫秒级，因此不读文件系统、不依赖目录事件。
+`test/refresh/workspace-watch-depth.test.mjs` 随逐子目录句柄的旧实现一并删除，其覆盖并入 `repo-watcher.test.mjs` 的句柄数与子目录句柄断言。
 
 ## Alternatives considered
 
@@ -111,9 +105,9 @@ Status: implemented
 
 **只靠 `ctx.fs.watch` 递归监视工作区树。** 否决：宿主契约的 `watch` 只观察直接子项且回调不带文件名，递归要靠逐层挂句柄，正是句柄数膨胀的来源。
 
-**给工作区根与每个直接子目录各挂一个句柄。** 否决：目录句柄不递归，Linux 的 inotify 收不到子目录内部的变化，覆盖「目录已存在、随后在其中新建仓库」要给每个直接子目录挂一个，句柄数随目录规模增长。工具调用结算与会话空闲的扫描不持有句柄，代价是新建仓库要等一次完整扫描。
+**工作区只挂根一个句柄。** 否决：目录句柄不递归，Linux 的 inotify 收不到子目录内部的变化，「目录已存在、随后在其中新建仓库」这条路完全不产生事件。直接子目录因此必须各挂一个，已是仓库的除外。
 
-**在仓库工作树上挂递归句柄以覆盖编辑器保存。** 否决：句柄数按目录计，且编辑器保存与终端里的 git 命令本来就要靠兜底轮询兜底。
+**在仓库工作树上挂递归句柄以覆盖编辑器保存。** 否决：与本轮「范围最小」互斥，且 `fs/*-intent` 已覆盖 agent 自身的写入；编辑器保存由慢档兜底。
 
 **给 `graphs` 只设条目数上限。** 否决：单条窗口本身可以到 2000 条提交，条目数挡不住总量。
 
@@ -125,7 +119,7 @@ Status: implemented
 |---|---|---|
 | git-graph `web/main.ts` 的 `maxCommits` 增长与 `loadCommits` 整窗替换 | 客户端持有窗口大小，响应整份替换 | 混合分页的整窗路径 |
 | git-graph `web/main.ts` 的 `arraysEqual` 短路 | 数据未变时保持数组引用 | `mergeCommits` / `commit-diff.ts` 的判据 |
-| git-graph `repoFileWatcher.ts` 的 `mute()` 与 `resumeAt` | 自己执行动作期间及随后一段时间忽略事件 | 不采用：监视不持有句柄，执行层的写事件直接广播 |
+| git-graph `repoFileWatcher.ts` 的 `mute()` 与 `resumeAt` | 自己执行动作期间及随后一段时间忽略事件 | `muteRepositoryEvents` |
 | vscode `util.ts` 的 `Limiter` 与 `model.ts` 的 `Limiter(5)` | 并发上限队列 | `createLimiter(8)` 的只读闸门 |
 | vscode `repository.ts` 的 `isRepositoryHuge` | 触到上限后不再响应文件变化 | `noteOversizedRepo` 与 `windowLimitReached` |
 | vscode `cache.ts` 的 `trimOld(newSize)` | 批量淘汰到目标条目数 | `LruMap.trim(target)` |

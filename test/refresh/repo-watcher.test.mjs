@@ -8,6 +8,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
 import { serial } from '../harness.mjs';
@@ -66,6 +69,11 @@ function fakeScanner() {
  */
 function setRepos(harness, root, paths) {
 	harness.repos.set(root, paths);
+}
+
+/** 在指定目录执行一次 git。 */
+function gitIn(cwd, ...args) {
+	return execFileSync('git', args, { cwd, encoding: 'utf8' });
 }
 
 /** 把监视模块恢复到初始状态并撤销扫描替身。 */
@@ -213,12 +221,13 @@ serial('仓库集合变化发结构事件，其余仓库发内容变化通知', 
 		const root = join('root', 'ws');
 		const alpha = join(root, 'alpha');
 		setRepos(harness, root, [alpha]);
+		// 登记时面板已拿到这个仓库：首轮扫描因此不是「多出一个仓库」。
+		registerRepositories([alpha]);
 		registerWorkspace(root);
 		const trees = [];
 		const contents = [];
 		const offTree = onRepositoryTreeChange((path) => { trees.push(path); });
 		const offContent = onRepositoryWorktreeChange((path) => { contents.push(path); });
-		// 首次扫描只记基线：登记时已存在的仓库不是变化。
 		await scanRepositoriesNow();
 		assert.deepEqual(trees, [], '基线不报结构变化');
 
@@ -244,6 +253,7 @@ serial('仓库被移出工作区同样报结构事件', async () => {
 		const alpha = join(root, 'alpha');
 		const beta = join(root, 'beta');
 		setRepos(harness, root, [alpha, beta]);
+		registerRepositories([alpha, beta]);
 		registerWorkspace(root);
 		const trees = [];
 		const off = onRepositoryTreeChange((path) => { trees.push(path); });
@@ -363,6 +373,122 @@ serial('扫描失败保留上一份快照，恢复后仍走已知位置快路径
 		await scanRepositoriesNow();
 		assert.deepEqual(harness.calls.at(-1).options.knownRepos, [repo], '恢复后仍按已知位置核对，不退化成完整扫描');
 	} finally {
+		reset();
+	}
+});
+serial('首轮扫描对登记表里没有的仓库补一次结构事件', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		// 面板取到的是空工作区：登记之后、首次扫描之前工具在其中建了仓库。
+		setRepos(harness, root, [join(root, 'alpha')]);
+		registerWorkspace(root);
+		const trees = [];
+		const off = onRepositoryTreeChange((path) => { trees.push(path); });
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [root], '首轮发现登记表外的仓库要通知面板重取树');
+		// 此后两轮快照相同，不再重复通知。
+		trees.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '快照相同时不重复通知');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('结构指纹取不到时仓库照常发内容变化通知', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const trees = [];
+		const contents = [];
+		const offTree = onRepositoryTreeChange((path) => { trees.push(path); });
+		const offContent = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		// 路径不是仓库：公共目录解析不出来，指纹为空串，结构判定因此不产生信号。
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '首轮只记基线');
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '指纹不变时不报结构变化');
+		assert.deepEqual(contents, [repo], '集合未变的仓库照常发内容变化通知');
+		offTree();
+		offContent();
+	} finally {
+		reset();
+	}
+});
+serial('新建链接工作树由子节点结构指纹发现', async () => {
+	const harness = fakeScanner();
+	const temps = [];
+	try {
+		const root = mkdtempSync(join(tmpdir(), 'gg-watch-'));
+		temps.push(root);
+		const repo = join(root, 'alpha');
+		mkdirSync(repo, { recursive: true });
+		gitIn(repo, 'init', '-q', '-b', 'main');
+		gitIn(repo, 'config', 'user.email', 'w@example.com');
+		gitIn(repo, 'config', 'user.name', 'W');
+		writeFileSync(join(repo, 'a.txt'), 'one\n');
+		gitIn(repo, 'add', '-A');
+		gitIn(repo, 'commit', '-q', '-m', 'base');
+
+		setRepositoryScanForTest(harness.scan);
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const trees = [];
+		const contents = [];
+		const offTree = onRepositoryTreeChange((path) => { trees.push(path); });
+		const offContent = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '首轮只记基线');
+
+		// 顶层仓库路径不变，只有公共目录下多出一条工作树登记。
+		gitIn(repo, 'worktree', 'add', '-q', join(root, 'linked'), '-b', 'linked');
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [root], '工作树增删要报结构事件，让面板重取树');
+		assert.deepEqual(contents, [], '结构变化由结构事件覆盖，不再发内容变化通知');
+		offTree();
+		offContent();
+	} finally {
+		for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+		reset();
+	}
+});
+serial('扫描判定的内容变化会作废该仓库的宿主缓存', async () => {
+	const harness = fakeScanner();
+	const disposers = [];
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
+		disposers.push(...registerGgRoutes({ register() { return () => {}; } }));
+		const cache = await importHostModule('source-control/host-cache.js');
+		const params = {
+			head: 'aaa', maxCommits: 100, ordering: 'topo', showTags: true, showRemoteBranches: true,
+			showStashes: true, onlyFollowFirstParent: false, includeCommitsMentionedByReflogs: false,
+			hideRemotes: [], branches: null, remotes: [], stashes: [],
+		};
+		const value = { commits: [], head: 'aaa', tags: [], moreCommitsAvailable: false, nextSkip: 0, foreignBranches: [] };
+		await scanRepositoriesNow();
+		cache.writeGraph(repo, params, value);
+		assert.notEqual(cache.readGraph(repo, params), undefined, '写入后可命中');
+		await scanRepositoriesNow();
+		assert.equal(cache.readGraph(repo, params), undefined, '内容变化通知前作废，HEAD 未变也不回投旧值');
+	} finally {
+		for (const dispose of disposers) dispose();
 		reset();
 	}
 });

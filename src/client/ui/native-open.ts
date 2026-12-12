@@ -9,18 +9,31 @@ import { errorText } from '../../shared/error-text.ts';
 import {
 	IconChevronDownOutlineRegular, IconFolderOpenOutlineRegular, IconRightUpOutlineRegular, Menu, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
+import { parseNativeFileApplications } from '@deepseek-ai/dsh-native-command/types';
 import { logClient } from '../api/log.ts';
 import css from '../css/native-open.module.css';
-import type { DesktopFileOpenRequest, NativeFileApplication } from '@deepseek-ai/dsh-api-workspace-files/types';
-import { parseNativeFileApplications } from '@deepseek-ai/dsh-native-command/types';
+import type {
+	DesktopFileOpenRequest, DesktopFileOpenValue, NativeFileApplication,
+} from '@deepseek-ai/dsh-api-workspace-files/types';
+
+/**
+ * Remote 调用的回投值。
+ *
+ * 宿主侧的业务失败以 `ok: false` 回投而不让 Promise 失败，因此每个调用点都要读 `ok`；字段按可空
+ * 声明，因为客户端 `strict` 关闭、判别联合不收窄。
+ */
+interface RemoteAnswer<T> {
+	readonly ok?: boolean;
+	readonly value?: T;
+	readonly error?: { readonly code?: string };
+}
 
 /** 本模块用到的桌面文件 Remote 切片。 */
 interface DesktopFilesRemote {
-	canOpen?: () => boolean;
-	applications?: (request: { path: string }, signal: AbortSignal) => Promise<readonly NativeFileApplication[]>;
-	open?: (request: DesktopFileOpenRequest, signal: AbortSignal) => Promise<{ opened: true }>;
+	canOpen?: () => Promise<RemoteAnswer<boolean>>;
+	applications?: (request: { path: string }, signal: AbortSignal) => Promise<RemoteAnswer<readonly NativeFileApplication[]>>;
+	open?: (request: DesktopFileOpenRequest, signal: AbortSignal) => Promise<RemoteAnswer<DesktopFileOpenValue>>;
 }
-
 
 /**
  * 读取桌面文件 Remote；未装载时返回 undefined。
@@ -56,29 +69,39 @@ export function NativeOpenControl({ ctx, path }: { ctx: unknown; path: string })
 	const [menuOpen, setMenuOpen] = React.useState(false);
 	React.useEffect(() => {
 		const controller = new AbortController();
+		let cancelled = false;
 		if (remote === undefined || typeof remote.canOpen !== 'function') {
 			setAvailable(false);
 			setLoading(false);
 			return;
 		}
-		const usable = remote.canOpen();
-		setAvailable(usable);
-		if (!usable || typeof remote.applications !== 'function') {
-			setLoading(false);
-			return;
-		}
-		void remote.applications({ path }, controller.signal)
-			.then((list) => { setApps(parseNativeFileApplications(list)); })
-			.catch(() => { setApps([]); })
-			.finally(() => { setLoading(false); });
-		return () => { controller.abort(); };
+		void remote.canOpen()
+			.then((probe) => {
+				if (cancelled) return undefined;
+				const usable = probe.ok === true && probe.value === true;
+				setAvailable(usable);
+				if (!usable || typeof remote.applications !== 'function') return undefined;
+				return remote.applications({ path }, controller.signal).then((answer) => {
+					if (cancelled) return;
+					setApps(answer.ok === true && answer.value !== undefined ? parseNativeFileApplications(answer.value) : []);
+				});
+			})
+			.catch(() => { if (!cancelled) setApps([]); })
+			.finally(() => { if (!cancelled) setLoading(false); });
+		return () => {
+			cancelled = true;
+			controller.abort();
+		};
 	}, [remote, path]);
 	const run = React.useCallback((request: Pick<DesktopFileOpenRequest, 'action' | 'application'>) => {
 		if (remote === undefined || typeof remote.open !== 'function' || pending) return;
 		setPending(true);
 		setMenuOpen(false);
 		void remote.open({ path, ...request }, new AbortController().signal)
-			.then(() => { /* 宿主已接受原生打开 */ })
+			.then((result) => {
+				if (result.ok === true) return;
+				logClient('W', 'open-in-app', `宿主拒绝原生打开 ${path}：${result.error?.code ?? 'unknown'}`);
+			})
 			.catch((error: unknown) => {
 				logClient('W', 'open-in-app', `原生打开失败 ${path}：${errorText(error)}`);
 			})
