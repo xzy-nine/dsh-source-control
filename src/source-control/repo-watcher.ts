@@ -91,8 +91,24 @@ const repoPending = new Map<string, Timer>();
 /** 上一轮扫描已通知过的仓库标识；会话空闲据此只通知扫描看不到的条目。 */
 const lastScanned = new Set<string>();
 
-/** 自上次扫描以来收到过写入标记的仓库标识：扫描据此判断内容是否真的变过。 */
-const touchedRepos = new Set<string>();
+/** 仓库标识 -> 尚未被结算扫描消费的写入标记。 */
+const touchedRepos = new Map<string, TouchMark>();
+
+/** 写入标记的当前批次；结算补扫把它推进一格。 */
+let touchEpoch = 0;
+
+/**
+ * 一个仓库的写入标记。
+ *
+ * 写入意图早于落盘，因此标记要活到「写入完成之后的那次结算扫描」：批次晚于结算点的标记保留，
+ * 扫描期间新到的标记也保留。
+ */
+interface TouchMark {
+	/** 记下标记时的批次。 */
+	readonly epoch: number;
+	/** 已发过内容通知，结算扫描清掉它。 */
+	settled: boolean;
+}
 
 /** 工具调用扫描的当前间隔（毫秒）；连续无实际更新时按倍率增长。 */
 let toolScanDelayMs = TOOL_SCAN_THROTTLE_MS;
@@ -329,13 +345,16 @@ async function worktreeStampOf(directory: string): Promise<string> {
 /**
  * 取一个路径的存在形态与新鲜度令牌。
  *
+ * 令牌按宿主给的原样编码：它声明在内容或元数据变化时改变，用体积代替会让同体积的改写得到
+ * 相同指纹。只有宿主没给令牌时才退回体积。
+ *
  * @param path - 绝对路径。
  * @returns 类型与令牌；不存在时为 `absent`。
  */
 async function stampOf(path: string): Promise<string> {
 	const info = await statAt(path);
 	if (info === undefined) return 'absent';
-	const token = typeof info.version === 'string' ? info.version : String(info.size ?? '');
+	const token = info.version === undefined ? `size:${String(info.size ?? '')}` : JSON.stringify(info.version);
 	return `${info.type}:${token}`;
 }
 
@@ -374,20 +393,26 @@ async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
 	if (fullScan) lastFullScanAt = Date.now();
 	const changed: string[] = [];
 	let notified = false;
-	// 只消费扫描开始时已有的标记，扫描期间新到的留给补跑的那一次。
-	const consumed = new Set(touchedRepos);
+	// 扫描开始时已有的标记；扫描期间新到的批次更晚，不在此列。
+	const startEpoch = touchEpoch;
+	const seen = new Set<string>();
+	let scanFailed = false;
 	lastScanned.clear();
 	// 快照只对已登记的工作区有意义：登记表按上限淘汰最早的条目，这里同步跟上。
 	const live = new Set<string>();
 	for (const [key, root] of registeredWorkspaces()) {
 		live.add(key);
 		const result = await scanWorkspace(key, root, fullScan);
-		if (result === null) continue;
+		if (result === null) {
+			scanFailed = true;
+			continue;
+		}
 		changed.push(...result.changed);
 		if (result.announced) notified = true;
 		const changedIds = new Set(result.changed.map((path) => nodeId(path)));
 		for (const repo of result.repos) {
 			const id = nodeId(repo);
+			seen.add(id);
 			lastScanned.add(id);
 			if (changedIds.has(id)) continue;
 			if (await structureChanged(repo)) {
@@ -396,16 +421,59 @@ async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
 				continue;
 			}
 			// 浅层扫描看不到工作区内容：只有收到过写入标记的仓库才可能真的变了。
-			if (!consumed.has(id)) continue;
-			notified = true;
-			dispatch(worktreeListeners, repo);
+			if (notifyIfMarked(id, repo, startEpoch)) notified = true;
 		}
+	}
+	// 已登记但不是顶层仓库的条目（工作树、子模块）同样要按标记通知。有工作区扫描失败时整轮跳过：
+	// 那时看不出某个标记属于「非顶层条目」还是「扫描失败的工作区」，标记要留给重试。
+	for (const [id, repo] of scanFailed ? [] : registeredRepositories()) {
+		if (seen.has(id)) continue;
+		if (notifyIfMarked(id, repo, startEpoch)) notified = true;
 	}
 	for (const key of [...workspaceSnapshots.keys()]) {
 		if (!live.has(key)) workspaceSnapshots.delete(key);
 	}
-	for (const id of consumed) touchedRepos.delete(id);
 	return { changed, notified };
+}
+
+/**
+ * 按未结算的写入标记发一次内容变化通知，并把它记为已结算。
+ *
+ * @param id - 仓库标识。
+ * @param repo - 仓库路径。
+ * @param startEpoch - 扫描开始时的批次。
+ * @returns 发过通知时为 true。
+ */
+function notifyIfMarked(id: string, repo: string, startEpoch: number): boolean {
+	if (!markedSince(id, startEpoch)) return false;
+	dispatch(worktreeListeners, repo);
+	settleMark(id, startEpoch);
+	return true;
+}
+
+/**
+ * 判定一个仓库在扫描开始时是否已有未结算的写入标记。
+ *
+ * @param id - 仓库标识。
+ * @param startEpoch - 扫描开始时的批次。
+ * @returns 有标记时为 true。
+ */
+function markedSince(id: string, startEpoch: number): boolean {
+	const mark = touchedRepos.get(id);
+	return mark !== undefined && mark.epoch <= startEpoch && !mark.settled;
+}
+
+/**
+ * 记下一条标记已发过通知，等结算扫描清掉它。
+ *
+ * @param id - 仓库标识。
+ * @param startEpoch - 扫描开始时的批次。
+ * @returns 无。
+ */
+function settleMark(id: string, startEpoch: number): void {
+	const mark = touchedRepos.get(id);
+	if (mark === undefined || mark.epoch > startEpoch) return;
+	mark.settled = true;
 }
 
 /**
@@ -480,6 +548,15 @@ export function noteToolActivity(): void {
 	if (workIdleDeadline === null) workIdleDeadline = Date.now() + sessionWorkIdleMs;
 	syncIdleTimer();
 	if (toolScanTimer !== null) return;
+	scheduleToolScan();
+}
+
+/**
+ * 按当前间隔排一次工具调用扫描。
+ *
+ * @returns 无。
+ */
+function scheduleToolScan(): void {
 	toolScanTimer = rearm(null, toolScanDelayMs, () => {
 		toolScanTimer = null;
 		if (!toolScanPending) return;
@@ -514,6 +591,10 @@ export function nextToolScanDelay(current: number, notified: boolean, initial: n
  */
 export function resetToolScanBackoff(): void {
 	toolScanDelayMs = toolScanThrottleMs;
+	// 已排定的扫描按旧间隔在等：有待处理结算时按新间隔重排，没有时不新增扫描。
+	if (toolScanTimer === null || !toolScanPending) return;
+	toolScanTimer = cancel(toolScanTimer);
+	scheduleToolScan();
 }
 
 /**
@@ -527,7 +608,9 @@ export function resetToolScanBackoff(): void {
  */
 export function noteFileWrite(path: string): void {
 	repoOwningOrNull(path, (repo) => {
-		touchedRepos.add(nodeId(repo));
+		// 每次写入推进批次：扫描期间新到的标记因此晚于那一轮的起点，留给下一轮。
+		touchEpoch += 1;
+		touchedRepos.set(nodeId(repo), { epoch: touchEpoch, settled: false });
 		toolScanDelayMs = toolScanThrottleMs;
 		toolScanTimer = cancel(toolScanTimer);
 		scheduleImmediateScan();
@@ -540,13 +623,31 @@ let immediateScanTimer: Timer | null = null;
 /**
  * 工具结算后补一轮立即扫描。
  *
- * 写入意图发生在落盘之前，因此那次扫描可能读不到刚写的内容；工具结算时写已经落地，
- * 有未消费的标记就再排一轮，保证编辑类工具的结果立刻反映到面板。
+ * 写入意图发生在落盘之前，那次扫描可能读不到刚写的内容；结算时写已经落地，因此推进批次、
+ * 让这一轮重新读到标记，并在它完成后清掉已结算的标记。
  *
  * @returns 无。
  */
 export function noteToolSettled(): void {
-	if (touchedRepos.size > 0) scheduleImmediateScan();
+	touchEpoch += 1;
+	if (touchedRepos.size === 0) return;
+	scheduleImmediateScan();
+	scheduleSettleMarks();
+}
+
+/**
+ * 在立即扫描之后清掉已结算的标记。
+ *
+ * 结算扫描完成后标记才失效：它保证了「落盘后至少再通知一次」，而清早了会让那次通知落空。
+ *
+ * @returns 无。
+ */
+function scheduleSettleMarks(): void {
+	rearm(null, REPO_COALESCE_MS * 2, () => {
+		for (const [id, mark] of touchedRepos) {
+			if (mark.settled && mark.epoch < touchEpoch) touchedRepos.delete(id);
+		}
+	});
 }
 
 /**
@@ -631,6 +732,7 @@ export function closeRepositoryWatchers(): void {
 	immediateScanTimer = cancel(immediateScanTimer);
 	touchedRepos.clear();
 	toolScanDelayMs = toolScanThrottleMs;
+	touchEpoch = 0;
 	idleTimer = null;
 	idleDeadline = null;
 	turnIdleDeadline = null;

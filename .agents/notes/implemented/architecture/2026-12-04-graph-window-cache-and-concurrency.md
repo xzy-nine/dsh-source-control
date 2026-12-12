@@ -25,7 +25,7 @@ Status: implemented
 | `skip < 2000` | `{ skip: 0, limit: min(2000, skip + 200) }` | 整窗替换 | 写入 |
 | `skip ≥ 2000` | `{ skip, limit: 200 }` | 追加去重 | 不写入 |
 
-窗口缓存只保存从起点开始的整窗（`skip` 为 0 的那一页）：带偏移的增量页每次起点都不同，取回后不会被同一参数再读第二次。`graphKey` 因此去掉 `skip`，`GRAPH_LIMIT` 从 64 降到 8（一仓库一条）。对账刷新用 `min(maxCommits, WINDOW_MAX)`，并用 `mergeWithTail` 把窗口之外已加载的尾部拼回：只在窗口仍是上一份列表的前缀时保留尾部，历史被改写时丢掉它。
+窗口缓存只保存从起点开始的整窗（`skip` 为 0 的那一页）：带偏移的增量页每次起点都不同，取回后不会被同一参数再读第二次。`graphKey` 因此去掉 `skip`，`GRAPH_LIMIT` 从 64 降到 8（全局最多 8 个窗口条目；键含 HEAD、`maxCommits` 与筛选参数，同一仓库的不同窗口可以同时占位）。对账刷新用 `min(WINDOW_MAX, max(maxCommits, nextSkip))`，并用 `mergeWithTail` 把窗口之外已加载的尾部拼回：只在窗口仍是上一份列表的前缀时保留尾部，历史被改写时丢掉它。
 
 `loadMore` 的整窗路径要保住客户端补出的未提交伪提交行（`hash` 为 `*`），宿主不回投它。
 
@@ -51,11 +51,11 @@ Status: implemented
 
 | 入口 | 保证 |
 |---|---|
-| 图形区与更改区的刷新按钮（`refresh('full')`） | 先 `invalidateHostCache` 作废宿主四层缓存，快照请求带 `noCache`，窗口按已加载的记录数取 |
+| 图形区与更改区的刷新按钮（`refresh('full')`） | 先 `invalidateHostCache` 作废宿主四层缓存，快照请求带 `noCache`，窗口按 `max(maxCommits, nextSkip)` 取 |
 | 仓库树的重新扫描按钮（`rescanTree`） | `rescanWorkspace` 置位 `nextFullScan`，绕开持久化的仓库位置做完整扫描；同步取数带 `noCache`，不吃 200ms 结果缓存 |
 | 仓库树的结构事件重取（`refreshTree`） | 作废发现缓存后按最新结构重取，不受 30 秒重取冷却约束 |
 
-主动刷新（`mode === 'full'`）不作废已加载的分页：窗口按 `min(maxCommits, 已加载记录数)` 取，`mergeWithTail` 拼回尾部。收回初始一页会让用户翻过的位置消失。
+主动刷新（`mode === 'full'`）不作废已加载的分页：窗口按 `min(WINDOW_MAX, max(maxCommits, nextSkip))` 取（`nextSkip` 是宿主给出的已加载日志记录数），`mergeWithTail` 拼回尾部。收回初始一页会让用户翻过的位置消失。
 
 ## Consequences
 

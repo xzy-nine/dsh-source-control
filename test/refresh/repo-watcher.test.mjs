@@ -19,7 +19,8 @@ const module = await importHostModule('source-control/repo-watcher.js');
 const {
 	closeRepositoryWatchers, noteContextTouch, noteFileWrite, noteSessionIdle, noteSessionIdleSoon, noteToolActivity,
 	noteToolSettled, onRepositoryTreeChange, onRepositoryWorktreeChange, scanRepositoriesNow,
-	nextToolScanDelay, setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest, toolScanDelayForTest,
+	nextToolScanDelay, resetToolScanBackoff, setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest,
+	toolScanDelayForTest,
 } = module;
 const {
 	registerRepositories, registerWorkspace, repositoryOwningPath,
@@ -680,6 +681,133 @@ serial('手动刷新把退避复位到初值', async () => {
 		assert.equal(toolScanDelayForTest(), 40, '手动刷新后复位');
 	} finally {
 		for (const dispose of disposers) dispose();
+		reset();
+	}
+});
+serial('扫描期间新到的写入标记留给下一轮', async () => {
+	const harness = fakeScanner();
+	let release = () => {};
+	const gate = new Promise((done) => { release = done; });
+	try {
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		// 首轮建立基线。
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		// 扫描卡在 gate 上时写入同一仓库：这次标记不能被本轮吞掉。
+		setRepositoryScanForTest(async (dir, options) => { await gate; return harness.scan(dir, options); });
+		const running = scanRepositoriesNow();
+		noteFileWrite(join(repo, 'a.ts'));
+		release();
+		await running;
+		setRepositoryScanForTest(harness.scan);
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(contents, [repo], '扫描期间新到的标记在下一轮仍然通知');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('扫描失败保留写入标记，重试成功后仍通知', async () => {
+	const harness = fakeScanner();
+	try {
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		noteFileWrite(join(repo, 'a.ts'));
+		setRepositoryScanForTest(async () => { throw new Error('boom'); });
+		await scanRepositoriesNow();
+		setRepositoryScanForTest(harness.scan);
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(contents, [repo], '失败的那一轮不消费标记');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('已登记的工作树与子模块的写入同样通知', async () => {
+	const harness = fakeScanner();
+	try {
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		const worktree = join(root, 'alpha-wt');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo, worktree]);
+		registerWorkspace(root);
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		noteFileWrite(join(worktree, 'a.ts'));
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(contents, [worktree], '工作树不是顶层仓库，也要按标记通知');
+		assert.equal(outcome.notified, true);
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('结算扫描后标记被清掉，不再重复通知', async () => {
+	const harness = fakeScanner();
+	try {
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		noteFileWrite(join(repo, 'a.ts'));
+		await scanRepositoriesNow();
+		noteToolSettled();
+		assert.ok(await waitFor(() => harness.calls.length >= 3, 4000), '结算补扫');
+		// 结算清理在补扫之后：再等一个合并窗口，此后标记不再产生通知。
+		await new Promise((done) => setTimeout(done, 700));
+		contents.length = 0;
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(contents, [], '已结算的标记不再重复通知');
+		assert.equal(outcome.notified, false);
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('手动刷新重排已排定的工具扫描计时器', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '先进入退避');
+		const before = harness.calls.length;
+		// 复位后按初值重排：待处理的那次扫描不必等旧的长间隔。
+		noteToolActivity();
+		resetToolScanBackoff();
+		assert.ok(await waitFor(() => harness.calls.length > before, 2000), '重排后按初值扫描');
+	} finally {
 		reset();
 	}
 });
