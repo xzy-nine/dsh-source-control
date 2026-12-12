@@ -11,7 +11,7 @@ import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useStat
 import { DiffFile, type DiffFileHandlers, type DiffFileProps } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/DiffFile.tsx';
 import type { ForgeDiffFile } from '@deepseek-ai/dsh-experimental-client-ui-forge/types';
 import { SectionReach } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/section-reach.ts';
-import { textLines } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/diff-rows.ts';
+import { textLines, revealGap, type GapReveal, type GapExpansion } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/diff-rows.ts';
 import { chunkHunks } from './hunk-chunking.ts';
 import { forgePanelCopy } from './forge-locales.ts';
 import { commentReference } from './comment-reference.ts';
@@ -98,6 +98,7 @@ export function toForgeFile(path: string, content: FileDiffContent): ForgeDiffFi
 		additions: counts.additions,
 		deletions: counts.deletions,
 		hunks: toForgeHunks(content),
+		submodule: false,
 		layer: 'implementation',
 		digest: '',
 	};
@@ -109,8 +110,8 @@ export interface DiffFileState {
 	expanded: boolean;
 	/** 是否已点击展开超大文件。 */
 	revealed: boolean;
-	/** 已展开的未变更行区段下标。 */
-	open: ReadonlySet<number>;
+	/** 已展开的未变更行区段及其显示范围。 */
+	open: ReadonlyMap<number, GapReveal>;
 }
 
 /**
@@ -133,12 +134,17 @@ function createDiffFileHandlers(
 	return {
 		toggle: () => { setState({ ...state, expanded: !state.expanded }); },
 		reveal: () => { setState({ ...state, revealed: true }); },
-		expand: (_file, index) => { setState({ ...state, open: new Set([...state.open, index]) }); },
+		expand: (_file, index, expansion: GapExpansion) => { setState({ ...state, open: revealGap(state.open, index, expansion) }); },
+		readContext: () => { /* 本插件一次只显示一个文件，无需预读上下文 */ },
 		view: () => { /* 本插件不持久化已查看状态 */ },
+		write: () => { /* 单文件差异页不提供暂存动作 */ },
 		actions: () => [],
 		section: () => { /* 单文件页不需要定位文件段 */ },
 		nextThread: () => { /* 单文件页没有下一条讨论线程 */ },
 		reach,
+		annotation: () => null,
+		fileMenu: () => null,
+		unfold: () => { /* 单文件页不做透镜折叠 */ },
 	};
 }
 
@@ -285,6 +291,7 @@ export function ForgeDiffView(props: ForgeDiffViewProps): ReactNode {
 		split: true,
 		wrap,
 		badge: '',
+		badgeLetter: '',
 		tooltip: path,
 		viewed: 'unviewed',
 		viewedNote: '',

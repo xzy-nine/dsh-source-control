@@ -5,7 +5,7 @@
  * 二者都不触及 DSH 本体的界面与交互。
  */
 import React from 'react';
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { primaryButton, showConfirmation } from '../ui/dialog.ts';
 import { cancellableEntriesOf } from './busy.ts';
 import type { CancellableEntry } from './busy.ts';

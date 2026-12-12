@@ -6,7 +6,7 @@
 import React from 'react';
 import {
 	IconPaperPlaneOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { RepoRow, type RepoRowCallbacks } from '../repo-row.ts';
 import type { BusyFlags, RepoNode, RepoSync } from '../../shared/types.ts';
 import { SectionHead } from './section-head.ts';

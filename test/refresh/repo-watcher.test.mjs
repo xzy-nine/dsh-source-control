@@ -1,76 +1,30 @@
 /**
- * 仓库监视的判据与句柄数：上下文事件折算、路径归属、句柄范围。
+ * 仓库变化监视的判据：路径归属、工具调用节流的扫描触发、会话空闲的全局刷新与结构比对。
  *
- * 监视本身依赖文件系统事件，实机契约见 repo-watcher-live.test.mjs；这里覆盖纯判据与
- * 「句柄只挂在 git 目录与工作区根」这一结构约束。
+ * 扫描由 `setRepositoryScanForTest` 换成计数替身，用例因此不读真实文件系统，也不依赖目录事件。
+ * 定时器窗口由 `setToolScanThrottleForTest` / `setSessionIdleDelayForTest` 收窄到毫秒级。
+ *
+ * 用例必须串行执行：登记表、定时器与订阅者都是模块级单例。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, watch as watchFs, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
 import { serial } from '../harness.mjs';
 
-/* 本文件的用例必须串行执行：宿主能力与监视句柄都是模块级单例 */
-
 const module = await importHostModule('source-control/repo-watcher.js');
 const {
-	closeRepositoryWatchers, muteRepositoryEvents, noteContextTouch, onRepositoryTreeChange,
-	onRepositoryWorktreeChange, repositoryOwningPath, watchRepositories, watchWorkspace,
+	closeRepositoryWatchers, noteContextTouch, noteFileWrite, noteSessionIdle, noteSessionIdleSoon, noteToolActivity,
+	noteToolSettled, onRepositoryTreeChange, onRepositoryWorktreeChange, scanRepositoriesNow,
+	nextToolScanDelay, resetToolScanBackoff, setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest,
+	toolScanDelayForTest,
 } = module;
-const runtime = await importHostModule('source-control/host-runtime.js');
-const { installHostCapabilities, resetHostCapabilities } = runtime;
-
-const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-
-/**
- * 造一个只观察直接子项的 `ctx.fs`，并记录它挂过的目录。
- *
- * `mounts` 记录每个目录被挂了几次：同一路径挂两次说明两层监视都给它挂了句柄。
- *
- * @returns 服务对象、当前句柄集合与挂载计数。
- */
-function recordingFs() {
-	const handles = new Map();
-	const mounts = new Map();
-	const service = {
-		resolve: async (path) => ({ targetKey: path, displayPath: path }),
-		stat: async (target) => {
-			try {
-				const info = statSync(target.displayPath);
-				return { type: info.isDirectory() ? 'directory' : 'file', size: info.size };
-			} catch {
-				return undefined;
-			}
-		},
-		readText: async (target) => readFileSync(target.displayPath, 'utf8'),
-		listDir: async (target) => readdirSync(target.displayPath, { withFileTypes: true })
-			.map((entry) => ({
-				name: entry.name,
-				type: entry.isDirectory() ? 'directory' : 'file',
-				target: { targetKey: join(target.displayPath, entry.name), displayPath: join(target.displayPath, entry.name) },
-			})),
-		watch: async (target, changed) => {
-			handles.set(target.displayPath, changed);
-			mounts.set(target.displayPath, (mounts.get(target.displayPath) ?? 0) + 1);
-			const handle = watchFs(target.displayPath, { depth: 0, persistent: false }, () => { changed(); });
-			return async () => { handles.delete(target.displayPath); handle.close(); };
-		},
-	};
-	return { service, handles, mounts };
-}
-
-/**
- * 按服务名给出假宿主。
- *
- * @param fs - 假文件系统服务。
- * @returns 取服务函数。
- */
-function hostWith(fs) {
-	return (name) => (name === 'fs' ? fs : name === 'subprocess' ? { spawn: () => { throw new Error('本用例不跑子进程'); } } : undefined);
-}
+const {
+	registerRepositories, registerWorkspace, repositoryOwningPath,
+} = await importHostModule('source-control/repo-watch-registry.js');
 
 /**
  * 等条件成立。
@@ -79,197 +33,781 @@ function hostWith(fs) {
  * @param timeoutMs - 超时毫秒数。
  * @returns 成立时为 true。
  */
-async function waitFor(predicate, timeoutMs = 8000) {
+async function waitFor(predicate, timeoutMs = 4000) {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		if (predicate()) return true;
-		await new Promise((done) => setTimeout(done, 50));
+		await new Promise((done) => setTimeout(done, 10));
 	}
 	return false;
 }
 
 /**
- * 建一个带提交的仓库。
+ * 造一个按工作区根返回仓库集合的扫描替身。
  *
- * @param dir - 目录。
- * @returns 仓库路径。
+ * `repos` 可在用例中途改写，用来制造仓库增删。
+ *
+ * @returns 扫描函数、调用记录与可改写的仓库集合。
  */
-function makeRepo(dir) {
-	mkdirSync(dir, { recursive: true });
-	gitIn(dir, 'init', '-q', '-b', 'main');
-	gitIn(dir, 'config', 'user.email', 'watch@example.com');
-	gitIn(dir, 'config', 'user.name', 'Watch');
-	writeFileSync(join(dir, 'a.txt'), 'a');
-	gitIn(dir, 'add', '-A');
-	gitIn(dir, 'commit', '-q', '-m', 'first');
-	return dir;
+function fakeScanner() {
+	const calls = [];
+	const repos = new Map();
+	const scan = async (root, options) => {
+		calls.push({ root, options });
+		const nodes = (repos.get(root) ?? []).map((path) => ({ kind: 'repo', path, children: [] }));
+		return { nodes, truncated: false, usedCache: options.knownRepos !== undefined };
+	};
+	return { scan, calls, repos };
 }
 
-test('未登记任何仓库时上下文事件不命中', () => {
-	assert.equal(repositoryOwningPath(''), null);
-	assert.equal(repositoryOwningPath(join('root', 'unknown', 'a.ts')), null);
-});
+/**
+ * 让一个工作区返回固定的仓库集合。
+ *
+ * @param harness - 扫描替身。
+ * @param root - 工作区根。
+ * @param paths - 顶层仓库路径。
+ * @returns 无。
+ */
+function setRepos(harness, root, paths) {
+	harness.repos.set(root, paths);
+}
 
-serial('上下文事件按已解析路径折算到所属仓库', async () => {
-	const { service } = recordingFs();
-	installHostCapabilities(hostWith(service));
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-context-'));
+
+/**
+ * 经真实路由 handler 发一条命令。
+ *
+ * @param handler - `/dsh-source-control/gg/api` 的 handler。
+ * @param message - 命令载荷。
+ * @returns 解析后的响应。
+ */
+function postCommand(handler, message) {
+	return new Promise((resolve, reject) => {
+		const body = JSON.stringify(message);
+		const req = {
+			method: 'POST',
+			on(event, callback) {
+				if (event === 'data') callback(Buffer.from(body, 'utf8'));
+				if (event === 'end') callback();
+				return req;
+			},
+		};
+		const res = {
+			writeHead() {},
+			end(text) {
+				try { resolve(JSON.parse(text)); } catch { reject(new Error(`非 JSON 响应：${text}`)); }
+			},
+		};
+		Promise.resolve(handler(req, res)).catch(reject);
+	});
+}
+
+/** 在指定目录执行一次 git。 */
+function gitIn(cwd, ...args) {
+	return execFileSync('git', args, { cwd, encoding: 'utf8' });
+}
+
+/** 把监视模块恢复到初始状态并撤销扫描替身。 */
+function reset() {
+	closeRepositoryWatchers();
+	setRepositoryScanForTest(null);
+	setToolScanThrottleForTest(3000);
+	setSessionIdleDelayForTest(5000);
+}
+
+test('未登记任何仓库时路径不归属任何仓库', () => {
 	try {
-		const repo = makeRepo(join(root, 'alpha'));
-		watchRepositories([repo]);
-		// 句柄挂载是异步的；等它登记完成再判定归属。
-		assert.ok(await waitFor(() => repositoryOwningPath(repo) !== null), '仓库应已登记');
-		assert.equal(repositoryOwningPath(join(repo, 'src', 'deep', 'a.ts')), repo, '仓库内的路径归属该仓库');
-		assert.equal(repositoryOwningPath(join(root, 'other', 'a.ts')), null, '仓库外的路径不归属');
+		assert.equal(repositoryOwningPath(''), null);
+		assert.equal(repositoryOwningPath(join('root', 'unknown', 'a.ts')), null);
 	} finally {
-		closeRepositoryWatchers();
-		resetHostCapabilities();
-		rmSync(root, { recursive: true, force: true });
+		reset();
 	}
 });
 
-serial('上下文事件触发一次内容变化通知', async () => {
-	const { service } = recordingFs();
-	installHostCapabilities(hostWith(service));
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-touch-'));
-	const seen = [];
-	const off = onRepositoryWorktreeChange((repo) => { seen.push(repo); });
+serial('路径归属按登记的最深仓库折算', () => {
 	try {
-		const repo = makeRepo(join(root, 'alpha'));
-		watchRepositories([repo]);
-		assert.ok(await waitFor(() => repositoryOwningPath(repo) !== null), '仓库应已登记');
+		const repo = join('root', 'alpha');
+		const submodule = join(repo, 'vendor', 'dep');
+		registerRepositories([repo, submodule]);
+		assert.equal(repositoryOwningPath(repo), repo, '仓库根归属该仓库');
+		assert.equal(repositoryOwningPath(join(repo, 'src', 'deep', 'a.ts')), repo, '仓库内的路径归属该仓库');
+		assert.equal(repositoryOwningPath(join(submodule, 'a.ts')), submodule, '子模块内的路径归属子模块');
+		assert.equal(repositoryOwningPath(join('root', 'other', 'a.ts')), null, '登记范围外的路径不归属');
+	} finally {
+		reset();
+	}
+});
+
+serial('上下文事件按所属仓库发一次内容变化通知', async () => {
+	try {
+		const repo = join('root', 'alpha');
+		const seen = [];
+		const off = onRepositoryWorktreeChange((path) => { seen.push(path); });
+		registerRepositories([repo]);
 		noteContextTouch(join(repo, 'src', 'a.ts'));
 		assert.ok(await waitFor(() => seen.length > 0), '上下文事件应触发内容变化通知');
-		assert.equal(seen[0], repo);
-	} finally {
+		assert.deepEqual(seen, [repo]);
 		off();
-		closeRepositoryWatchers();
-		resetHostCapabilities();
-		rmSync(root, { recursive: true, force: true });
+	} finally {
+		reset();
 	}
 });
 
-serial('自触发静音期间不通知', async () => {
-	const { service } = recordingFs();
-	installHostCapabilities(hostWith(service));
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-mute-'));
-	const seen = [];
-	const off = onRepositoryWorktreeChange((repo) => { seen.push(repo); });
+serial('节流窗口内的多次工具调用只触发一次扫描', async () => {
+	const harness = fakeScanner();
 	try {
-		const repo = makeRepo(join(root, 'alpha'));
-		watchRepositories([repo]);
-		assert.ok(await waitFor(() => repositoryOwningPath(repo) !== null), '仓库应已登记');
-		muteRepositoryEvents(repo);
-		noteContextTouch(join(repo, 'a.ts'));
-		await new Promise((done) => setTimeout(done, 500));
-		assert.equal(seen.length, 0, '静音期内不得通知');
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(120);
+		const root = join('root', 'ws');
+		setRepos(harness, root, [join(root, 'alpha')]);
+		registerWorkspace(root);
+		for (let index = 0; index < 5; index += 1) noteToolActivity();
+		assert.ok(await waitFor(() => harness.calls.length > 0), '节流窗口到期应扫描一次');
+		// 再等一个窗口，确认窗口内的其余调用没有各排一次扫描。
+		await new Promise((done) => setTimeout(done, 200));
+		assert.equal(harness.calls.length, 1, '窗口内只扫描一次');
 	} finally {
+		reset();
+	}
+});
+
+serial('节流窗口到期后的工具调用另起一次扫描', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(80);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		noteToolActivity();
+		assert.ok(await waitFor(() => harness.calls.length === 1), '第一次扫描');
+		await new Promise((done) => setTimeout(done, 120));
+		noteToolActivity();
+		assert.ok(await waitFor(() => harness.calls.length === 2), '窗口过后再调一次应再扫描');
+	} finally {
+		reset();
+	}
+});
+
+serial('tools/result 的嵌套调用不单独计数', async () => {
+	const harness = fakeScanner();
+	const disposers = [];
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(60);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+
+		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
+		const listeners = new Map();
+		const ctx = {
+			on(event, listener) {
+				listeners.set(event, listener);
+				return () => { listeners.delete(event); };
+			},
+		};
+		disposers.push(...registerGgRoutes({ register() { return () => {}; } }, undefined, ctx));
+		const onResult = listeners.get('tools/result');
+		assert.equal(typeof onResult, 'function', '应订阅 tools/result');
+
+		for (let index = 0; index < 4; index += 1) onResult({ parent: { token: 'p' } });
+		await new Promise((done) => setTimeout(done, 150));
+		assert.equal(harness.calls.length, 0, '嵌套调用不触发扫描');
+
+		onResult({});
+		assert.ok(await waitFor(() => harness.calls.length === 1), '顶层结算触发一次扫描');
+	} finally {
+		for (const dispose of disposers) dispose();
+		reset();
+	}
+});
+
+serial('会话空闲做一次全局刷新，并通知扫描看不到的已登记仓库', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const top = join(root, 'alpha');
+		const worktree = join(root, 'alpha-wt');
+		setRepos(harness, root, [top]);
+		registerRepositories([top, worktree]);
+		registerWorkspace(root);
+		const seen = [];
+		const off = onRepositoryWorktreeChange((path) => { seen.push(path); });
+		await noteSessionIdle();
+		assert.equal(harness.calls.length, 1, '会话空闲扫描一次');
+		assert.ok(seen.includes(top), '顶层仓库发内容变化通知');
+		assert.ok(seen.includes(worktree), '扫描看不到的工作树逐个通知');
 		off();
-		closeRepositoryWatchers();
-		resetHostCapabilities();
-		rmSync(root, { recursive: true, force: true });
+	} finally {
+		reset();
 	}
 });
 
-serial('句柄挂在 git 目录、仓库根、工作区根与其直接子目录，不递归', async () => {
-	const { service, handles, mounts } = recordingFs();
-	installHostCapabilities(hostWith(service));
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-handles-'));
+serial('仓库集合变化发结构事件，其余仓库发内容变化通知', async () => {
+	const harness = fakeScanner();
 	try {
-		const repo = makeRepo(join(root, 'alpha'));
-		mkdirSync(join(root, 'beta'), { recursive: true });
-		mkdirSync(join(root, 'gamma'), { recursive: true });
-		watchRepositories([repo]);
-		watchWorkspace(root);
-		assert.ok(await waitFor(() => handles.has(join(repo, '.git'))), '仓库的 git 目录应有句柄');
-		assert.ok(await waitFor(() => handles.has(repo)), '仓库根应有句柄（`.gitmodules` 在那里）');
-		assert.ok(await waitFor(() => handles.has(root)), '工作区根应有句柄');
-		// 直接子目录要挂：目录句柄不递归，Linux 的 inotify 收不到子目录内部的变化。
-		assert.ok(await waitFor(() => handles.has(join(root, 'beta'))), '普通直接子目录应有句柄');
-		assert.ok(await waitFor(() => handles.has(join(root, 'gamma'))), '普通直接子目录应有句柄');
-		assert.equal(handles.has(join(repo, 'src')), false, '仓库内的子目录不挂句柄');
-		assert.equal(handles.size, 5, '仓库 2 个 + 工作区根 1 个 + 两个普通子目录');
-		// 已是仓库的子目录只由仓库级监视挂一次：两层都给同一路径挂句柄会重复投递事件。
-		assert.equal(mounts.get(repo), 1, '仓库目录只被挂一次');
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const alpha = join(root, 'alpha');
+		setRepos(harness, root, [alpha]);
+		// 登记时面板已拿到这个仓库：首轮扫描因此不是「多出一个仓库」。
+		registerRepositories([alpha]);
+		registerWorkspace(root);
+		const trees = [];
+		const contents = [];
+		const offTree = onRepositoryTreeChange((path) => { trees.push(path); });
+		const offContent = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '基线不报结构变化');
+
+		contents.length = 0;
+		const beta = join(root, 'beta');
+		setRepos(harness, root, [alpha, beta]);
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(trees, [root], '仓库集合变化按工作区根报结构事件');
+		assert.deepEqual(outcome.changed, [beta], '返回值给出新增的仓库');
+		assert.deepEqual(contents, [], '没有写入标记的仓库不发内容变化通知');
+		assert.equal(outcome.notified, true, '结构事件算作已通知');
+		offTree();
+		offContent();
 	} finally {
-		closeRepositoryWatchers();
-		resetHostCapabilities();
-		rmSync(root, { recursive: true, force: true });
+		reset();
 	}
 });
 
-serial('子目录句柄在目录消失后摘掉', async () => {
-	const { service, handles } = recordingFs();
-	installHostCapabilities(hostWith(service));
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-child-rm-'));
+serial('仓库被移出工作区同样报结构事件', async () => {
+	const harness = fakeScanner();
 	try {
-		mkdirSync(join(root, 'gone'), { recursive: true });
-		watchWorkspace(root);
-		assert.ok(await waitFor(() => handles.has(join(root, 'gone'))), '子目录应有句柄');
-		rmSync(join(root, 'gone'), { recursive: true, force: true });
-		assert.ok(await waitFor(() => !handles.has(join(root, 'gone'))), '目录消失后句柄应摘掉');
-	} finally {
-		closeRepositoryWatchers();
-		resetHostCapabilities();
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-serial('工作区直接子项新建仓库时报告工作区', async () => {
-	const { service } = recordingFs();
-	installHostCapabilities(hostWith(service));
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-ws-'));
-	const seen = [];
-	const off = onRepositoryTreeChange((repo) => { seen.push(repo); });
-	try {
-		mkdirSync(join(root, 'existing'), { recursive: true });
-		watchWorkspace(root);
-		await new Promise((done) => setTimeout(done, 400));
-		makeRepo(join(root, 'existing', 'new-repo'));
-		assert.ok(await waitFor(() => seen.length > 0), '子目录里新建的仓库应触发结构事件');
-		assert.ok(seen.every((path) => path.toLowerCase() === root.toLowerCase()), '事件给出工作区根');
-	} finally {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const alpha = join(root, 'alpha');
+		const beta = join(root, 'beta');
+		setRepos(harness, root, [alpha, beta]);
+		registerRepositories([alpha, beta]);
+		registerWorkspace(root);
+		const trees = [];
+		const off = onRepositoryTreeChange((path) => { trees.push(path); });
+		await scanRepositoriesNow();
+		setRepos(harness, root, [alpha]);
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(trees, [root], '仓库消失按工作区根报结构事件');
+		assert.deepEqual(outcome.changed, [beta], '返回值给出消失的仓库');
 		off();
-		closeRepositoryWatchers();
-		resetHostCapabilities();
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-serial('普通目录增删不触发结构事件', async () => {
-	const { service } = recordingFs();
-	installHostCapabilities(hostWith(service));
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-plain-'));
-	const seen = [];
-	const off = onRepositoryTreeChange((repo) => { seen.push(repo); });
-	try {
-		watchWorkspace(root);
-		await new Promise((done) => setTimeout(done, 400));
-		mkdirSync(join(root, 'plain'), { recursive: true });
-		await new Promise((done) => setTimeout(done, 800));
-		assert.equal(seen.length, 0, '不含 .git 的新目录不算仓库集合变化');
 	} finally {
-		off();
-		closeRepositoryWatchers();
-		resetHostCapabilities();
-		rmSync(root, { recursive: true, force: true });
+		reset();
 	}
 });
 
-serial('关闭监视后不留下句柄', async () => {
-	const { service, handles } = recordingFs();
-	installHostCapabilities(hostWith(service));
-	const root = mkdtempSync(join(tmpdir(), 'gg-watch-close-'));
+serial('工作区里新建仓库由工具调用扫描报告', async () => {
+	const harness = fakeScanner();
 	try {
-		const repo = makeRepo(join(root, 'alpha'));
-		watchRepositories([repo]);
-		watchWorkspace(root);
-		await waitFor(() => handles.size >= 2);
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(60);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		const trees = [];
+		const off = onRepositoryTreeChange((path) => { trees.push(path); });
+		await scanRepositoriesNow();
+		const created = join(root, 'nested', 'new-repo');
+		setRepos(harness, root, [created]);
+		noteToolActivity();
+		assert.ok(await waitFor(() => trees.length > 0), '工具调用扫描应发现新建的仓库');
+		assert.deepEqual(trees, [root], '结构事件按工作区根给出');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('扫描进行中的重复调用共享一轮结果，结束后补跑一次', async () => {
+	let release = () => {};
+	const gate = new Promise((done) => { release = done; });
+	let scans = 0;
+	const scan = async (root, options) => {
+		scans += 1;
+		await gate;
+		return { nodes: [], truncated: false, usedCache: options.knownRepos !== undefined };
+	};
+	try {
+		setRepositoryScanForTest(scan);
+		registerWorkspace(join('root', 'ws'));
+		const first = scanRepositoriesNow();
+		const second = scanRepositoriesNow();
+		assert.equal(first, second, '在跑的那一轮被复用');
+		assert.equal(scans, 1, '共享一轮扫描');
+		release();
+		await first;
+		// 补跑的那一轮按最新状态收尾：在跑的扫描期间收到的触发不丢。
+		assert.ok(await waitFor(() => scans === 2), '结束后补跑一次');
+	} finally {
+		reset();
+	}
+});
+
+serial('关闭监视后登记与定时器一并清空', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(60);
+		const root = join('root', 'ws');
+		setRepos(harness, root, [join(root, 'alpha')]);
+		registerRepositories([join(root, 'alpha')]);
+		registerWorkspace(root);
+		noteToolActivity();
+		noteSessionIdleSoon();
 		closeRepositoryWatchers();
-		assert.ok(await waitFor(() => handles.size === 0), '关闭后不应留下任何句柄');
+		await new Promise((done) => setTimeout(done, 200));
+		assert.equal(harness.calls.length, 0, '关闭后排队的扫描不再执行');
+		assert.equal(repositoryOwningPath(join(root, 'alpha', 'a.ts')), null, '登记已清空');
 		assert.doesNotThrow(() => { closeRepositoryWatchers(); }, '重复收尾同样安静');
 	} finally {
-		resetHostCapabilities();
-		rmSync(root, { recursive: true, force: true });
+		reset();
+	}
+});
+
+serial('同一工作区的不同写法只登记一次', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		registerWorkspace(root.replace(/\\/g, '/'));
+		await scanRepositoriesNow();
+		assert.equal(harness.calls.length, 1, '同一工作区只扫描一次');
+	} finally {
+		reset();
+	}
+});
+
+serial('扫描失败保留上一份快照，恢复后仍走已知位置快路径', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+
+		await scanRepositoriesNow();
+		assert.equal(harness.calls[0].options.knownRepos, undefined, '首轮没有已知位置');
+
+		// 让这一轮抛错：失败不产生结果，不该被当成「这个工作区没有仓库」。
+		const failing = async () => { throw new Error('scan boom'); };
+		setRepositoryScanForTest(failing);
+		await scanRepositoriesNow();
+
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		assert.deepEqual(harness.calls.at(-1).options.knownRepos, [repo], '恢复后仍按已知位置核对，不退化成完整扫描');
+	} finally {
+		reset();
+	}
+});
+serial('首轮扫描对登记表里没有的仓库补一次结构事件', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		// 面板取到的是空工作区：登记之后、首次扫描之前工具在其中建了仓库。
+		setRepos(harness, root, [join(root, 'alpha')]);
+		registerWorkspace(root);
+		const trees = [];
+		const off = onRepositoryTreeChange((path) => { trees.push(path); });
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [root], '首轮发现登记表外的仓库要通知面板重取树');
+		// 此后两轮快照相同，不再重复通知。
+		trees.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '快照相同时不重复通知');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('没有写入标记的仓库不发内容变化通知', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const trees = [];
+		const contents = [];
+		const offTree = onRepositoryTreeChange((path) => { trees.push(path); });
+		const offContent = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		// 路径不是仓库：公共目录解析不出来，指纹为空串，结构判定因此不产生信号。
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '首轮只记基线');
+		contents.length = 0;
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '指纹不变时不报结构变化');
+		assert.deepEqual(contents, [], '没有写入标记时不发内容变化通知');
+		assert.equal(outcome.notified, false, '界面信息没有变化');
+		offTree();
+		offContent();
+	} finally {
+		reset();
+	}
+});
+serial('新建链接工作树由子节点结构指纹发现', async () => {
+	const harness = fakeScanner();
+	const temps = [];
+	try {
+		const root = mkdtempSync(join(tmpdir(), 'gg-watch-'));
+		temps.push(root);
+		const repo = join(root, 'alpha');
+		mkdirSync(repo, { recursive: true });
+		gitIn(repo, 'init', '-q', '-b', 'main');
+		gitIn(repo, 'config', 'user.email', 'w@example.com');
+		gitIn(repo, 'config', 'user.name', 'W');
+		writeFileSync(join(repo, 'a.txt'), 'one\n');
+		gitIn(repo, 'add', '-A');
+		gitIn(repo, 'commit', '-q', '-m', 'base');
+
+		setRepositoryScanForTest(harness.scan);
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const trees = [];
+		const contents = [];
+		const offTree = onRepositoryTreeChange((path) => { trees.push(path); });
+		const offContent = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [], '首轮只记基线');
+
+		// 顶层仓库路径不变，只有公共目录下多出一条工作树登记。
+		gitIn(repo, 'worktree', 'add', '-q', join(root, 'linked'), '-b', 'linked');
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(trees, [root], '工作树增删要报结构事件，让面板重取树');
+		assert.deepEqual(contents, [], '结构变化由结构事件覆盖，不再发内容变化通知');
+		offTree();
+		offContent();
+	} finally {
+		for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+		reset();
+	}
+});
+serial('扫描判定的内容变化会作废该仓库的宿主缓存', async () => {
+	const harness = fakeScanner();
+	const disposers = [];
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
+		disposers.push(...registerGgRoutes({ register() { return () => {}; } }));
+		const cache = await importHostModule('source-control/host-cache.js');
+		const params = {
+			head: 'aaa', maxCommits: 100, ordering: 'topo', showTags: true, showRemoteBranches: true,
+			showStashes: true, onlyFollowFirstParent: false, includeCommitsMentionedByReflogs: false,
+			hideRemotes: [], branches: null, remotes: [], stashes: [],
+		};
+		const value = { commits: [], head: 'aaa', tags: [], moreCommitsAvailable: false, nextSkip: 0, foreignBranches: [] };
+		await scanRepositoriesNow();
+		cache.writeGraph(repo, params, value);
+		assert.notEqual(cache.readGraph(repo, params), undefined, '写入后可命中');
+		noteFileWrite(join(repo, 'a.txt'));
+		await scanRepositoriesNow();
+		assert.equal(cache.readGraph(repo, params), undefined, '内容变化通知前作废，HEAD 未变也不回投旧值');
+	} finally {
+		for (const dispose of disposers) dispose();
+		reset();
+	}
+});
+serial('写入标记让扫描发出内容变化通知并复位退避', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		await scanRepositoriesNow();
+		contents.length = 0;
+		noteFileWrite(join(repo, 'src', 'a.ts'));
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(contents, [repo], '写入标记的仓库发内容变化通知');
+		assert.equal(outcome.notified, true);
+		// 标记随扫描消费：下一轮没有新写入就不再通知。
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(contents, [], '标记已消费');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('写入落在登记范围外时不产生标记', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		await scanRepositoriesNow();
+		contents.length = 0;
+		noteFileWrite(join('root', 'other', 'a.ts'));
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(contents, []);
+		assert.equal(outcome.notified, false);
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('无实际更新的工具调用按倍率后延扫描间隔', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		assert.equal(toolScanDelayForTest(), 40, '初值为节流窗口');
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '无更新的扫描后延');
+		assert.equal(toolScanDelayForTest(), 80, '按倍率增长');
+	} finally {
+		reset();
+	}
+});
+
+serial('退避按倍率增长并在上限处停住', () => {
+	try {
+		let delay = 3000;
+		for (let round = 0; round < 10; round += 1) delay = nextToolScanDelay(delay, false, 3000);
+		assert.equal(delay, 120_000, '后延到上限后不再增长');
+		assert.equal(nextToolScanDelay(delay, false, 3000), 120_000, '上限处保持');
+		assert.equal(nextToolScanDelay(delay, true, 3000), 3000, '有通知即回初值');
+	} finally {
+		reset();
+	}
+});
+
+serial('写入标记把退避复位到初值', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '先进入退避');
+		noteFileWrite(join(repo, 'a.ts'));
+		assert.equal(toolScanDelayForTest(), 40, '写入后复位');
+	} finally {
+		reset();
+	}
+});
+serial('工具结算时把待处理的写入标记立刻结算成一轮扫描', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		const before = harness.calls.length;
+		noteFileWrite(join(repo, 'a.ts'));
+		noteToolSettled();
+		assert.ok(await waitFor(() => harness.calls.length > before), '结算时补跑一轮扫描');
+	} finally {
+		reset();
+	}
+});
+
+serial('没有待处理写入时工具结算不排扫描', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		const before = harness.calls.length;
+		noteToolSettled();
+		await new Promise((done) => setTimeout(done, 300));
+		assert.equal(harness.calls.length, before, '没有标记时不补跑');
+	} finally {
+		reset();
+	}
+});
+serial('手动刷新把退避复位到初值', async () => {
+	const harness = fakeScanner();
+	const disposers = [];
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
+		const routes = new Map();
+		disposers.push(...registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } }));
+		await scanRepositoriesNow();
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '先进入退避');
+		// 手动刷新走 invalidateCache：那一轮取数由面板直接发起，不经过扫描。
+		await postCommand(routes.get('/dsh-source-control/gg/api'), { command: 'invalidateCache', repo });
+		assert.equal(toolScanDelayForTest(), 40, '手动刷新后复位');
+	} finally {
+		for (const dispose of disposers) dispose();
+		reset();
+	}
+});
+serial('扫描期间新到的写入标记留给下一轮', async () => {
+	const harness = fakeScanner();
+	let release = () => {};
+	const gate = new Promise((done) => { release = done; });
+	try {
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		// 首轮建立基线。
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		// 扫描卡在 gate 上时写入同一仓库：这次标记不能被本轮吞掉。
+		setRepositoryScanForTest(async (dir, options) => { await gate; return harness.scan(dir, options); });
+		const running = scanRepositoriesNow();
+		noteFileWrite(join(repo, 'a.ts'));
+		release();
+		await running;
+		setRepositoryScanForTest(harness.scan);
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(contents, [repo], '扫描期间新到的标记在下一轮仍然通知');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('扫描失败保留写入标记，重试成功后仍通知', async () => {
+	const harness = fakeScanner();
+	try {
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		noteFileWrite(join(repo, 'a.ts'));
+		setRepositoryScanForTest(async () => { throw new Error('boom'); });
+		await scanRepositoriesNow();
+		setRepositoryScanForTest(harness.scan);
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(contents, [repo], '失败的那一轮不消费标记');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('已登记的工作树与子模块的写入同样通知', async () => {
+	const harness = fakeScanner();
+	try {
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		const worktree = join(root, 'alpha-wt');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo, worktree]);
+		registerWorkspace(root);
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		noteFileWrite(join(worktree, 'a.ts'));
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(contents, [worktree], '工作树不是顶层仓库，也要按标记通知');
+		assert.equal(outcome.notified, true);
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('结算扫描后标记被清掉，不再重复通知', async () => {
+	const harness = fakeScanner();
+	try {
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		setRepositoryScanForTest(harness.scan);
+		await scanRepositoriesNow();
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		noteFileWrite(join(repo, 'a.ts'));
+		await scanRepositoriesNow();
+		noteToolSettled();
+		assert.ok(await waitFor(() => harness.calls.length >= 3, 4000), '结算补扫');
+		// 结算清理在补扫之后：再等一个合并窗口，此后标记不再产生通知。
+		await new Promise((done) => setTimeout(done, 700));
+		contents.length = 0;
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(contents, [], '已结算的标记不再重复通知');
+		assert.equal(outcome.notified, false);
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('手动刷新重排已排定的工具扫描计时器', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '先进入退避');
+		const before = harness.calls.length;
+		// 复位后按初值重排：待处理的那次扫描不必等旧的长间隔。
+		noteToolActivity();
+		resetToolScanBackoff();
+		assert.ok(await waitFor(() => harness.calls.length > before, 2000), '重排后按初值扫描');
+	} finally {
+		reset();
 	}
 });

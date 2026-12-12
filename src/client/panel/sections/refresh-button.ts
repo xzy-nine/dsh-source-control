@@ -2,7 +2,7 @@
  * 分区标题栏的刷新按钮：更改区、图形区与存储库区共用。
  */
 import React from 'react';
-import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { iconButton } from './icon-button.ts';
 
 /**

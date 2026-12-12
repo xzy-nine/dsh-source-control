@@ -13,9 +13,10 @@ import { errorText } from '../shared/error-text.ts';
 import {
 	FileTypeIcon, IconChevronDownOutlineRegular, IconChevronsUpDownOutlineRegular, IconChevronUpOutlineRegular, IconInspectOutlineRegular,
 	IconNowrapFillRegular, IconWrapFillRegular, Menu, PathLabel, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { GitGraphPanel } from './panel/index.ts';
 import { ForgeDiffView, toForgeHunks, type DiffFileState } from './diff/forge-adapter.tsx';
+import type { GapReveal } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/diff-rows.ts';
 import { SectionReach } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/section-reach.ts';
 import { diffStats } from './diff/diff-stats.ts';
 import { useDiffView } from './diff/use-diff-view.ts';
@@ -140,7 +141,7 @@ function GitGraphTab(props) {
 			{ sidebarRight: props.sidebarRightService, terminals: props.terminals }, targetSessionId, command,
 		);
 	}, [props.terminals, props.sidebarRightService]);
-	// 在系统文件管理器中定位一个路径：走宿主 Remote 的 openWorkspacePath(reveal)。
+	// 在系统文件管理器中定位一个路径：走宿主 Remote 的 desktopFiles.open(reveal)。
 	// 返回的 promise 在定位结束后兑现，供需要按完成顺序执行的调用方使用；失败一律吞掉。
 	const revealPath = React.useCallback((path: string): Promise<void> => {
 		if (typeof props.revealPath !== 'function') return Promise.resolve();
@@ -279,7 +280,7 @@ function GitDiffTab(props) {
 	const [diffData, setDiffData] = React.useState<FileDiffContent | null>(null);
 	const [loading, setLoading] = React.useState(true);
 	// forge 的 DiffFile 要展开状态、已展开的未变更行区段与行绘制观察器；单文件页各自持有。
-	const [fileState, setFileState] = React.useState<DiffFileState>({ expanded: true, revealed: false, open: new Set() });
+	const [fileState, setFileState] = React.useState<DiffFileState>({ expanded: true, revealed: false, open: new Map() });
 	const reach = React.useMemo(() => new SectionReach(), []);
 	const scrollRoot = React.useRef<HTMLDivElement | null>(null);
 	React.useEffect(() => {
@@ -288,7 +289,7 @@ function GitDiffTab(props) {
 	}, [reach]);
 	// 换文件时重置该文件的展开状态与已展开区段，避免把上一个文件的下标带过来。
 	React.useEffect(() => {
-		setFileState({ expanded: true, revealed: false, open: new Set() });
+		setFileState({ expanded: true, revealed: false, open: new Map() });
 		setFollowedSide(null);
 		// 换文件后重新与地址对齐，标题回到地址对应的一侧。
 		setShownSide(address, null);
@@ -586,13 +587,20 @@ function GitDiffTab(props) {
 	 * 上限的块切成若干小块，切分后的块数多于 `diffData.hunks.length`。按宿主块数算会让
 	 * 末尾那些区段拿不到下标、展不开。越界下标不会画出任何行，因此宁可多算。
 	 *
+	 * 全部展开按区段下标一次建表，不逐段调 `revealGap`：那个函数每次调用都复制整份映射，逐段调用
+	 * 的复制量按平方增长，区段多时阻塞主线程。
+	 *
 	 * @returns 无。
 	 */
 	const toggleGaps = React.useCallback((): void => {
 		setFileState((previous) => {
-			if (previous.open.size > 0) return { ...previous, open: new Set() };
+			if (previous.open.size > 0) return { ...previous, open: new Map() };
 			const count = diffData === null ? 0 : toForgeHunks(diffData).length + 1;
-			return { ...previous, open: new Set(Array.from({ length: count }, (_, at) => at)) };
+			const all: GapReveal = { top: Number.POSITIVE_INFINITY, bottom: 0 };
+			const open: ReadonlyMap<number, GapReveal> = new Map(
+				Array.from({ length: count }, (_, at): [number, GapReveal] => [at, all]),
+			);
+			return { ...previous, open };
 		});
 	}, [diffData]);
 	/**
@@ -1047,15 +1055,19 @@ export function apply(ctx) {
 	/** 在系统文件管理器中定位一个路径；宿主不具备桌面能力时返回 false。 */
 	const revealPath = async (path: string): Promise<boolean> => {
 		try {
-			const remote = ctx.get?.('remote') as { session?: { openWorkspacePath?: (request: { path: string; action?: string }) => Promise<{ ok?: boolean }> } } | undefined;
-			const session = remote?.session;
-			if (session === undefined || typeof session.openWorkspacePath !== 'function') {
+			const remote = ctx.get?.('remote') as { desktopFiles?: { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ ok?: boolean; value?: { opened: true }; error?: { code?: string } }> } } | undefined;
+			const desktopFiles = remote?.desktopFiles;
+			if (desktopFiles === undefined || typeof desktopFiles.open !== 'function') {
 				logClient('W', 'open-in-app', `宿主未提供文件管理器能力，无法定位路径 ${path}`);
 				return false;
 			}
-			const result = await session.openWorkspacePath({ path, action: 'reveal' });
-			if (result.ok !== true) logClient('W', 'open-in-app', `宿主拒绝在文件管理器中打开路径 ${path}`);
-			return result.ok === true;
+			const answer = await desktopFiles.open({ path, action: 'reveal' }, new AbortController().signal);
+			if (answer.ok === true) {
+				logClient('I', 'open-in-app', `已在文件管理器中打开路径 ${path}`);
+				return true;
+			}
+			logClient('W', 'open-in-app', `宿主拒绝在文件管理器中打开路径 ${path}：${answer.error?.code ?? 'unknown'}`);
+			return false;
 		} catch (error) {
 			logClient('W', 'open-in-app', `在文件管理器中打开路径失败 ${path}：${errorText(error)}`);
 			return false;
@@ -1110,11 +1122,11 @@ export function apply(ctx) {
 }
 
 /*
- * `remote` 与 `remote.session` 是宿主 Remote 命名空间，"在文件管理器中打开"走它。
- * 两项都要：Cordis 会按 inject 列表校验嵌套属性访问（`ctx.get('remote').session`），
- * 缺一项会抛 `cannot get property "remote.session" without inject`。
+ * `remote` 与 `remote.desktopFiles` 是宿主 Remote 命名空间，"在文件管理器中打开"走它。
+ * 两项都要：Cordis 会按 inject 列表校验嵌套属性访问（`ctx.get('remote').desktopFiles`），
+ * 缺一项会抛 `cannot get property "remote.desktopFiles" without inject`。
  */
-export const inject = ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote.session'];
+export const inject = ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote.desktopFiles'];
 export { __forgeAdapter } from './diff/forge-adapter.tsx';
 /**
  * 合并视图与分段轨道的可测面。

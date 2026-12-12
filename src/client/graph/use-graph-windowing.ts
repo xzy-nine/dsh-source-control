@@ -57,7 +57,7 @@ export interface UseGraphWindowingOptions {
 /** 滚动窗口化的返回值。 */
 export interface UseGraphWindowingResult {
 	/** 滚动容器。 */
-	readonly graphRef: React.MutableRefObject<HTMLDivElement | null>;
+	readonly graphRef: React.RefObject<HTMLDivElement | null>;
 	/** 行偏移表；`offsets[i]` 是第 i 行的顶部位置。 */
 	readonly offsets: Float64Array;
 	/** 应挂载的行区间，左闭右开。 */

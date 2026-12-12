@@ -17,7 +17,7 @@ export interface RefreshGateOptions {
 	/** 是否启用；关闭时不订阅。 */
 	readonly enabled: boolean;
 	/** 进行中的操作记录；目标仓库忙时挂起刷新。 */
-	readonly busyRef: React.MutableRefObject<readonly BusyEntry[]>;
+	readonly busyRef: React.RefObject<readonly BusyEntry[]>;
 }
 
 /** 调度器的入参。 */

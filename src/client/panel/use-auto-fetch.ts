@@ -38,7 +38,7 @@ export interface UseAutoFetchOptions {
 	/** 抓取间隔（秒）。 */
 	readonly periodSeconds: number;
 	/** 进行中的操作记录；目标仓库忙时等待。 */
-	readonly busyRef: React.MutableRefObject<readonly BusyEntry[]>;
+	readonly busyRef: React.RefObject<readonly BusyEntry[]>;
 	/** 执行一次抓取；返回引用是否发生变化。 */
 	readonly fetch: (path: string) => Promise<boolean>;
 	/**

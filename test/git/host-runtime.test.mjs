@@ -255,7 +255,7 @@ serial('读取与监视都落到 ctx.fs', async () => {
 });
 
 serial('seam 的监视不提供名字与类型：回调据此给出 null', async () => {
-	// 这一条是 repo-watcher 判定的前提：名字为 null 时它走「核对结构状态」那条分支。
+	// 回调契约的一部分：宿主监视后端不给名字与类型，两处按 null 上报。
 	const { service: fs } = fakeFs();
 	let captured = null;
 	const withWatch = {

@@ -51,7 +51,7 @@ export interface RepoCommandDeps {
 	/** 面板状态写入器：导出失败时报告。 */
 	readonly setState: React.Dispatch<React.SetStateAction<PanelState>>;
 	/** 重扫标志：克隆命令写入终端后置位。 */
-	readonly rescanPending: React.MutableRefObject<boolean>;
+	readonly rescanPending: React.RefObject<boolean>;
 	/** 写入设置。 */
 	readonly setSettings: (next: Settings) => void;
 }

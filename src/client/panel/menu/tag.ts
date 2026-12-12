@@ -2,7 +2,7 @@
  * 标签类操作：检出、从标签创建分支、复制标签名、删除。
  */
 import { checkoutCommit, createBranch, deleteTag } from '../../api/index.ts';
-import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { checkoutFailureText } from '../git-messages.ts';
 import { dangerConfirmItem, runHistory, tagItem, tagTargets, textThenRun, titledItem, type MenuBuilders } from './shared.ts';
 

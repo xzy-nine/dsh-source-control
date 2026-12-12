@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { errorText } from '../shared/error-text.js';
 import { listRepoLocationWorkspaces, readRepoLocations, writeRepoLocations } from './state-store.js';
 import { logDebug } from './logger.js';
-import { watchRepositories, watchWorkspace } from './repo-watcher.js';
+import { registerRepositories, registerWorkspace } from './repo-watch-registry.js';
 import { foreignWorktreeBranches, readWorktrees, resolveGitCommonDir } from './worktree-branches.js';
 import {
 	claimId, dedupeCandidates, discoveryLimitsOf, gitEntryOf, hasGitEntry, nodeId, subdirectories,
@@ -291,8 +291,8 @@ export async function primeCachedWorkspaces(): Promise<void> {
 			const known = readRepoLocations(root).map((repo) => repo.path);
 			if (known.length === 0) continue;
 			const result = await discoverRepositories(root, { knownRepos: known, shallow: true });
-			watchRepositories(result.nodes.filter((node) => node.kind === 'repo').map((node) => node.path));
-			watchWorkspace(root);
+			registerRepositories(result.nodes.filter((node) => node.kind === 'repo').map((node) => node.path));
+			registerWorkspace(root);
 		} catch (error) {
 			logDebug('repo', `预扫工作区失败，不影响后续请求：${root}：${errorText(error)}`);
 		}

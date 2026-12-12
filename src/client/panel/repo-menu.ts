@@ -4,7 +4,7 @@
  * 两项都直接组装菜单项与执行体，不持有 React 状态；状态与回调由面板传入。
  */
 import { checkoutBranch, fetchRepo, initSubmodule, logClient, removeWorktree, restoreFullHistory, throwIfError } from '../api/index.ts';
-import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives';
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import type { ContextMenuItem } from '../ui/context-menu.ts';
 import { addBusy, isRepoBusy, removeBusy } from './busy.ts';
 import { checkoutFailureText } from './git-messages.ts';

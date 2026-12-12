@@ -4,7 +4,7 @@
 import React from 'react';
 import {
 	Button, Checkbox,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { RemoteRefIcon, TagRefIcon } from '../ui/ref-icons.ts';
 import { GitGraphIcon } from '../ui/plugin-icon.ts';
 import type { RefItem } from '../shared/types.ts';

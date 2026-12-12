@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as zodStub from 'zod';
 
 /* 本文件的用例必须串行执行：用例逐个覆写浏览器全局并求值产物 */
 
@@ -75,31 +76,6 @@ function loadBundle() {
 		},
 	});
 	/*
-	 * zod 的平台模块桩：forge 在载入时为一个记录模块声明 schema，因此每个构造器
-	 * 都返回一个可继续链式调用、也可当 schema 用的对象。产物在没有该模块的数据时不解析
-	 * 任何东西，这里只需让模块体跑通。
-	 */
-	const zodStub = (() => {
-		const schema = () => {
-			const self = {
-				shape: { source: {}, comment: {} },
-				optional: () => self, nullable: () => self, default: () => self,
-				extend: () => self, array: () => self, int: () => self, positive: () => self,
-				readonly: () => self, describe: () => self,
-				parse: (value) => value, safeParse: (value) => ({ success: true, data: value }),
-			};
-			return self;
-		};
-		const base = new Proxy({}, {
-			get: (_target, name) => {
-				if (name === '__esModule') return false;
-				if (name === 'z') return base;
-				return (..._args) => schema();
-			},
-		});
-		return base;
-	})();
-	/*
 	 * 快照 store 的平台模块桩：产物只用到 createSnapshotStore，取快照与订阅按最小面给出。
 	 * 每个 store 是一个持有当前值的对象，订阅者集合随订阅增减。
 	 */
@@ -125,7 +101,7 @@ function loadBundle() {
 			if (name === 'react-dom/client') return { createRoot: () => ({ render: () => {}, unmount: () => {} }) };
 			if (name === 'zod') return zodStub;
 			if (name === '@deepseek-ai/dsh-client-store') return clientStore;
-			if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives;
+			if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives;
 			throw new Error(`未预期的外部模块请求：${name}`);
 		});
 	};
@@ -159,7 +135,7 @@ test('产物包络注册为包名并只请求平台模块表内的模块', () =>
 		'zod', '@tanstack/react-virtual',
 		'@deepseek-ai/dsh-client-store',
 		'@deepseek-ai/dsh-client-ui-slots',
-		'@deepseek-ai/dsh-client-ui-primitives',
+		'@deepseek-ai/dsh-client-ui-primitives/client',
 		'@deepseek-ai/dsh-client-ui-dockkit',
 	];
 	const restore = snapshotGlobals();
@@ -171,7 +147,7 @@ test('产物包络注册为包名并只请求平台模块表内的模块', () =>
 		}
 		assert.ok(requested.includes('react'), '产物应请求 react');
 		assert.ok(requested.includes('@deepseek-ai/dsh-client-store'), '产物应请求 client-store');
-		assert.ok(requested.includes('@deepseek-ai/dsh-client-ui-primitives'), '产物应请求 ui-primitives');
+		assert.ok(requested.includes('@deepseek-ai/dsh-client-ui-primitives/client'), '产物应请求 ui-primitives');
 	} finally {
 		restore();
 	}
@@ -189,7 +165,7 @@ test('apply 注册右侧栏页类型与 header 入口', () => {
 	try {
 	const { client } = loadBundle();
 	assert.equal(typeof client.apply, 'function', '入口应导出 apply');
-	assert.deepEqual(client.inject, ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote.session']);
+	assert.deepEqual(client.inject, ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote.desktopFiles']);
 	const registered = [];
 	const effects = [];
 	const slots = {

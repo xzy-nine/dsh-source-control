@@ -29,7 +29,7 @@ function menuSources() {
  * 取 devDependencies 里固定的那一份安装产物：本仓库与 CI 都装同一版本，导出名以它为准。
  * 源码检出只在开发机的上级目录里才有，按它断言会让 CI 上静默跳过。
  */
-const PRIMITIVES_TYPES = join(root, 'node_modules', '@deepseek-ai', 'dsh-client-ui-primitives', 'lib', 'types');
+const PRIMITIVES_TYPES = join(root, 'node_modules', '@deepseek-ai', 'dsh-client-ui-primitives', 'lib', 'types', 'client');
 const PRIMITIVES_INDEX = join(PRIMITIVES_TYPES, 'index.d.ts');
 const PRIMITIVES_ICONS = join(PRIMITIVES_TYPES, 'icons', 'index.d.ts');
 
@@ -68,7 +68,7 @@ function primitivesExports() {
 function importedNames(file) {
 	const source = readFileSync(file, 'utf8');
 	const names = [];
-	for (const block of source.matchAll(/import\s*(?:type\s*)?\{([^}]+)\}\s*from\s*'@deepseek-ai\/dsh-client-ui-primitives'/g)) {
+	for (const block of source.matchAll(/import\s*(?:type\s*)?\{([^}]+)\}\s*from\s*'@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?'/g)) {
 		for (const piece of block[1].split(',')) {
 			const name = piece.trim().replace(/^type\s+/, '');
 			if (name !== '') names.push(name);

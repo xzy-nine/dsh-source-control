@@ -5,7 +5,7 @@ import React from 'react';
 import {
 	IconArchiveOutlineRegular, IconChevronDownOutlineRegular,
 	IconEllipsisOutlineRegular, IconEnhanceOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives';
+} from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { RepoIcon } from '../ui/ref-icons.ts';
 import { GitGraphIcon } from '../ui/plugin-icon.ts';
 import type { RepoNode, RepoSync } from '../shared/types.ts';

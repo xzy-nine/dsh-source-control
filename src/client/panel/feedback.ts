@@ -10,7 +10,7 @@
  */
 import React from 'react';
 import { errorText } from '../../shared/error-text.ts';
-import { Button, Checkbox, fileSizeText, Input, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Checkbox, fileSizeText, Input, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { loadFeedbackInfo, logClient, submitFeedback } from '../api/index.ts';
 import type { FeedbackInfo, FeedbackType } from '../api/index.ts';
 import { showMessage, showMessageWithLinks } from '../ui/dialog.ts';

@@ -2,7 +2,7 @@
   "note": "当前已接受的重复；只允许调低。调高须先确认无法消除，并在提交信息里说明理由。",
   "minLines": 2,
   "minTokens": 20,
-  "count": 24,
+  "count": 23,
   "fingerprints": [
     "src/client/api/remotes.ts|src/client/panel/use-remote-sync.ts|3|fc1943bf4f7849c7",
     "src/client/diff/merge-view.ts|src/client/panel/settings-rows.ts|5|036432cfef38d4ad",
@@ -22,7 +22,6 @@
     "src/client/panel/settings-rows.ts|src/client/panel/settings-rows.ts|5|893832d45c3a21c6",
     "src/client/panel/settings.ts|src/client/panel/use-repo-commands.ts|2|8a851bbfd88b520d",
     "src/client/panel/use-commit-selection.ts|src/client/panel/use-repo-commands.ts|5|5f334275ad8b1df8",
-    "src/client/ui/native-open.ts|src/source-control/repo-watcher.ts|3|aaf130d33c701b86",
     "src/source-control/api/history.ts|src/source-control/api/state.ts|7|c4fb9c0c3c4d1d4c",
     "src/source-control/api/misc.ts|src/source-control/api/misc.ts|3|0036b292e4abf834",
     "src/source-control/api/repos.ts|src/source-control/repo-discovery.ts|1|0eaf1ea84f8fa111",

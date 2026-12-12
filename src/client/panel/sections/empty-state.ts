@@ -5,7 +5,7 @@
  * 由这里说明原因并给出唯一的下一步动作。
  */
 import React from 'react';
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import css from '../../css/sections.module.css';
 import { cx } from '../../css/cx.ts';
 

@@ -9,7 +9,11 @@ import { errorText } from '../shared/error-text.js';
 import { onRepositoryWrite } from './git-exec.js';
 import { AI_COMMIT_PROMPTS, fillPrompt } from './ai-commit-prompts.js';
 import { clearDiscoveryCache } from './repo-discovery.js';
-import { closeRepositoryWatchers, muteRepositoryEvents, noteContextTouch, onRepositoryTreeChange, onRepositoryWorktreeChange } from './repo-watcher.js';
+import { invalidateRepo } from './host-cache.js';
+import {
+	closeRepositoryWatchers, noteFileWrite, noteSessionIdleSoon, noteToolActivity, noteToolSettled,
+	onRepositoryTreeChange, onRepositoryWorktreeChange,
+} from './repo-watcher.js';
 import { isRepoRoot } from './worktree-branches.js';
 import { logError, logInfo, logWarn } from './logger.js';
 import { recordCommandCost } from './api/cost.js';
@@ -336,53 +340,122 @@ function getAgentDefaultSelection(getAgentDefaultModel?: () => unknown): { provi
 }
 
 /**
- * 订阅上下文里的文件写入与删除事件，把已解析的目标路径折算成「哪个仓库变了」。
+ * 旁听一个上下文事件；事件或 `ctx` 缺失时安静跳过。
  *
- * 三个 `*-intent` 是 waterfall：本插件只旁听并原样 `next()`，不接管决定。目标路径已由
- * `ctx.fs` 解析，判定归属不需要任何文件系统读。
- *
- * `ctx` 缺失或事件未提供时不订阅：这类部署只能靠目录句柄与兜底轮询。
+ * 部署是否提供某个事件由宿主版本决定，缺一个事件不该让路由登记整体失败。
  *
  * @param ctx - cordis 上下文；测试可传最小面。
- * @returns 取消订阅；无可订阅事件时为 null。
+ * @param event - 事件名。
+ * @param listener - 该事件的回调。
+ * @returns 取消订阅。
  */
-function registerContextTouches(ctx: ContextTouchesLike | undefined): () => void {
+function subscribeQuietly<K extends keyof ToolEventMap>(
+	ctx: ToolEventsLike | undefined,
+	event: K,
+	listener: ToolEventMap[K],
+): () => void {
 	if (ctx === undefined || typeof ctx.on !== 'function') return () => {};
-	const on = ctx.on.bind(ctx);
-	const disposers: Array<() => void> = [];
-	/** 取事件目标里的展示路径；形状不符时返回空串。 */
-	const pathOf = (target: unknown): string => {
-		const value = (target as { displayPath?: unknown } | null | undefined)?.displayPath;
-		return typeof value === 'string' ? value : '';
-	};
-	/** 旁听一个事件：拿到路径后原样转交下一个监听者，不接管决定。 */
-	const listen = (event: string): void => {
-		const off = on(event, (target, _actor, next) => {
-			const path = pathOf(target);
-			if (path !== '') noteContextTouch(path);
-			return next();
-		});
-		if (typeof off === 'function') disposers.push(off);
-	};
-	for (const event of ['fs/write-intent', 'fs/edit-intent', 'fs/delete-intent']) {
-		try {
-			listen(event);
-		} catch {
-			/* 该部署没有这个事件：跳过 */
-		}
+	try {
+		const off = ctx.on(event, listener);
+		return typeof off === 'function' ? off : () => {};
+	} catch {
+		return () => {};
 	}
+}
+
+/**
+ * 订阅文件写入意图，把已解析的目标路径折算成「这个仓库刚被写过」。
+ *
+ * 三个 `*-intent` 是 waterfall：本插件只旁听并原样 `next()`，不接管决定。目标路径已由 `ctx.fs`
+ * 解析，判定归属不需要任何文件系统读。写入事件是唯一能证明内容真的变了的信号，因此它直接触发
+ * 扫描并复位退避。
+ *
+ * @param ctx - cordis 上下文；测试可传最小面。
+ * @returns 取消订阅。
+ */
+function registerFileWrites(ctx: ToolEventsLike | undefined): () => void {
+	const listener: FileIntentListener = (target, _actor, next) => {
+		const path = (target as { displayPath?: unknown } | null | undefined)?.displayPath;
+		if (typeof path === 'string' && path !== '') noteFileWrite(path);
+		return next();
+	};
+	const disposers = [
+		subscribeQuietly(ctx, 'fs/write-intent', listener),
+		subscribeQuietly(ctx, 'fs/edit-intent', listener),
+		subscribeQuietly(ctx, 'fs/delete-intent', listener),
+	];
 	return () => { for (const off of disposers) off(); };
 }
 
-/** 上下文事件订阅的最小面：只要求 `on`。 */
-interface ContextTouchesLike {
-	on(
-		event: string,
-		listener: (target: unknown, actor: unknown, next: () => unknown) => unknown,
-	): (() => void) | void;
+/**
+ * 订阅工具调用结算，把任意一次顶层工具调用折算成「仓库可能已变」。
+ *
+ * `tools/result` 是 emit：嵌套调用按 `exec.parent.token` 冒泡到顶层，因此只对 `parent` 缺失的那次
+ * 结算计数，一个程序化调用树只算一次。节流与扫描由 `repo-watcher.ts` 承担。
+ *
+ * @param ctx - cordis 上下文；测试可传最小面。
+ * @returns 取消订阅。
+ */
+function registerToolActivity(ctx: ToolEventsLike | undefined): () => void {
+	return subscribeQuietly(ctx, 'tools/result', (exec) => {
+		if (exec.parent?.token !== undefined) return;
+		noteToolActivity();
+		// 写入意图发生在落盘之前，结算时补一轮，编辑类工具的结果立刻可见。
+		noteToolSettled();
+	});
 }
 
-export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDeps, ctx?: ContextTouchesLike): Array<() => void> {
+/**
+ * 订阅回合结束边界，在其后静默判定成立时做一次全局刷新。
+ *
+ * `agent/turn-stopping` 是 serial，每个回合一次；静默判定与重置在 `repo-watcher.ts` 里。
+ *
+ * @param ctx - cordis 上下文；测试可传最小面。
+ * @returns 取消订阅。
+ */
+function registerSessionIdle(ctx: ToolEventsLike | undefined): () => void {
+	return subscribeQuietly(ctx, 'agent/turn-stopping', () => { noteSessionIdleSoon(); });
+}
+
+/** 工具执行对象的最小面：只关心它是否为嵌套调用。 */
+interface ToolExecLike {
+	/** 外层程序化调用；顶层结算时缺失。 */
+	readonly parent?: { readonly token?: unknown; readonly environment?: unknown };
+}
+
+/** 文件写入意图的 waterfall 参数：已解析的目标、发起者与下游决定。 */
+type FileIntentListener = (target: unknown, actor: unknown, next: () => unknown) => unknown;
+
+/** 本插件旁听的五个事件及其回调形状。 */
+export interface ToolEventMap {
+	'tools/result': (exec: ToolExecLike) => void;
+	'agent/turn-stopping': () => void;
+	'fs/write-intent': FileIntentListener;
+	'fs/edit-intent': FileIntentListener;
+	'fs/delete-intent': FileIntentListener;
+}
+
+/**
+ * 事件订阅的最小面：只声明本插件旁听的事件，返回取消订阅（宿主未给时为空）。
+ *
+ * 事件名收成 `keyof ToolEventMap` 而不是 `string`：宿主 `Context.on` 的事件表里没有这五个
+ * 事件，传 `ctx` 时由 {@link asToolEvents} 收拢一次。
+ */
+export interface ToolEventsLike {
+	on(event: string, listener: (...args: never[]) => unknown): (() => void) | undefined;
+}
+
+/**
+ * 把宿主上下文收拢成本插件的事件订阅面。
+ *
+ * @param ctx - cordis 上下文。
+ * @returns 事件订阅面。
+ */
+export function asToolEvents(ctx: unknown): ToolEventsLike {
+	return ctx as ToolEventsLike;
+}
+
+export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDeps, ctx?: ToolEventsLike): Array<() => void> {
 	const disposers: Array<() => void> = [];
 
 	/**
@@ -417,19 +490,20 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 		);
 	};
 
-	logInfo('source-control', '开始登记仓库监视：写事件、上下文事件、结构变化与事件流');
+	logInfo('source-control', '开始登记仓库监视：写事件、工具调用结算、会话空闲、结构变化与事件流');
 
 	// 仓库写操作（含别的会话、别的工作区与外部进程触发的）推给所有面板。
 	// 两个影响面都要广播：面板无论哪种写都要重取工作区，影响面只决定宿主作废哪些缓存。
-	// 同时进入自触发静音：写命令自己产生的目录事件不该再触发一轮刷新。
-	disposers.push(onRepositoryWrite((repo) => {
-		muteRepositoryEvents(repo);
-		broadcastRepositoryWrite(repo);
-	}));
+	disposers.push(onRepositoryWrite((repo) => { broadcastRepositoryWrite(repo); }));
 
-	// 上下文事件：agent 经 `ctx.fs` 的写入与删除直接给出已解析的路径，零文件系统读。
-	// 这是「工作区内文件被改动」的主要发现路径。
-	disposers.push(registerContextTouches(ctx));
+	// 文件写入意图：写入已落地，立即扫描并复位退避。
+	disposers.push(registerFileWrites(ctx));
+
+	// 工具调用结算：任何顶层工具调用都可能改动了工作区文件，按当前间隔重取仓库树。
+	disposers.push(registerToolActivity(ctx));
+
+	// 回合结束边界：静默判定成立即做一次全局刷新，覆盖工具调用节流窗口之外的改动。
+	disposers.push(registerSessionIdle(ctx));
 
 	// 工作树登记、子模块目录与 `.gitmodules` 的变化推给所有面板：这类变化不经过执行层。
 	disposers.push(onRepositoryTreeChange((repo) => {
@@ -438,8 +512,16 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 		broadcastRepositoryTree(repo);
 	}));
 
-	// 仓库内容或引用变化（目录句柄发现）：与写事件同一条通道，客户端按仓库过滤后重载。
-	disposers.push(onRepositoryWorktreeChange((repo) => { broadcastRepositoryWrite(repo); }));
+	/*
+	 * 仓库内容或引用变化：与写事件同一条通道，客户端按仓库过滤后重载。
+	 *
+	 * 通知前作废该仓库的宿主缓存：扫描不经过执行层，没有写事件那条自动作废路径；只改引用的操作
+	 * （`git tag`、`git branch -f`）HEAD 不变，缓存键相同，不作废会把旧标签回投。
+	 */
+	disposers.push(onRepositoryWorktreeChange((repo) => {
+		invalidateRepo(repo);
+		broadcastRepositoryWrite(repo);
+	}));
 	disposers.push(closeRepositoryWatchers);
 	logInfo('source-control', '仓库监视已登记，正在注册事件流与命令路由');
 

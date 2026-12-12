@@ -10,7 +10,7 @@ import { clampSeconds, isCacheExpired, CLEANUP_PERIOD_SECONDS_DEFAULT, CLEANUP_P
 /** 缓存清理的入参。 */
 export interface UseCacheCleanupOptions {
 	/** 时间戳缓存：提交哈希 -> 写入时间。 */
-	readonly stamps: React.MutableRefObject<ReadonlyMap<string, number>>;
+	readonly stamps: React.RefObject<ReadonlyMap<string, number>>;
 	/** 丢弃一批哈希对应的缓存。 */
 	readonly drop: (hashes: readonly string[]) => void;
 	/** 清理周期（秒）。 */

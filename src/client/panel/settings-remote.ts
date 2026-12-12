@@ -2,7 +2,7 @@
  * 远程仓库配置区与 SSH 状态说明。
  */
 import React from 'react';
-import { SegmentedControl, Button, IconEditOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { SegmentedControl, Button, IconEditOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { showConfirmation, showMessage } from '../ui/dialog.ts';
 import { remoteHostOf, remoteProtocolSlot, toHttpsRemoteUrl, toSshRemoteUrl } from '../git/remote-url.ts';
 import type { RemoteProtocolSlot } from '../git/remote-url.ts';

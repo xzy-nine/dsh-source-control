@@ -1,109 +1,156 @@
 /**
- * 仓库变化监视：上下文事件为主，目录句柄为辅。
+ * 仓库变化监视：工具调用节流扫描与会话空闲全局刷新。
  *
- * 三个来源，按代价从低到高：
- * - 上下文事件（`fs/write-intent` 等，由 `routes.ts` 转发进来）：已解析的目标路径，零文件系统读，
- *   覆盖 agent 自身经 `ctx.fs` 的全部写入。
- * - 仓库级句柄：每个仓库只挂 git 目录一层（链接工作树再挂一个公共目录）。直下文件覆盖暂存、
- *   提交、检出、抓取、重置、合并、变基与 `pack-refs`。
- * - 工作区级句柄：只挂工作区根一层，只在直接子项增删时探测它是不是仓库。
+ * 三个触发源：
+ * - 工具调用结算：节流窗口内只排一次仓库树浅层重取。
+ * - 会话空闲：回合结束边界之后静默一段时间，做一次全局刷新。
+ * - 手动刷新：面板的重扫与主动刷新直接取数，不经过本模块。
  *
- * 句柄总数因此是「仓库数 + 工作区数」，不随目录树规模增长。代价是只改子目录内引用文件的操作
- * （`git tag`、`git branch -f`）与更深层新建的仓库不被即时发现，由兜底轮询覆盖。
+ * 扫描只核对已知仓库位置：每个仓库一次 `.git` 探测，不列目录，成本随仓库数增长而不随目录树
+ * 规模增长。距上次完整扫描超过 `FULL_SCAN_INTERVAL_MS`、已知位置为空或调用方要求完整扫描时，
+ * 枚举目录以发现新建的仓库。
+ *
+ * 顶层仓库路径不变的仓库另核一次子节点结构指纹：链接工作树与子模块的增删不改变顶层路径，
+ * 只比路径发现不了它们。
+ *
+ * 扫描实现由调用方注入（`setRepositoryScan`），本模块因此不依赖发现层；登记表在
+ * `repo-watch-registry.ts`，发现层与手动重扫都经它登记目标。两条依赖因此都是单向的。
+ *
+ * 不经本进程 agent 的改动（编辑器保存、终端里的 git 命令）没有事件来源，由面板的兜底轮询与
+ * 手动刷新覆盖。
  */
-import { join } from 'node:path';
 import { errorText } from '../shared/error-text.js';
-import { nodeId, shouldPruneDirectory } from './repo-node.js';
-import { listDirAt, probePathAt, watchDirAt, type DirChangeListener } from './host-runtime.js';
-import { gitCommonDirOf, gitDirAt } from './worktree-branches.js';
-import { logDebug, logInfo, logWarn } from './logger.js';
 import { createListenerSet, subscribeIn } from '../shared/listener-set.js';
+import { join } from 'node:path';
+import { logDebug, logInfo } from './logger.js';
+import { nodeId } from './repo-node.js';
+import { listDirAt, statAt } from './host-runtime.js';
+import { repoLayout } from './repo-facts.js';
+import {
+	clearRegistry, registeredRepositories, registeredWorkspaces,
+	repositoryCount, repositoryOwningPath, workspaceCount,
+} from './repo-watch-registry.js';
 
-/** 一次仓库变化的合并窗口（毫秒）：一次 git 操作会连续产生多次目录事件。 */
+/** 工具调用触发的扫描初时间隔（毫秒）。 */
+const TOOL_SCAN_THROTTLE_MS = 3000;
+
+/** 连续无通知时扫描间隔的增长倍率。 */
+const TOOL_SCAN_BACKOFF_FACTOR = 2;
+
+/** 扫描间隔的后延上限（毫秒）：与兜底轮询的默认间隔一致。 */
+const TOOL_SCAN_BACKOFF_MAX_MS = 120_000;
+
+/** 会话空闲判定所需的静默时长（毫秒）。 */
+const SESSION_IDLE_DELAY_MS = 5000;
+
+/** 持续工作时的全局刷新保底间隔（毫秒）。 */
+const SESSION_WORK_IDLE_MS = 30_000;
+
+/** 两次完整扫描的最小间隔（毫秒）。 */
+const FULL_SCAN_INTERVAL_MS = 600_000;
+
+/** 单个仓库内容变化通知的合并窗口（毫秒）：一次写操作会连续标记同一仓库多次。 */
 const REPO_COALESCE_MS = 250;
 
-/** 工作区级监视的事件合并窗口（毫秒）。 */
-const WORKSPACE_COALESCE_MS = 400;
-
-/** 监视句柄出错后重新挂载的延迟（毫秒）。 */
-const REARM_MS = 1000;
-
-/** 同时监视的仓库数上限；超出按登记顺序淘汰最早的。 */
-const MAX_WATCHED_REPOS = 32;
-
-/** 同时监视的工作区数上限；超出按登记顺序淘汰最早的。 */
-const MAX_WATCHED_WORKSPACES = 8;
+/** 定时器句柄。 */
+type Timer = ReturnType<typeof setTimeout>;
 
 /**
- * 工作区核对的探测层数。
+ * 工作区扫描的实现：给出工作区根与取数选项，返回顶层仓库路径。
  *
- * 句柄只给「这个目录变了」而不给名字，因此目录内再建的仓库需要下探一层才能看到。
- * 更深的层需要手动重扫。
+ * 返回 null 表示这一轮扫描失败，调用方保留上一份快照。
  */
-const WORKSPACE_PROBE_DEPTH = 2;
+export type WorkspaceScanner = (
+	root: string,
+	options: { readonly shallow: boolean; readonly fullScan: boolean; readonly knownRepos?: readonly string[] },
+) => Promise<{ readonly nodes: ReadonlyArray<{ readonly kind: string; readonly path: string }> }>;
 
-/**
- * 自触发静音的恢复延迟（毫秒）。
- *
- * 插件自己执行写命令时产生的目录事件不该再触发一轮刷新：写命令的调用方已经在收尾后作废缓存
- * 并重载。命令结束后再静音一小段时间，覆盖文件系统事件的滞后投递。
- */
-const SELF_WRITE_GRACE_MS = 1500;
+/** 一轮扫描的结果。 */
+export interface ToolScanOutcome {
+	/** 仓库集合发生变化的仓库路径。 */
+	readonly changed: readonly string[];
+	/** 是否发过结构或内容通知。 */
+	readonly notified: boolean;
+}
 
-/** 仓库变化订阅者：参数为仓库路径。 */
+/** 仓库内容变化订阅者：参数为仓库路径。 */
 const worktreeListeners = createListenerSet<(repo: string) => void>();
 
 /** 结构变化订阅者：仓库树里可能多出或少掉节点。 */
 const treeListeners = createListenerSet<(repo: string) => void>();
 
-/** 一个已挂的目录监视：关闭函数。 */
-type WatchCloser = () => Promise<void>;
+/** 工作区标识 -> 上次扫描到的顶层仓库路径。 */
+const workspaceSnapshots = new Map<string, string[]>();
 
-/** 一个仓库的监视状态。 */
-interface RepoWatch {
-	/** 仓库路径，保持登记时的写法。 */
-	readonly repo: string;
-	/** git 公共目录：结构标记按它探测。 */
-	readonly commonDir: string;
-	/** 目录 -> 关闭函数；通常只有 git 目录一个。 */
-	readonly closers: Map<string, WatchCloser>;
-	/** 上次核对到的结构标记：`worktrees` 与 `modules` 是否存在。 */
-	structure: string;
-	/** 上次核对到仓库根下是否有 `.gitmodules`。 */
-	gitmodules: boolean;
+/** 仓库标识 -> 上次核对到的子节点结构指纹。 */
+const repoStructures = new Map<string, string>();
+
+/** 仓库标识 -> 合并中的内容变化通知。 */
+const repoPending = new Map<string, Timer>();
+
+/** 上一轮扫描已通知过的仓库标识；会话空闲据此只通知扫描看不到的条目。 */
+const lastScanned = new Set<string>();
+
+/** 仓库标识 -> 尚未被结算扫描消费的写入标记。 */
+const touchedRepos = new Map<string, TouchMark>();
+
+/** 写入标记的当前批次；结算补扫把它推进一格。 */
+let touchEpoch = 0;
+
+/**
+ * 一个仓库的写入标记。
+ *
+ * 写入意图早于落盘，因此标记要活到「写入完成之后的那次结算扫描」：批次晚于结算点的标记保留，
+ * 扫描期间新到的标记也保留。
+ */
+interface TouchMark {
+	/** 记下标记时的批次。 */
+	readonly epoch: number;
+	/** 已发过内容通知，结算扫描清掉它。 */
+	settled: boolean;
 }
 
-/** 仓库标识 -> 监视状态。 */
-const watchedRepos = new Map<string, RepoWatch>();
+/** 工具调用扫描的当前间隔（毫秒）；连续无实际更新时按倍率增长。 */
+let toolScanDelayMs = TOOL_SCAN_THROTTLE_MS;
 
-/** 仓库标识 -> 合并定时器。 */
-const repoPending = new Map<string, ReturnType<typeof setTimeout>>();
+/** 工具调用扫描的节流窗口（毫秒）。 */
+let toolScanThrottleMs = TOOL_SCAN_THROTTLE_MS;
 
-/** 一个工作区的监视状态。 */
-interface WorkspaceWatch {
-	/** 工作区根路径，保持登记时的写法。 */
-	readonly root: string;
-	/** 根目录句柄；挂载完成前为 null。 */
-	handle: WatchCloser | null;
-	/** 直接子目录句柄：目录 -> 关闭函数；已是仓库的子目录不在此列（它们有自己的句柄）。 */
-	readonly children: Map<string, WatchCloser>;
-	/** 合并定时器。 */
-	timer: ReturnType<typeof setTimeout> | null;
-	/** 上次核对到的仓库集合快照。 */
-	repos: string;
-	/** 是否已建立基线；首次核对只记基线，不通知。 */
-	initialized: boolean;
-	/** 是否有核对在跑：目录树的一次改动会同时触发根与多个子目录的句柄。 */
-	checking: boolean;
-	/** 核对期间又收到的事件：结束后补跑一次。 */
-	pendingCheck: boolean;
-}
+/** 会话空闲判定的静默时长（毫秒）。 */
+let sessionIdleDelayMs = SESSION_IDLE_DELAY_MS;
 
-/** 工作区标识 -> 监视状态。 */
-const watchedWorkspaces = new Map<string, WorkspaceWatch>();
+/** 持续工作时的全局刷新保底间隔（毫秒）。 */
+let sessionWorkIdleMs = SESSION_WORK_IDLE_MS;
 
-/** 正在自触发静音的仓库标识；静音到期时刻。 */
-const mutedUntil = new Map<string, number>();
+/** 扫描实现的替换值；null 表示尚未注入。 */
+let scannerOverride: WorkspaceScanner | null = null;
+
+/** 工具调用扫描的节流定时器。 */
+let toolScanTimer: Timer | null = null;
+
+/** 节流窗口内是否收到过工具调用结算。 */
+let toolScanPending = false;
+
+/** 单个空闲定时器：指向两个截止时刻里较早的那一个。 */
+let idleTimer: Timer | null = null;
+
+/** 单个空闲定时器指向的截止时刻；用于判断是否需要重排。 */
+let idleDeadline: number | null = null;
+
+/** 回合结束给出的空闲截止时刻；重复回合结束会重置它。 */
+let turnIdleDeadline: number | null = null;
+
+/** 持续工作给出的保底截止时刻；一个工作区间内只设定一次。 */
+let workIdleDeadline: number | null = null;
+
+/** 正在跑的扫描；期间收到的触发共享它的结果。 */
+let activeScan: Promise<ToolScanOutcome> | null = null;
+
+/** 扫描期间又收到的触发：结束后补跑一次。 */
+let scanAgain = false;
+
+/** 上次完整扫描的结束时刻。 */
+let lastFullScanAt = 0;
 
 /**
  * 订阅仓库内容或引用的变化。
@@ -126,44 +173,29 @@ export function onRepositoryTreeChange(listener: (repo: string) => void): () => 
 }
 
 /**
- * 进入自触发静音：插件自己执行写命令期间及其结束后一小段时间内，目录事件不触发刷新。
+ * 重排一个延迟定时器，并让它不阻止进程退出。
  *
- * @param repo - 发生写入的仓库路径。
- * @returns 无。
+ * @param current - 当前定时器；为 null 时没有要撤销的。
+ * @param delayMs - 延迟毫秒数。
+ * @param run - 到期动作。
+ * @returns 新的定时器。
  */
-export function muteRepositoryEvents(repo: string): void {
-	mutedUntil.set(nodeId(repo), Date.now() + SELF_WRITE_GRACE_MS);
+function rearm(current: Timer | null, delayMs: number, run: () => void): Timer {
+	if (current !== null) clearTimeout(current);
+	const timer = setTimeout(run, delayMs);
+	if (typeof timer.unref === 'function') timer.unref();
+	return timer;
 }
 
 /**
- * 判定一个仓库当前是否处于自触发静音。
+ * 撤销一个定时器。
  *
- * @param key - 仓库标识。
- * @returns 仍在静音期内时为 true。
+ * @param timer - 当前定时器；为 null 时没有要撤销的。
+ * @returns null，供调用方直接写回字段。
  */
-function isMuted(key: string): boolean {
-	const until = mutedUntil.get(key);
-	if (until === undefined) return false;
-	if (Date.now() < until) return true;
-	mutedUntil.delete(key);
-	return false;
-}
-
-/**
- * 取 git 目录里 `worktrees` 与 `modules` 的存在形态。
- *
- * 只探测这两个名字，不列目录：它们是「仓库树里多出或少掉节点」的唯一信号，而一次 git 操作
- * 会在这个目录产生大量事件，逐次列目录会把一次 `status` 放大成几十次读盘。
- *
- * @param commonDir - git 公共目录。
- * @returns 可比较的短文本。
- */
-async function structureStampOf(commonDir: string): Promise<string> {
-	const [worktrees, modules] = await Promise.all([
-		probePathAt(join(commonDir, 'worktrees')),
-		probePathAt(join(commonDir, 'modules')),
-	]);
-	return `${worktrees ?? 'absent'}|${modules ?? 'absent'}`;
+function cancel(timer: Timer | null): null {
+	if (timer !== null) clearTimeout(timer);
+	return null;
 }
 
 /**
@@ -186,522 +218,589 @@ function dispatch(listeners: { snapshot(): Array<(repo: string) => void> }, repo
 }
 
 /**
- * 构造一个「报错即收尾、否则转交变化」的目录监听器。
+ * 撤掉一个仓库合并中的内容变化通知。
  *
- * 两处监视的错误处理相同：记一条警告并调用自己的收尾函数；正常事件交给 `onChange`。
- *
- * @param label - 报错文案前缀。
- * @param onError - 句柄报错时的收尾动作。
- * @param onChange - 正常变化的处理。
- * @returns 目录变化监听器。
+ * @param key - 仓库标识。
+ * @returns 无。
  */
-function changeListener(
-	label: (message: string) => string,
-	onError: () => void,
-	onChange: () => void,
-): DirChangeListener {
-	return (error) => {
-		if (error !== undefined) {
-			logWarn('watcher', label(error.message));
-			onError();
-			return;
-		}
-		onChange();
-	};
+function clearRepoPending(key: string): void {
+	const timer = repoPending.get(key);
+	if (timer === undefined) return;
+	clearTimeout(timer);
+	repoPending.delete(key);
 }
 
 /**
- * 排一次仓库变化通知。
+ * 按已解析的路径找出所属仓库，找到时交给回调。
+ *
+ * @param path - 任意路径。
+ * @param use - 找到时调用，参数为仓库路径。
+ * @returns 无。
+ */
+function repoOwningOrNull(path: string, use: (repo: string) => void): void {
+	const repo = repositoryOwningPath(path);
+	if (repo !== null) use(repo);
+}
+
+/**
+ * 排一次仓库内容变化通知。
  *
  * @param key - 仓库标识。
  * @param repo - 仓库路径。
  * @returns 无。
  */
 function scheduleRepo(key: string, repo: string): void {
-	if (isMuted(key)) return;
-	const existing = repoPending.get(key);
-	if (existing !== undefined) clearTimeout(existing);
-	const timer = setTimeout(() => {
+	repoPending.set(key, rearm(repoPending.get(key) ?? null, REPO_COALESCE_MS, () => {
 		repoPending.delete(key);
-		if (isMuted(key)) return;
 		dispatch(worktreeListeners, repo);
-	}, REPO_COALESCE_MS);
-	if (typeof timer.unref === 'function') timer.unref();
-	repoPending.set(key, timer);
+	}));
 }
 
 /**
- * 处理一个仓库目录的事件。
+ * 扫描一个工作区并比对仓库集合。
  *
- * 只有 git 目录（或公共目录）的变化才值得探测结构：`worktrees` 与 `modules` 只会在那里出现。
- * 仓库根的变化一律按内容变化处理，因此普通文件写入不会带来两次额外的 `stat`。
+ * 已知位置取上次扫描的顶层仓库；没有快照时交给 `discoverWorkspace` 按持久化的仓库位置取树，
+ * 它在那份位置为空时自己退回完整扫描，并由发现层的 60 秒缓存吸收重复。
  *
- * @param key - 仓库标识。
- * @param watch - 监视状态。
- * @param directory - 触发事件的目录。
- * @returns 无。
+ * 扫描失败时保留上一份快照并返回 `null`：失败不等于「这个工作区没有仓库」，写进快照会让下一轮
+ * 失去已知位置，退化成每次完整扫描。
+ *
+ * 首轮快照只记基线，不按「仓库集合变化」通知：登记时磁盘上就有的仓库不是变化。登记表里没有的
+ * 仓库说明面板的树比基线旧（登记之后、首次扫描之前新建），对它补一次结构通知，让面板重取树。
+ *
+ * @param key - 工作区标识。
+ * @param root - 工作区根路径。
+ * @param fullScan - 本轮枚举目录而不是只核对已知位置。
+ * @returns 扫描结果；失败时为 null。
  */
-function noteRepoChange(key: string, watch: RepoWatch, directory: string): void {
-	if (isMuted(key)) return;
-	scheduleRepo(key, watch.repo);
-	/*
-	 * 仓库根的变化一律按内容变化处理，只有 `.gitmodules` 是例外：它的增删决定子模块节点是否
-	 * 存在，属于结构变化。句柄不给文件名，因此只能按「这个文件现在在不在」判断 —— 一次 `stat`，
-	 * 且只在仓库根的事件上做。
-	 */
-	if (nodeId(directory) === nodeId(watch.repo)) {
-		void hasGitmodules(watch.repo).then((present) => {
-			if (present === watch.gitmodules) return;
-			watch.gitmodules = present;
-			notifyTree(watch.repo);
-		}).catch(() => { /* 探测失败按未变处理 */ });
-		return;
-	}
-	// git 目录与公共目录：`worktrees` 与 `modules` 只会在那里出现。
-	void structureStampOf(watch.commonDir)
-		.then((stamp) => {
-			if (stamp === watch.structure) return;
-			watch.structure = stamp;
-			notifyTree(watch.repo);
-		})
-		.catch(() => { /* 结构探测失败按「未变」处理，内容事件已发出 */ });
-}
-
-/**
- * 通知一次结构变化。
- *
- * @param repo - 仓库路径。
- * @returns 无。
- */
-function notifyTree(repo: string): void {
-	dispatch(treeListeners, repo);
-}
-
-/**
- * 判定仓库根下是否有 `.gitmodules`。
- *
- * @param repo - 仓库路径。
- * @returns 存在时为 true。
- */
-async function hasGitmodules(repo: string): Promise<boolean> {
-	return (await probePathAt(join(repo, '.gitmodules'))) !== null;
-}
-
-/**
- * 在一个目录上挂句柄，返回取消挂载的控制器。
- *
- * 两处监视（仓库目录、工作区根）都要「建控制器 + 交给 watchDirAt」，这里统一。
- *
- * @param directory - 被监视的目录。
- * @param onChange - 目录变化回调。
- * @returns 控制器与挂载结果的承诺；承诺兑现为关闭函数。
- */
-function openWatch(
-	directory: string,
-	onChange: DirChangeListener,
-): { readonly controller: AbortController; readonly opening: Promise<WatchCloser> } {
-	const controller = new AbortController();
-	return { controller, opening: watchDirAt(directory, onChange, controller.signal) };
-}
-
-/**
- * 挂一个句柄并返回关闭函数。
- *
- * 三处监视（仓库目录、工作区根、工作区直接子目录）的骨架相同：开句柄、记下关闭函数、返回一个
- * 「中止 + 关闭」的收尾。挂载失败只记一条调试日志，不抛错 —— 目录尚不存在时由后续事件再挂。
- *
- * @param directory - 被监视的目录。
- * @param onChange - 目录变化回调。
- * @param label - 失败日志的文案。
- * @param onFailed - 挂载失败时的收尾；省略时不做。
- * @returns 关闭函数。
- */
-function attachWatch(
-	directory: string,
-	onChange: DirChangeListener,
-	label: string,
-	onFailed?: () => void,
-): WatchCloser {
-	const opened = openWatch(directory, onChange);
-	let closer: WatchCloser | null = null;
-	void opened.opening.then((close) => {
-		closer = close;
-	}).catch((error: unknown) => {
-		logDebug('watcher', `${label}：${directory}：${errorText(error)}`);
-		onFailed?.();
-	});
-	return async () => {
-		opened.controller.abort();
-		if (closer !== null) await closer();
-	};
-}
-
-/**
- * 在一个目录上挂句柄。
- *
- * @param key - 仓库标识。
- * @param watch - 监视状态。
- * @param directory - 被监视的目录。
- * @returns 无。
- */
-function attachDirectory(key: string, watch: RepoWatch, directory: string): void {
-	if (watch.closers.has(directory)) return;
-	/** 重新挂载：句柄报错后隔一小段时间再挂一次，目录被移走再移回时由此恢复。 */
-	const rearm = (): void => {
-		watch.closers.delete(directory);
-		const timer = setTimeout(() => { attachDirectory(key, watch, directory); }, REARM_MS);
-		if (typeof timer.unref === 'function') timer.unref();
-	};
-	const close = attachWatch(directory, changeListener(
-		(message) => `监视句柄报错，${String(REARM_MS)} ms 后重挂：${directory}：${message}`,
-		rearm,
-		() => { noteRepoChange(key, watch, directory); },
-	), '暂时无法监视，等待后续事件再挂');
-	watch.closers.set(directory, close);
-}
-
-/**
- * 关闭一个仓库的全部句柄。
- *
- * @param key - 仓库标识。
- * @returns 无。
- */
-function closeRepo(key: string): void {
-	const watch = watchedRepos.get(key);
-	watchedRepos.delete(key);
-	mutedUntil.delete(key);
-	const timer = repoPending.get(key);
-	if (timer !== undefined) {
-		clearTimeout(timer);
-		repoPending.delete(key);
-	}
-	if (watch === undefined) return;
-	for (const close of watch.closers.values()) {
-		void close().catch(() => { /* 句柄已关闭 */ });
-	}
-	watch.closers.clear();
-}
-
-/**
- * 登记一组仓库的监视；已登记时跳过。
- *
- * @param repos - 仓库路径。
- * @returns 无。
- */
-export function watchRepositories(repos: readonly string[]): void {
-	for (const repo of repos) {
-		if (repo === '') continue;
-		const key = nodeId(repo);
-		if (watchedRepos.has(key)) continue;
-		void armRepo(repo, key);
-	}
-	while (watchedRepos.size > MAX_WATCHED_REPOS) {
-		const oldest = watchedRepos.keys().next();
-		if (oldest.done === true) break;
-		closeRepo(oldest.value);
-	}
-	logDebug('watcher', `登记仓库监视：本次 ${String(repos.length)} 个路径，当前监视 ${String(watchedRepos.size)} 个仓库`);
-}
-
-/**
- * 解析一个仓库的 git 目录并挂句柄。
- *
- * @param repo - 仓库路径。
- * @param key - 仓库标识。
- * @returns 无。
- */
-async function armRepo(repo: string, key: string): Promise<void> {
+async function scanWorkspace(
+	key: string,
+	root: string,
+	fullScan: boolean,
+): Promise<{ readonly repos: string[]; readonly changed: string[]; readonly announced: boolean } | null> {
+	const previous = workspaceSnapshots.get(key);
+	const known = previous === undefined || previous.length === 0 ? undefined : previous;
+	const scan = scannerOverride;
+	if (scan === null) return null;
+	let repos: string[];
 	try {
-		const gitDir = await gitDirAt(repo);
-		if (gitDir === null) return;
-		const commonDir = await gitCommonDirOf(gitDir);
-		if (watchedRepos.has(key)) return;
-		const watch: RepoWatch = {
-			repo,
-			commonDir,
-			closers: new Map(),
-			structure: await structureStampOf(commonDir),
-			gitmodules: await hasGitmodules(repo),
-		};
-		watchedRepos.set(key, watch);
-		attachDirectory(key, watch, gitDir);
-		// 仓库根也挂一个：`.gitmodules` 的增删在那里，而 git 目录收不到它。链接工作树与主工作树
-		// 的 git 目录不同时，公共目录再挂一个，才能看到新工作树的登记。
-		attachDirectory(key, watch, repo);
-		if (nodeId(gitDir) !== nodeId(commonDir)) attachDirectory(key, watch, commonDir);
+		const result = await scan(root, known === undefined
+			? { shallow: true, fullScan }
+			: { shallow: true, fullScan, knownRepos: known });
+		repos = result.nodes.filter((node) => node.kind === 'repo').map((node) => node.path);
 	} catch (error) {
-		logDebug('watcher', `登记仓库监视失败，该仓库不会被即时发现：${repo}：${errorText(error)}`);
+		logDebug('watcher', `扫描工作区失败，跳过该工作区：${root}：${errorText(error)}`);
+		return null;
 	}
+	workspaceSnapshots.set(key, repos);
+	if (previous === undefined) {
+		const announced = repos.some((path) => repositoryOwningPath(path) !== path);
+		if (announced) dispatch(treeListeners, root);
+		return { repos, changed: [], announced };
+	}
+	const before = new Set(previous.map((path) => nodeId(path)));
+	const after = new Set(repos.map((path) => nodeId(path)));
+	const changed = [
+		...repos.filter((path) => !before.has(nodeId(path))),
+		...previous.filter((path) => !after.has(nodeId(path))),
+	];
+	if (changed.length > 0) dispatch(treeListeners, root);
+	return { repos, changed, announced: changed.length > 0 };
 }
 
 /**
- * 按路径找出它所属的已监视仓库。
+ * 取一个仓库子节点结构的指纹。
  *
- * @param path - 任意路径。
- * @returns 所属仓库路径；不在任何已监视仓库内时为 null。
+ * 两处来源：git 公共目录的 `worktrees`（链接工作树登记，读目录项名）与仓库根的 `.gitmodules`
+ * （子模块声明，取新鲜度令牌）。子模块的 git 目录由声明驱动，声明不变时它不单独出现或消失。
+ *
+ * @param repo - 仓库路径。
+ * @returns 指纹；公共目录不可解析时为空串。
  */
-export function repositoryOwningPath(path: string): string | null {
-	if (path === '') return null;
-	const target = nodeId(path);
-	let best: RepoWatch | null = null;
-	let bestLength = -1;
-	for (const [key, watch] of watchedRepos) {
-		if (target !== key && !target.startsWith(`${key}/`)) continue;
-		if (key.length <= bestLength) continue;
-		best = watch;
-		bestLength = key.length;
-	}
-	return best === null ? null : best.repo;
+async function structureStampOf(repo: string): Promise<string> {
+	const commonDir = (await repoLayout(repo))?.commonDir ?? null;
+	if (commonDir === null) return '';
+	const [worktrees, gitmodules] = await Promise.all([
+		worktreeStampOf(join(commonDir, 'worktrees')),
+		stampOf(join(repo, '.gitmodules')),
+	]);
+	return `${worktrees}|${gitmodules}`;
 }
 
 /**
- * 按上下文事件的目标路径标记一个仓库已变。
+ * 取链接工作树登记的指纹。
  *
- * 上下文事件（`fs/write-intent` 等）给出已解析的路径，不需要任何文件系统读；这是 agent 自身
- * 写入的主要发现路径。
+ * @param directory - 公共目录下的 `worktrees` 目录。
+ * @returns 目录项名排序后的拼接；目录不存在或不可读时为 `absent`。
+ */
+async function worktreeStampOf(directory: string): Promise<string> {
+	try {
+		const entries = await listDirAt(directory);
+		return entries.map((entry) => entry.name).sort().join(',');
+	} catch {
+		return 'absent';
+	}
+}
+
+/**
+ * 取一个路径的存在形态与新鲜度令牌。
+ *
+ * 令牌按宿主给的原样编码：它声明在内容或元数据变化时改变，用体积代替会让同体积的改写得到
+ * 相同指纹。只有宿主没给令牌时才退回体积。
+ *
+ * @param path - 绝对路径。
+ * @returns 类型与令牌；不存在时为 `absent`。
+ */
+async function stampOf(path: string): Promise<string> {
+	const info = await statAt(path);
+	if (info === undefined) return 'absent';
+	const token = info.version === undefined ? `size:${String(info.size ?? '')}` : JSON.stringify(info.version);
+	return `${info.type}:${token}`;
+}
+
+/**
+ * 核对一个仓库的子节点结构是否变了，并记下新指纹。
+ *
+ * 首次核对只记基线：登记时磁盘上已有的工作树与子模块不是变化。
+ *
+ * @param repo - 仓库路径。
+ * @returns 结构变了时为 true。
+ */
+async function structureChanged(repo: string): Promise<boolean> {
+	const key = nodeId(repo);
+	const stamp = await structureStampOf(repo);
+	if (stamp === '') return false;
+	const previous = repoStructures.get(key);
+	repoStructures.set(key, stamp);
+	return previous !== undefined && previous !== stamp;
+}
+
+/**
+ * 扫描全部已登记工作区。
+ *
+ * 集合有变的仓库由结构事件覆盖。集合未变的仓库另核子节点结构指纹，变了按工作区根发结构事件：
+ * 链接工作树与子模块的增删不改变顶层仓库路径，只比顶层路径发现不了。
+ *
+ * 其余仓库只在收到过写入标记时发内容变化通知：浅层扫描看不到工作区内容，写入标记是唯一的判据。
+ * 没有写入的扫描不产生任何通知，{@link ToolScanOutcome.notified} 为 false，工具调用扫描据此
+ * 退避。
+ *
+ * @param noCache - 强制完整扫描。
+ * @returns 本轮扫描的仓库集合变化与是否发过通知。
+ */
+async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
+	const fullScan = noCache || Date.now() - lastFullScanAt >= FULL_SCAN_INTERVAL_MS;
+	if (fullScan) lastFullScanAt = Date.now();
+	const changed: string[] = [];
+	let notified = false;
+	// 扫描开始时已有的标记；扫描期间新到的批次更晚，不在此列。
+	const startEpoch = touchEpoch;
+	const seen = new Set<string>();
+	let scanFailed = false;
+	lastScanned.clear();
+	// 快照只对已登记的工作区有意义：登记表按上限淘汰最早的条目，这里同步跟上。
+	const live = new Set<string>();
+	for (const [key, root] of registeredWorkspaces()) {
+		live.add(key);
+		const result = await scanWorkspace(key, root, fullScan);
+		if (result === null) {
+			scanFailed = true;
+			continue;
+		}
+		changed.push(...result.changed);
+		if (result.announced) notified = true;
+		const changedIds = new Set(result.changed.map((path) => nodeId(path)));
+		for (const repo of result.repos) {
+			const id = nodeId(repo);
+			seen.add(id);
+			lastScanned.add(id);
+			if (changedIds.has(id)) continue;
+			if (await structureChanged(repo)) {
+				notified = true;
+				dispatch(treeListeners, root);
+				continue;
+			}
+			// 浅层扫描看不到工作区内容：只有收到过写入标记的仓库才可能真的变了。
+			if (notifyIfMarked(id, repo, startEpoch)) notified = true;
+		}
+	}
+	// 已登记但不是顶层仓库的条目（工作树、子模块）同样要按标记通知。有工作区扫描失败时整轮跳过：
+	// 那时看不出某个标记属于「非顶层条目」还是「扫描失败的工作区」，标记要留给重试。
+	for (const [id, repo] of scanFailed ? [] : registeredRepositories()) {
+		if (seen.has(id)) continue;
+		if (notifyIfMarked(id, repo, startEpoch)) notified = true;
+	}
+	for (const key of [...workspaceSnapshots.keys()]) {
+		if (!live.has(key)) workspaceSnapshots.delete(key);
+	}
+	return { changed, notified };
+}
+
+/**
+ * 按未结算的写入标记发一次内容变化通知，并把它记为已结算。
+ *
+ * @param id - 仓库标识。
+ * @param repo - 仓库路径。
+ * @param startEpoch - 扫描开始时的批次。
+ * @returns 发过通知时为 true。
+ */
+function notifyIfMarked(id: string, repo: string, startEpoch: number): boolean {
+	if (!markedSince(id, startEpoch)) return false;
+	dispatch(worktreeListeners, repo);
+	settleMark(id, startEpoch);
+	return true;
+}
+
+/**
+ * 判定一个仓库在扫描开始时是否已有未结算的写入标记。
+ *
+ * @param id - 仓库标识。
+ * @param startEpoch - 扫描开始时的批次。
+ * @returns 有标记时为 true。
+ */
+function markedSince(id: string, startEpoch: number): boolean {
+	const mark = touchedRepos.get(id);
+	return mark !== undefined && mark.epoch <= startEpoch && !mark.settled;
+}
+
+/**
+ * 记下一条标记已发过通知，等结算扫描清掉它。
+ *
+ * @param id - 仓库标识。
+ * @param startEpoch - 扫描开始时的批次。
+ * @returns 无。
+ */
+function settleMark(id: string, startEpoch: number): void {
+	const mark = touchedRepos.get(id);
+	if (mark === undefined || mark.epoch > startEpoch) return;
+	mark.settled = true;
+}
+
+/**
+ * 立即扫描全部已登记工作区。
+ *
+ * 扫描进行中的重复调用共享那一轮的结果，并在其结束后补跑一次：一次触发只按最新状态收尾。
+ *
+ * @param noCache - 强制完整扫描，跳过已知仓库位置与发现缓存。
+ * @returns 本轮扫描的仓库集合变化与是否发过通知。
+ */
+export function scanRepositoriesNow(noCache = false): Promise<ToolScanOutcome> {
+	if (activeScan !== null) {
+		scanAgain = true;
+		return activeScan;
+	}
+	const run = scanWorkspaces(noCache);
+	activeScan = run;
+	/** 收尾：放开在跑标记，并把扫描期间收到的触发补跑一次。 */
+	const settle = (): void => {
+		if (activeScan === run) activeScan = null;
+		if (!scanAgain) return;
+		scanAgain = false;
+		void scanRepositoriesNow();
+	};
+	void run.then(settle, settle);
+	return run;
+}
+
+/**
+ * 取两个截止时刻里较早的那一个。
+ *
+ * @param a - 第一个截止时刻；null 表示不存在。
+ * @param b - 第二个截止时刻；null 表示不存在。
+ * @returns 较早的截止时刻；两者都不存在时为 null。
+ */
+function earliest(a: number | null, b: number | null): number | null {
+	if (a === null) return b;
+	if (b === null) return a;
+	return Math.min(a, b);
+}
+
+/**
+ * 让唯一的空闲定时器指向两个截止时刻里较早的那一个。
+ *
+ * 只在生效截止时刻变化时重排：两个候选都没变时保留原定时器，避免一次工具调用重复清建句柄。
+ *
+ * @returns 无。
+ */
+function syncIdleTimer(): void {
+	const next = earliest(turnIdleDeadline, workIdleDeadline);
+	if (next === idleDeadline) return;
+	idleDeadline = next;
+	idleTimer = cancel(idleTimer);
+	if (next === null) return;
+	idleTimer = rearm(null, Math.max(0, next - Date.now()), onIdleDue);
+}
+
+/**
+ * 记一次工具调用结算：当前间隔到期后触发一次扫描。
+ *
+ * 窗口内的重复调用只置「有待处理」标志，不排新的扫描。工具活动不推迟空闲判定，只设定一次
+ * 持续工作的保底截止时刻，因此工作再密集也会到期刷新。
+ *
+ * 扫描没有造成任何通知时按倍率后延下一次间隔，直到 {@link TOOL_SCAN_BACKOFF_MAX_MS}；
+ * 收到文件写入标记或用户手动刷新时复位。非编辑类工具大多不改仓库，固定 3 秒扫一次会让稳态
+ * 付出可避免的成本。
+ *
+ * @returns 无。
+ */
+export function noteToolActivity(): void {
+	toolScanPending = true;
+	if (workIdleDeadline === null) workIdleDeadline = Date.now() + sessionWorkIdleMs;
+	syncIdleTimer();
+	if (toolScanTimer !== null) return;
+	scheduleToolScan();
+}
+
+/**
+ * 按当前间隔排一次工具调用扫描。
+ *
+ * @returns 无。
+ */
+function scheduleToolScan(): void {
+	toolScanTimer = rearm(null, toolScanDelayMs, () => {
+		toolScanTimer = null;
+		if (!toolScanPending) return;
+		toolScanPending = false;
+		void scanRepositoriesNow().then((outcome) => {
+			toolScanDelayMs = nextToolScanDelay(toolScanDelayMs, outcome.notified, toolScanThrottleMs);
+		}, () => { /* 扫描失败按无更新处理，下一轮仍按当前间隔 */ });
+	});
+}
+
+/**
+ * 算出下一次工具调用扫描的间隔。
+ *
+ * 有通知即回到初值；没有通知按倍率后延，不超过 {@link TOOL_SCAN_BACKOFF_MAX_MS}。
+ *
+ * @param current - 当前间隔毫秒数。
+ * @param notified - 本轮是否发过通知。
+ * @param initial - 初时间隔毫秒数。
+ * @returns 下一次的间隔毫秒数。
+ */
+export function nextToolScanDelay(current: number, notified: boolean, initial: number): number {
+	if (notified) return initial;
+	return Math.min(TOOL_SCAN_BACKOFF_MAX_MS, current * TOOL_SCAN_BACKOFF_FACTOR);
+}
+
+/**
+ * 把工具调用扫描的间隔复位到初值。
+ *
+ * 用户手动刷新时调用：那一轮取数由面板直接发起，不经过本模块，退避状态只能由调用方复位。
+ *
+ * @returns 无。
+ */
+export function resetToolScanBackoff(): void {
+	toolScanDelayMs = toolScanThrottleMs;
+	// 已排定的扫描按旧间隔在等：有待处理结算时按新间隔重排，没有时不新增扫描。
+	if (toolScanTimer === null || !toolScanPending) return;
+	toolScanTimer = cancel(toolScanTimer);
+	scheduleToolScan();
+}
+
+/**
+ * 记一次文件写入：该仓库可能已变，立即扫描并复位退避。
+ *
+ * 写入事件本身就证明内容变了，因此不等节流窗口；{@link touchedRepos} 让扫描知道该通知哪个仓库。
+ * 同一仓库的连续写入按 {@link REPO_COALESCE_MS} 合并，避免一次多文件写入排出多轮扫描。
+ *
+ * @param path - 被写入、编辑或删除的路径。
+ * @returns 无。
+ */
+export function noteFileWrite(path: string): void {
+	repoOwningOrNull(path, (repo) => {
+		// 每次写入推进批次：扫描期间新到的标记因此晚于那一轮的起点，留给下一轮。
+		touchEpoch += 1;
+		touchedRepos.set(nodeId(repo), { epoch: touchEpoch, settled: false });
+		toolScanDelayMs = toolScanThrottleMs;
+		toolScanTimer = cancel(toolScanTimer);
+		scheduleImmediateScan();
+	});
+}
+
+/** 立即扫描的合并定时器：一次多文件写入只排一轮。 */
+let immediateScanTimer: Timer | null = null;
+
+/**
+ * 工具结算后补一轮立即扫描。
+ *
+ * 写入意图发生在落盘之前，那次扫描可能读不到刚写的内容；结算时写已经落地，因此推进批次、
+ * 让这一轮重新读到标记，并在它完成后清掉已结算的标记。
+ *
+ * @returns 无。
+ */
+export function noteToolSettled(): void {
+	touchEpoch += 1;
+	if (touchedRepos.size === 0) return;
+	scheduleImmediateScan();
+	scheduleSettleMarks();
+}
+
+/**
+ * 在立即扫描之后清掉已结算的标记。
+ *
+ * 结算扫描完成后标记才失效：它保证了「落盘后至少再通知一次」，而清早了会让那次通知落空。
+ *
+ * @returns 无。
+ */
+function scheduleSettleMarks(): void {
+	rearm(null, REPO_COALESCE_MS * 2, () => {
+		for (const [id, mark] of touchedRepos) {
+			if (mark.settled && mark.epoch < touchEpoch) touchedRepos.delete(id);
+		}
+	});
+}
+
+/**
+ * 排一轮立即扫描，并把它合并到当前节流窗口之外。
+ *
+ * @returns 无。
+ */
+function scheduleImmediateScan(): void {
+	if (immediateScanTimer !== null) return;
+	immediateScanTimer = rearm(null, REPO_COALESCE_MS, () => {
+		immediateScanTimer = null;
+		void scanRepositoriesNow();
+	});
+}
+
+/**
+ * 排一次会话空闲判定：静默 `sessionIdleDelayMs` 之后做全局刷新。
+ *
+ * 重复调用重置该截止时刻；工具活动不重置它。
+ *
+ * @returns 无。
+ */
+export function noteSessionIdleSoon(): void {
+	turnIdleDeadline = Date.now() + sessionIdleDelayMs;
+	syncIdleTimer();
+}
+
+/**
+ * 空闲判定的到期动作。
+ *
+ * 单个定时器到期即消费两个候选，因此不会连续刷新两次。
+ *
+ * @returns 无。
+ */
+function onIdleDue(): void {
+	idleTimer = null;
+	idleDeadline = null;
+	turnIdleDeadline = null;
+	workIdleDeadline = null;
+	void noteSessionIdle();
+}
+
+/**
+ * 执行一次全局刷新：扫描仓库树，并对每个已登记仓库发一次内容变化通知。
+ *
+ * 与工具调用扫描不同，这里不看写入标记：回合结束时只改引用的操作（`git tag`、`git branch -f`、
+ * 手动 `git fetch`）没有写入事件，兜底轮询的两条判据（工作区签名与 HEAD）也命中不了，无条件
+ * 通知是它们唯一的事件来源。代价是每个回合重取一次。
+ *
+ * @returns 刷新完成后的 Promise。
+ */
+export async function noteSessionIdle(): Promise<void> {
+	await scanRepositoriesNow();
+	for (const [, repo] of registeredRepositories()) dispatch(worktreeListeners, repo);
+}
+
+/**
+ * 按已解析的目标路径标记一个仓库内容已变。
+ *
+ * 判定只做前缀比较，不读文件系统。
  *
  * @param path - 被写入或删除的路径。
  * @returns 无。
  */
 export function noteContextTouch(path: string): void {
-	const repo = repositoryOwningPath(path);
-	if (repo === null) return;
-	const key = nodeId(repo);
-	scheduleRepo(key, repo);
+	repoOwningOrNull(path, (repo) => { scheduleRepo(nodeId(repo), repo); });
 }
 
 /**
- * 排一次工作区变化通知。
- *
- * @param watch - 监视状态。
- * @returns 无。
- */
-function scheduleWorkspace(watch: WorkspaceWatch): void {
-	if (watch.timer !== null) clearTimeout(watch.timer);
-	watch.timer = setTimeout(() => {
-		watch.timer = null;
-		dispatch(treeListeners, watch.root);
-	}, WORKSPACE_COALESCE_MS);
-	if (typeof watch.timer.unref === 'function') watch.timer.unref();
-}
-
-/**
- * 排一次工作区核对。
- *
- * 一次目录树改动会同时触发根句柄与多个子目录句柄；核对本身要读目录，重入会重复付出同一份代价，
- * 且两次核对的快照可能交错、把「未变」误判成「变了」。在跑时只置位，结束后补跑一次。
- *
- * @param watch - 监视状态。
- * @returns 无。
- */
-function scheduleCheck(watch: WorkspaceWatch): void {
-	if (watch.checking) {
-		watch.pendingCheck = true;
-		return;
-	}
-	watch.checking = true;
-	void noteWorkspaceChange(watch).finally(() => {
-		watch.checking = false;
-		if (!watch.pendingCheck) return;
-		watch.pendingCheck = false;
-		scheduleCheck(watch);
-	});
-}
-
-/**
- * 核对一个工作区的仓库集合，并按结果给需要下探的直接子目录补挂句柄。
- *
- * 两层来源：
- * - 工作区根句柄：只报「根目录变了」，覆盖直接子项的新增与删除。
- * - 直接子目录句柄：覆盖「子目录已存在、随后在其中新建仓库」。目录句柄不递归，Linux 的
- *   inotify 句柄收不到子目录内部的变化，因此这一层不能省。
- *
- * 已是仓库的直接子目录不挂这一层：它们有自己的仓库级句柄。
- *
- * 基线核对只记录快照、不发通知：句柄挂载时目录内容尚未变化。
- *
- * @param watch - 监视状态。
- * @returns 无。
- */
-async function noteWorkspaceChange(watch: WorkspaceWatch): Promise<void> {
-	const names: string[] = [];
-	/** 需要下探句柄的直接子目录。 */
-	const wanted = new Set<string>();
-	/** 收集一层里的仓库：自身是仓库即记名，否则记下需要下探。 */
-	const collect = async (dir: string, depth: number): Promise<void> => {
-		if (await gitDirAt(dir) !== null) {
-			names.push(nodeId(dir));
-			return;
-		}
-		if (depth <= 0) return;
-		let children;
-		try {
-			children = await listDirAt(dir);
-		} catch {
-			return;
-		}
-		for (const child of children) {
-			if (child.type !== 'directory') continue;
-			if (shouldPruneDirectory(child.name)) continue;
-			const path = join(dir, child.name);
-			if (await gitDirAt(path) !== null) {
-				names.push(nodeId(path));
-				continue;
-			}
-			// 工作区根的直接子目录且不是仓库：补一个句柄，覆盖它内部新建仓库的情形。
-			if (depth === WORKSPACE_PROBE_DEPTH) wanted.add(path);
-			if (depth > 1) await collect(path, depth - 1);
-		}
-	};
-	try {
-		await listDirAt(watch.root);
-	} catch {
-		// 工作区根消失：与「空集合」比较，消失前有仓库即算变化。
-		const changed = watch.initialized && watch.repos !== '';
-		watch.repos = '';
-		watch.initialized = true;
-		syncChildWatches(watch, new Set());
-		if (changed) scheduleWorkspace(watch);
-		return;
-	}
-	await collect(watch.root, WORKSPACE_PROBE_DEPTH);
-	syncChildWatches(watch, wanted);
-	const snapshot = names.sort().join(',');
-	const first = !watch.initialized;
-	watch.initialized = true;
-	if (snapshot === watch.repos) return;
-	watch.repos = snapshot;
-	if (first) return;
-	scheduleWorkspace(watch);
-}
-
-/**
- * 让直接子目录句柄集合与期望集合一致。
- *
- * 新增的挂上，已不需要的摘掉：子目录变成仓库后由仓库级句柄接管，消失的子目录不能再留句柄。
- *
- * @param watch - 监视状态。
- * @param wanted - 期望挂句柄的目录。
- * @returns 无。
- */
-function syncChildWatches(watch: WorkspaceWatch, wanted: ReadonlySet<string>): void {
-	for (const directory of [...watch.children.keys()]) {
-		if (!wanted.has(directory)) detachWorkspaceChild(watch, directory);
-	}
-	for (const directory of wanted) {
-		if (watch.children.has(directory)) continue;
-		watch.children.set(directory, attachWorkspaceChild(watch, directory));
-	}
-}
-
-/**
- * 给一个直接子目录挂句柄。
- *
- * 变化时只重算仓库集合，不直接发通知：新建的目录可能不是仓库，由集合比较决定是否通知。
- *
- * @param watch - 监视状态。
- * @param directory - 子目录。
- * @returns 关闭函数。
- */
-function attachWorkspaceChild(watch: WorkspaceWatch, directory: string): WatchCloser {
-	return attachWatch(directory, changeListener(
-		(message) => `工作区子目录监视句柄报错，已停止该句柄：${directory}：${message}`,
-		() => { detachWorkspaceChild(watch, directory); },
-		() => { scheduleCheck(watch); },
-	), '暂时无法监视子目录，等待后续事件再挂', () => { detachWorkspaceChild(watch, directory); });
-}
-
-/**
- * 摘掉一个直接子目录句柄。
- *
- * @param watch - 监视状态。
- * @param directory - 子目录。
- * @returns 无。
- */
-function detachWorkspaceChild(watch: WorkspaceWatch, directory: string): void {
-	const close = watch.children.get(directory);
-	if (close === undefined) return;
-	watch.children.delete(directory);
-	void close().catch(() => { /* 句柄已关闭 */ });
-}
-
-/**
- * 监视一个工作区的仓库集合变化。
- *
- * 只挂工作区根一个句柄，只在直接子项增删时探测它是不是仓库。同一工作区只挂一套句柄：调用方
- * 可能给出同一路径的不同写法，去重按规范化后的标识。
- *
- * @param root - 工作区根路径。
- * @returns 无。
- */
-export function watchWorkspace(root: string): void {
-	if (root === '') return;
-	const key = nodeId(root);
-	if (watchedWorkspaces.has(key)) return;
-	// 先占位：挂载是异步的，同步段里重复调用不能挂两套句柄。
-	const watch: WorkspaceWatch = {
-		root, handle: null, children: new Map(), timer: null, repos: '', initialized: false,
-		checking: false, pendingCheck: false,
-	};
-	watchedWorkspaces.set(key, watch);
-	/*
-	 * 工作区根句柄要等挂载完成才记基线：句柄挂上之前的目录内容不产生事件，先算基线会把
-	 * 挂载期间的变化当成「本来就这样」。因此这里用 openWatch 拿挂载结果，不用 attachWatch。
-	 */
-	const opened = openWatch(root, changeListener(
-		(message) => `工作区监视句柄报错，已停止监视：${root}：${message}`,
-		() => { closeWorkspace(key); },
-		() => { scheduleCheck(watch); },
-	));
-	void opened.opening.then(async (close) => {
-		const current = watchedWorkspaces.get(key);
-		if (current === undefined) {
-			await close().catch(() => undefined);
-			return;
-		}
-		current.handle = close;
-		// 先记基线：此后「目录变了」的事件才能据此判断仓库集合是否真的变了。
-		await noteWorkspaceChange(current);
-		logInfo('watcher', `已开始监视工作区：${root}`);
-	}).catch((error: unknown) => {
-		closeWorkspace(key);
-		logWarn('watcher', `工作区无法监视，仓库集合变化将不会被自动发现：${root}：${errorText(error)}`);
-	}).finally(() => {
-		while (watchedWorkspaces.size > MAX_WATCHED_WORKSPACES) {
-			const oldest = watchedWorkspaces.keys().next();
-			if (oldest.done === true) break;
-			closeWorkspace(oldest.value);
-		}
-	});
-}
-
-/**
- * 关闭一个工作区的监视。
- *
- * @param key - 工作区标识。
- * @returns 无。
- */
-function closeWorkspace(key: string): void {
-	const watch = watchedWorkspaces.get(key);
-	watchedWorkspaces.delete(key);
-	if (watch === undefined) return;
-	if (watch.timer !== null) clearTimeout(watch.timer);
-	for (const close of watch.children.values()) void close().catch(() => { /* 句柄已关闭 */ });
-	watch.children.clear();
-	void watch.handle?.().catch(() => { /* 句柄已关闭 */ });
-}
-
-/**
- * 关闭全部监视句柄与订阅者。
+ * 清空全部登记、快照与定时器，并注销订阅者。
  *
  * @returns 无。
  */
 export function closeRepositoryWatchers(): void {
-	logInfo('watcher', `关闭全部监视：${String(watchedRepos.size)} 个仓库、${String(watchedWorkspaces.size)} 个工作区`);
-	for (const key of [...watchedRepos.keys()]) closeRepo(key);
-	for (const key of [...watchedWorkspaces.keys()]) closeWorkspace(key);
-	repoPending.clear();
-	mutedUntil.clear();
+	logInfo('watcher', `关闭全部仓库监视登记：${String(repositoryCount())} 个仓库、${String(workspaceCount())} 个工作区`);
+	clearRegistry();
+	workspaceSnapshots.clear();
+	repoStructures.clear();
+	for (const key of [...repoPending.keys()]) clearRepoPending(key);
+	toolScanTimer = cancel(toolScanTimer);
+	idleTimer = cancel(idleTimer);
+	immediateScanTimer = cancel(immediateScanTimer);
+	touchedRepos.clear();
+	toolScanDelayMs = toolScanThrottleMs;
+	touchEpoch = 0;
+	idleTimer = null;
+	idleDeadline = null;
+	turnIdleDeadline = null;
+	workIdleDeadline = null;
+	toolScanPending = false;
+	scanAgain = false;
 	worktreeListeners.clear();
 	treeListeners.clear();
+}
+
+/**
+ * 注入工作区扫描的实现。
+ *
+ * 由宿主入口在装载时注入发现层的 `discoverWorkspace`：本模块不导入发现层，两边因此没有循环依赖。
+ *
+ * @param scan - 扫描函数；传 null 关闭扫描。
+ * @returns 无。
+ */
+export function setRepositoryScan(scan: WorkspaceScanner | null): void {
+	scannerOverride = scan;
+}
+
+/**
+ * 设置工具调用扫描的初时间隔。
+ *
+ * @param ms - 初时间隔毫秒数。
+ * @returns 无。
+ */
+export function setToolScanThrottleForTest(ms: number): void {
+	toolScanThrottleMs = ms;
+	toolScanDelayMs = ms;
+}
+
+/**
+ * 设置会话空闲判定的静默时长。
+ *
+ * @param ms - 静默时长毫秒数。
+ * @returns 无。
+ */
+export function setSessionIdleDelayForTest(ms: number): void {
+	sessionIdleDelayMs = ms;
+}
+
+/**
+ * 设置持续工作时的全局刷新保底间隔。
+ *
+ * @param ms - 保底间隔毫秒数。
+ * @returns 无。
+ */
+export function setSessionWorkIdleForTest(ms: number): void {
+	sessionWorkIdleMs = ms;
+}
+
+/**
+ * 当前工具调用扫描的间隔。
+ *
+ * @returns 间隔毫秒数。
+ */
+export function toolScanDelayForTest(): number {
+	return toolScanDelayMs;
+}
+
+/**
+ * 替换工作区扫描的实现。
+ *
+ * @param scan - 扫描函数；传 null 关闭扫描。
+ * @returns 无。
+ */
+export function setRepositoryScanForTest(scan: WorkspaceScanner | null): void {
+	setRepositoryScan(scan);
 }

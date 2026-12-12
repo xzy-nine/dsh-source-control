@@ -90,7 +90,7 @@ async function platformModules() {
 		'react/jsx-runtime': jsxRuntime,
 		'react-dom': reactDom,
 		'react-dom/client': { createRoot },
-		'@deepseek-ai/dsh-client-ui-primitives': primitives,
+		'@deepseek-ai/dsh-client-ui-primitives/client': primitives,
 		'@deepseek-ai/dsh-client-store': store,
 		zod: (await import(pathToFileURL(join(root, 'node_modules', 'zod', 'index.js')).href)),
 	};
@@ -229,7 +229,7 @@ test('jsdom 里真实渲染 forge 的 DiffFile', { skip }, async () => {
 			content: TEXT_DIFF,
 			scope: { kind: 'worktree', staged: false },
 			wrap: true,
-			state: { expanded: true, revealed: false, open: new Set() },
+			state: { expanded: true, revealed: false, open: new Map() },
 			setState: () => {},
 			reach,
 			addToInput: () => true,
@@ -249,6 +249,7 @@ test('jsdom 里真实渲染 forge 的 DiffFile', { skip }, async () => {
 		assert.ok(numbered.length > 0, '行应带行号属性，供选区读出区间');
 		assert.equal(document.querySelector('[data-review-side]'), null, 'forge 的行号按钮已撤掉，避免两套手势抢指针');
 		await reactRoot.unmount();
+		await new Promise((resolve) => setImmediate(resolve));
 	} finally {
 		for (const [key, descriptor] of saved) {
 			if (descriptor === undefined) delete globalThis[key];
@@ -330,6 +331,7 @@ async function renderDom(element, selector) {
 		dom, React,
 		cleanup: async () => {
 			await reactRoot.unmount();
+			await new Promise((resolve) => setImmediate(resolve));
 			for (const [key, descriptor] of saved) {
 				if (descriptor === undefined) delete globalThis[key];
 				else Object.defineProperty(globalThis, key, descriptor);
