@@ -22,6 +22,7 @@ import { invalidateRepo } from '../host-cache.js';
 import { invalidateReadCache } from '../git-exec.js';
 import { invalidateRepoFacts } from '../repo-facts.js';
 import { invalidateDiscoveryCacheFor } from '../repo-discovery.js';
+import { resetToolScanBackoff } from '../repo-watcher.js';
 import { submitFeedback } from '../feedback.js';
 import { currentLogFile, log, logDebug, logError, logInfo, logRoot, recentLogFiles } from '../logger.js';
 import { sshStatus } from '../ssh-status.js';
@@ -549,6 +550,8 @@ export async function handleMiscCommand(ctx: ApiContext): Promise<boolean> {
 			invalidateReadCache(repo);
 			invalidateRepoFacts(repo);
 			invalidateDiscoveryCacheFor(repo);
+			// 用户手动刷新把工具调用扫描的退避复位：接下来的工具活动按初时间隔重取。
+			resetToolScanBackoff();
 			respond({ command: 'invalidateCache', repo, error: null });
 			break;
 

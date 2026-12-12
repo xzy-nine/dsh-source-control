@@ -11,7 +11,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { errorText } from './shared/error-text.js';
-import { registerGgRoutes, type GgRouteContext } from './source-control/routes.js';
+import { asToolEvents, registerGgRoutes, type GgRouteContext } from './source-control/routes.js';
 import { discoverWorkspace, primeCachedWorkspaces } from './source-control/repo-discovery.js';
 import { setRepositoryScan } from './source-control/repo-watcher.js';
 import { openStateStore, pruneWorkspaces, stateDomainFailure } from './source-control/state-store.js';
@@ -84,7 +84,7 @@ export function apply(ctx: Context, config: Partial<DevGitGraphPluginConfig> = {
 		 * 这里只取它用得到的 `nodes`。
 		 */
 		setRepositoryScan(async (root, options) => discoverWorkspace(root, options));
-		const disposers = registerGgRoutes(webServer, { getLlm, getAgentDefaultModel, getTranslator }, ctx);
+		const disposers = registerGgRoutes(webServer, { getLlm, getAgentDefaultModel, getTranslator }, asToolEvents(ctx));
 		// 清理与预扫都依赖已持久化的工作区根，因此排在域打开之后；不 await，失败也不影响路由。
 		void ready.then(() => {
 			try { pruneWorkspaces(); } catch { /* 清理失败时下次启动重试 */ }

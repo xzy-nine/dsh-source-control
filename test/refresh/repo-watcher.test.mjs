@@ -17,9 +17,9 @@ import { serial } from '../harness.mjs';
 
 const module = await importHostModule('source-control/repo-watcher.js');
 const {
-	closeRepositoryWatchers, noteContextTouch, noteSessionIdle, noteSessionIdleSoon, noteToolActivity,
-	onRepositoryTreeChange, onRepositoryWorktreeChange, scanRepositoriesNow,
-	setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest,
+	closeRepositoryWatchers, noteContextTouch, noteFileWrite, noteSessionIdle, noteSessionIdleSoon, noteToolActivity,
+	noteToolSettled, onRepositoryTreeChange, onRepositoryWorktreeChange, scanRepositoriesNow,
+	nextToolScanDelay, setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest, toolScanDelayForTest,
 } = module;
 const {
 	registerRepositories, registerWorkspace, repositoryOwningPath,
@@ -69,6 +69,35 @@ function fakeScanner() {
  */
 function setRepos(harness, root, paths) {
 	harness.repos.set(root, paths);
+}
+
+
+/**
+ * 经真实路由 handler 发一条命令。
+ *
+ * @param handler - `/dsh-source-control/gg/api` 的 handler。
+ * @param message - 命令载荷。
+ * @returns 解析后的响应。
+ */
+function postCommand(handler, message) {
+	return new Promise((resolve, reject) => {
+		const body = JSON.stringify(message);
+		const req = {
+			method: 'POST',
+			on(event, callback) {
+				if (event === 'data') callback(Buffer.from(body, 'utf8'));
+				if (event === 'end') callback();
+				return req;
+			},
+		};
+		const res = {
+			writeHead() {},
+			end(text) {
+				try { resolve(JSON.parse(text)); } catch { reject(new Error(`非 JSON 响应：${text}`)); }
+			},
+		};
+		Promise.resolve(handler(req, res)).catch(reject);
+	});
 }
 
 /** 在指定目录执行一次 git。 */
@@ -234,10 +263,11 @@ serial('仓库集合变化发结构事件，其余仓库发内容变化通知', 
 		contents.length = 0;
 		const beta = join(root, 'beta');
 		setRepos(harness, root, [alpha, beta]);
-		const changed = await scanRepositoriesNow();
+		const outcome = await scanRepositoriesNow();
 		assert.deepEqual(trees, [root], '仓库集合变化按工作区根报结构事件');
-		assert.deepEqual(changed, [beta], '返回值给出新增的仓库');
-		assert.deepEqual(contents, [alpha], '集合未变的仓库只发内容变化通知');
+		assert.deepEqual(outcome.changed, [beta], '返回值给出新增的仓库');
+		assert.deepEqual(contents, [], '没有写入标记的仓库不发内容变化通知');
+		assert.equal(outcome.notified, true, '结构事件算作已通知');
 		offTree();
 		offContent();
 	} finally {
@@ -259,9 +289,9 @@ serial('仓库被移出工作区同样报结构事件', async () => {
 		const off = onRepositoryTreeChange((path) => { trees.push(path); });
 		await scanRepositoriesNow();
 		setRepos(harness, root, [alpha]);
-		const changed = await scanRepositoriesNow();
+		const outcome = await scanRepositoriesNow();
 		assert.deepEqual(trees, [root], '仓库消失按工作区根报结构事件');
-		assert.deepEqual(changed, [beta], '返回值给出消失的仓库');
+		assert.deepEqual(outcome.changed, [beta], '返回值给出消失的仓库');
 		off();
 	} finally {
 		reset();
@@ -398,7 +428,7 @@ serial('首轮扫描对登记表里没有的仓库补一次结构事件', async 
 	}
 });
 
-serial('结构指纹取不到时仓库照常发内容变化通知', async () => {
+serial('没有写入标记的仓库不发内容变化通知', async () => {
 	const harness = fakeScanner();
 	try {
 		setRepositoryScanForTest(harness.scan);
@@ -415,9 +445,10 @@ serial('结构指纹取不到时仓库照常发内容变化通知', async () => 
 		await scanRepositoriesNow();
 		assert.deepEqual(trees, [], '首轮只记基线');
 		contents.length = 0;
-		await scanRepositoriesNow();
+		const outcome = await scanRepositoriesNow();
 		assert.deepEqual(trees, [], '指纹不变时不报结构变化');
-		assert.deepEqual(contents, [repo], '集合未变的仓库照常发内容变化通知');
+		assert.deepEqual(contents, [], '没有写入标记时不发内容变化通知');
+		assert.equal(outcome.notified, false, '界面信息没有变化');
 		offTree();
 		offContent();
 	} finally {
@@ -485,8 +516,168 @@ serial('扫描判定的内容变化会作废该仓库的宿主缓存', async () 
 		await scanRepositoriesNow();
 		cache.writeGraph(repo, params, value);
 		assert.notEqual(cache.readGraph(repo, params), undefined, '写入后可命中');
+		noteFileWrite(join(repo, 'a.txt'));
 		await scanRepositoriesNow();
 		assert.equal(cache.readGraph(repo, params), undefined, '内容变化通知前作废，HEAD 未变也不回投旧值');
+	} finally {
+		for (const dispose of disposers) dispose();
+		reset();
+	}
+});
+serial('写入标记让扫描发出内容变化通知并复位退避', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		await scanRepositoriesNow();
+		contents.length = 0;
+		noteFileWrite(join(repo, 'src', 'a.ts'));
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(contents, [repo], '写入标记的仓库发内容变化通知');
+		assert.equal(outcome.notified, true);
+		// 标记随扫描消费：下一轮没有新写入就不再通知。
+		contents.length = 0;
+		await scanRepositoriesNow();
+		assert.deepEqual(contents, [], '标记已消费');
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('写入落在登记范围外时不产生标记', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const contents = [];
+		const off = onRepositoryWorktreeChange((path) => { contents.push(path); });
+		await scanRepositoriesNow();
+		contents.length = 0;
+		noteFileWrite(join('root', 'other', 'a.ts'));
+		const outcome = await scanRepositoriesNow();
+		assert.deepEqual(contents, []);
+		assert.equal(outcome.notified, false);
+		off();
+	} finally {
+		reset();
+	}
+});
+
+serial('无实际更新的工具调用按倍率后延扫描间隔', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		assert.equal(toolScanDelayForTest(), 40, '初值为节流窗口');
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '无更新的扫描后延');
+		assert.equal(toolScanDelayForTest(), 80, '按倍率增长');
+	} finally {
+		reset();
+	}
+});
+
+serial('退避按倍率增长并在上限处停住', () => {
+	try {
+		let delay = 3000;
+		for (let round = 0; round < 10; round += 1) delay = nextToolScanDelay(delay, false, 3000);
+		assert.equal(delay, 120_000, '后延到上限后不再增长');
+		assert.equal(nextToolScanDelay(delay, false, 3000), 120_000, '上限处保持');
+		assert.equal(nextToolScanDelay(delay, true, 3000), 3000, '有通知即回初值');
+	} finally {
+		reset();
+	}
+});
+
+serial('写入标记把退避复位到初值', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '先进入退避');
+		noteFileWrite(join(repo, 'a.ts'));
+		assert.equal(toolScanDelayForTest(), 40, '写入后复位');
+	} finally {
+		reset();
+	}
+});
+serial('工具结算时把待处理的写入标记立刻结算成一轮扫描', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		const before = harness.calls.length;
+		noteFileWrite(join(repo, 'a.ts'));
+		noteToolSettled();
+		assert.ok(await waitFor(() => harness.calls.length > before), '结算时补跑一轮扫描');
+	} finally {
+		reset();
+	}
+});
+
+serial('没有待处理写入时工具结算不排扫描', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const root = join('root', 'ws');
+		setRepos(harness, root, []);
+		registerWorkspace(root);
+		await scanRepositoriesNow();
+		const before = harness.calls.length;
+		noteToolSettled();
+		await new Promise((done) => setTimeout(done, 300));
+		assert.equal(harness.calls.length, before, '没有标记时不补跑');
+	} finally {
+		reset();
+	}
+});
+serial('手动刷新把退避复位到初值', async () => {
+	const harness = fakeScanner();
+	const disposers = [];
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
+		const routes = new Map();
+		disposers.push(...registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } }));
+		await scanRepositoriesNow();
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '先进入退避');
+		// 手动刷新走 invalidateCache：那一轮取数由面板直接发起，不经过扫描。
+		await postCommand(routes.get('/dsh-source-control/gg/api'), { command: 'invalidateCache', repo });
+		assert.equal(toolScanDelayForTest(), 40, '手动刷新后复位');
 	} finally {
 		for (const dispose of disposers) dispose();
 		reset();

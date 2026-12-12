@@ -31,8 +31,14 @@ import {
 	repositoryCount, repositoryOwningPath, workspaceCount,
 } from './repo-watch-registry.js';
 
-/** 工具调用触发的扫描节流窗口（毫秒）。 */
+/** 工具调用触发的扫描初时间隔（毫秒）。 */
 const TOOL_SCAN_THROTTLE_MS = 3000;
+
+/** 连续无通知时扫描间隔的增长倍率。 */
+const TOOL_SCAN_BACKOFF_FACTOR = 2;
+
+/** 扫描间隔的后延上限（毫秒）：与兜底轮询的默认间隔一致。 */
+const TOOL_SCAN_BACKOFF_MAX_MS = 120_000;
 
 /** 会话空闲判定所需的静默时长（毫秒）。 */
 const SESSION_IDLE_DELAY_MS = 5000;
@@ -59,6 +65,14 @@ export type WorkspaceScanner = (
 	options: { readonly shallow: boolean; readonly fullScan: boolean; readonly knownRepos?: readonly string[] },
 ) => Promise<{ readonly nodes: ReadonlyArray<{ readonly kind: string; readonly path: string }> }>;
 
+/** 一轮扫描的结果。 */
+export interface ToolScanOutcome {
+	/** 仓库集合发生变化的仓库路径。 */
+	readonly changed: readonly string[];
+	/** 是否发过结构或内容通知。 */
+	readonly notified: boolean;
+}
+
 /** 仓库内容变化订阅者：参数为仓库路径。 */
 const worktreeListeners = createListenerSet<(repo: string) => void>();
 
@@ -76,6 +90,12 @@ const repoPending = new Map<string, Timer>();
 
 /** 上一轮扫描已通知过的仓库标识；会话空闲据此只通知扫描看不到的条目。 */
 const lastScanned = new Set<string>();
+
+/** 自上次扫描以来收到过写入标记的仓库标识：扫描据此判断内容是否真的变过。 */
+const touchedRepos = new Set<string>();
+
+/** 工具调用扫描的当前间隔（毫秒）；连续无实际更新时按倍率增长。 */
+let toolScanDelayMs = TOOL_SCAN_THROTTLE_MS;
 
 /** 工具调用扫描的节流窗口（毫秒）。 */
 let toolScanThrottleMs = TOOL_SCAN_THROTTLE_MS;
@@ -108,7 +128,7 @@ let turnIdleDeadline: number | null = null;
 let workIdleDeadline: number | null = null;
 
 /** 正在跑的扫描；期间收到的触发共享它的结果。 */
-let activeScan: Promise<string[]> | null = null;
+let activeScan: Promise<ToolScanOutcome> | null = null;
 
 /** 扫描期间又收到的触发：结束后补跑一次。 */
 let scanAgain = false;
@@ -152,6 +172,17 @@ function rearm(current: Timer | null, delayMs: number, run: () => void): Timer {
 }
 
 /**
+ * 撤销一个定时器。
+ *
+ * @param timer - 当前定时器；为 null 时没有要撤销的。
+ * @returns null，供调用方直接写回字段。
+ */
+function cancel(timer: Timer | null): null {
+	if (timer !== null) clearTimeout(timer);
+	return null;
+}
+
+/**
  * 向一组订阅者分发一次通知。
  *
  * 单个订阅者抛错不影响其它订阅者：一处面板渲染失败不该让另一处也收不到。
@@ -181,6 +212,18 @@ function clearRepoPending(key: string): void {
 	if (timer === undefined) return;
 	clearTimeout(timer);
 	repoPending.delete(key);
+}
+
+/**
+ * 按已解析的路径找出所属仓库，找到时交给回调。
+ *
+ * @param path - 任意路径。
+ * @param use - 找到时调用，参数为仓库路径。
+ * @returns 无。
+ */
+function repoOwningOrNull(path: string, use: (repo: string) => void): void {
+	const repo = repositoryOwningPath(path);
+	if (repo !== null) use(repo);
 }
 
 /**
@@ -218,7 +261,7 @@ async function scanWorkspace(
 	key: string,
 	root: string,
 	fullScan: boolean,
-): Promise<{ readonly repos: string[]; readonly changed: string[] } | null> {
+): Promise<{ readonly repos: string[]; readonly changed: string[]; readonly announced: boolean } | null> {
 	const previous = workspaceSnapshots.get(key);
 	const known = previous === undefined || previous.length === 0 ? undefined : previous;
 	const scan = scannerOverride;
@@ -235,8 +278,9 @@ async function scanWorkspace(
 	}
 	workspaceSnapshots.set(key, repos);
 	if (previous === undefined) {
-		if (repos.some((path) => repositoryOwningPath(path) !== path)) dispatch(treeListeners, root);
-		return { repos, changed: [] };
+		const announced = repos.some((path) => repositoryOwningPath(path) !== path);
+		if (announced) dispatch(treeListeners, root);
+		return { repos, changed: [], announced };
 	}
 	const before = new Set(previous.map((path) => nodeId(path)));
 	const after = new Set(repos.map((path) => nodeId(path)));
@@ -245,7 +289,7 @@ async function scanWorkspace(
 		...previous.filter((path) => !after.has(nodeId(path))),
 	];
 	if (changed.length > 0) dispatch(treeListeners, root);
-	return { repos, changed };
+	return { repos, changed, announced: changed.length > 0 };
 }
 
 /**
@@ -315,19 +359,23 @@ async function structureChanged(repo: string): Promise<boolean> {
 /**
  * 扫描全部已登记工作区。
  *
- * 集合未变的仓库逐个发内容变化通知：浅层扫描看不到工作区内容，而触发扫描的工具调用与会话
- * 空闲都意味着内容可能已变。集合有变的仓库由结构事件覆盖。
+ * 集合有变的仓库由结构事件覆盖。集合未变的仓库另核子节点结构指纹，变了按工作区根发结构事件：
+ * 链接工作树与子模块的增删不改变顶层仓库路径，只比顶层路径发现不了。
  *
- * 集合未变的仓库另核子节点结构指纹，变了按工作区根发结构事件：链接工作树与子模块的增删不改变
- * 顶层仓库路径，只比顶层路径发现不了。
+ * 其余仓库只在收到过写入标记时发内容变化通知：浅层扫描看不到工作区内容，写入标记是唯一的判据。
+ * 没有写入的扫描不产生任何通知，{@link ToolScanOutcome.notified} 为 false，工具调用扫描据此
+ * 退避。
  *
  * @param noCache - 强制完整扫描。
- * @returns 仓库集合发生变化的仓库路径。
+ * @returns 本轮扫描的仓库集合变化与是否发过通知。
  */
-async function scanWorkspaces(noCache: boolean): Promise<string[]> {
+async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
 	const fullScan = noCache || Date.now() - lastFullScanAt >= FULL_SCAN_INTERVAL_MS;
 	if (fullScan) lastFullScanAt = Date.now();
 	const changed: string[] = [];
+	let notified = false;
+	// 只消费扫描开始时已有的标记，扫描期间新到的留给补跑的那一次。
+	const consumed = new Set(touchedRepos);
 	lastScanned.clear();
 	// 快照只对已登记的工作区有意义：登记表按上限淘汰最早的条目，这里同步跟上。
 	const live = new Set<string>();
@@ -336,22 +384,28 @@ async function scanWorkspaces(noCache: boolean): Promise<string[]> {
 		const result = await scanWorkspace(key, root, fullScan);
 		if (result === null) continue;
 		changed.push(...result.changed);
+		if (result.announced) notified = true;
 		const changedIds = new Set(result.changed.map((path) => nodeId(path)));
 		for (const repo of result.repos) {
 			const id = nodeId(repo);
 			lastScanned.add(id);
 			if (changedIds.has(id)) continue;
 			if (await structureChanged(repo)) {
+				notified = true;
 				dispatch(treeListeners, root);
 				continue;
 			}
+			// 浅层扫描看不到工作区内容：只有收到过写入标记的仓库才可能真的变了。
+			if (!consumed.has(id)) continue;
+			notified = true;
 			dispatch(worktreeListeners, repo);
 		}
 	}
 	for (const key of [...workspaceSnapshots.keys()]) {
 		if (!live.has(key)) workspaceSnapshots.delete(key);
 	}
-	return changed;
+	for (const id of consumed) touchedRepos.delete(id);
+	return { changed, notified };
 }
 
 /**
@@ -360,9 +414,9 @@ async function scanWorkspaces(noCache: boolean): Promise<string[]> {
  * 扫描进行中的重复调用共享那一轮的结果，并在其结束后补跑一次：一次触发只按最新状态收尾。
  *
  * @param noCache - 强制完整扫描，跳过已知仓库位置与发现缓存。
- * @returns 仓库集合发生变化的仓库路径。
+ * @returns 本轮扫描的仓库集合变化与是否发过通知。
  */
-export function scanRepositoriesNow(noCache = false): Promise<string[]> {
+export function scanRepositoriesNow(noCache = false): Promise<ToolScanOutcome> {
 	if (activeScan !== null) {
 		scanAgain = true;
 		return activeScan;
@@ -404,19 +458,20 @@ function syncIdleTimer(): void {
 	const next = earliest(turnIdleDeadline, workIdleDeadline);
 	if (next === idleDeadline) return;
 	idleDeadline = next;
-	if (idleTimer !== null) {
-		clearTimeout(idleTimer);
-		idleTimer = null;
-	}
+	idleTimer = cancel(idleTimer);
 	if (next === null) return;
 	idleTimer = rearm(null, Math.max(0, next - Date.now()), onIdleDue);
 }
 
 /**
- * 记一次工具调用结算：节流窗口到期后触发一次扫描。
+ * 记一次工具调用结算：当前间隔到期后触发一次扫描。
  *
  * 窗口内的重复调用只置「有待处理」标志，不排新的扫描。工具活动不推迟空闲判定，只设定一次
  * 持续工作的保底截止时刻，因此工作再密集也会到期刷新。
+ *
+ * 扫描没有造成任何通知时按倍率后延下一次间隔，直到 {@link TOOL_SCAN_BACKOFF_MAX_MS}；
+ * 收到文件写入标记或用户手动刷新时复位。非编辑类工具大多不改仓库，固定 3 秒扫一次会让稳态
+ * 付出可避免的成本。
  *
  * @returns 无。
  */
@@ -425,10 +480,84 @@ export function noteToolActivity(): void {
 	if (workIdleDeadline === null) workIdleDeadline = Date.now() + sessionWorkIdleMs;
 	syncIdleTimer();
 	if (toolScanTimer !== null) return;
-	toolScanTimer = rearm(null, toolScanThrottleMs, () => {
+	toolScanTimer = rearm(null, toolScanDelayMs, () => {
 		toolScanTimer = null;
 		if (!toolScanPending) return;
 		toolScanPending = false;
+		void scanRepositoriesNow().then((outcome) => {
+			toolScanDelayMs = nextToolScanDelay(toolScanDelayMs, outcome.notified, toolScanThrottleMs);
+		}, () => { /* 扫描失败按无更新处理，下一轮仍按当前间隔 */ });
+	});
+}
+
+/**
+ * 算出下一次工具调用扫描的间隔。
+ *
+ * 有通知即回到初值；没有通知按倍率后延，不超过 {@link TOOL_SCAN_BACKOFF_MAX_MS}。
+ *
+ * @param current - 当前间隔毫秒数。
+ * @param notified - 本轮是否发过通知。
+ * @param initial - 初时间隔毫秒数。
+ * @returns 下一次的间隔毫秒数。
+ */
+export function nextToolScanDelay(current: number, notified: boolean, initial: number): number {
+	if (notified) return initial;
+	return Math.min(TOOL_SCAN_BACKOFF_MAX_MS, current * TOOL_SCAN_BACKOFF_FACTOR);
+}
+
+/**
+ * 把工具调用扫描的间隔复位到初值。
+ *
+ * 用户手动刷新时调用：那一轮取数由面板直接发起，不经过本模块，退避状态只能由调用方复位。
+ *
+ * @returns 无。
+ */
+export function resetToolScanBackoff(): void {
+	toolScanDelayMs = toolScanThrottleMs;
+}
+
+/**
+ * 记一次文件写入：该仓库可能已变，立即扫描并复位退避。
+ *
+ * 写入事件本身就证明内容变了，因此不等节流窗口；{@link touchedRepos} 让扫描知道该通知哪个仓库。
+ * 同一仓库的连续写入按 {@link REPO_COALESCE_MS} 合并，避免一次多文件写入排出多轮扫描。
+ *
+ * @param path - 被写入、编辑或删除的路径。
+ * @returns 无。
+ */
+export function noteFileWrite(path: string): void {
+	repoOwningOrNull(path, (repo) => {
+		touchedRepos.add(nodeId(repo));
+		toolScanDelayMs = toolScanThrottleMs;
+		toolScanTimer = cancel(toolScanTimer);
+		scheduleImmediateScan();
+	});
+}
+
+/** 立即扫描的合并定时器：一次多文件写入只排一轮。 */
+let immediateScanTimer: Timer | null = null;
+
+/**
+ * 工具结算后补一轮立即扫描。
+ *
+ * 写入意图发生在落盘之前，因此那次扫描可能读不到刚写的内容；工具结算时写已经落地，
+ * 有未消费的标记就再排一轮，保证编辑类工具的结果立刻反映到面板。
+ *
+ * @returns 无。
+ */
+export function noteToolSettled(): void {
+	if (touchedRepos.size > 0) scheduleImmediateScan();
+}
+
+/**
+ * 排一轮立即扫描，并把它合并到当前节流窗口之外。
+ *
+ * @returns 无。
+ */
+function scheduleImmediateScan(): void {
+	if (immediateScanTimer !== null) return;
+	immediateScanTimer = rearm(null, REPO_COALESCE_MS, () => {
+		immediateScanTimer = null;
 		void scanRepositoriesNow();
 	});
 }
@@ -461,19 +590,17 @@ function onIdleDue(): void {
 }
 
 /**
- * 执行一次全局刷新：扫描仓库树，并对扫描看不到的已登记仓库逐个发内容变化通知。
+ * 执行一次全局刷新：扫描仓库树，并对每个已登记仓库发一次内容变化通知。
  *
- * 已登记的工作树与子模块不是顶层仓库，浅层扫描只覆盖顶层仓库；会话空闲时它们的内容同样可能
- * 已变，因此逐个通知。扫描已通知过的仓库不重复发。
+ * 与工具调用扫描不同，这里不看写入标记：回合结束时只改引用的操作（`git tag`、`git branch -f`、
+ * 手动 `git fetch`）没有写入事件，兜底轮询的两条判据（工作区签名与 HEAD）也命中不了，无条件
+ * 通知是它们唯一的事件来源。代价是每个回合重取一次。
  *
  * @returns 刷新完成后的 Promise。
  */
 export async function noteSessionIdle(): Promise<void> {
 	await scanRepositoriesNow();
-	for (const [key, repo] of registeredRepositories()) {
-		if (lastScanned.has(key)) continue;
-		dispatch(worktreeListeners, repo);
-	}
+	for (const [, repo] of registeredRepositories()) dispatch(worktreeListeners, repo);
 }
 
 /**
@@ -485,9 +612,7 @@ export async function noteSessionIdle(): Promise<void> {
  * @returns 无。
  */
 export function noteContextTouch(path: string): void {
-	const repo = repositoryOwningPath(path);
-	if (repo === null) return;
-	scheduleRepo(nodeId(repo), repo);
+	repoOwningOrNull(path, (repo) => { scheduleRepo(nodeId(repo), repo); });
 }
 
 /**
@@ -501,9 +626,11 @@ export function closeRepositoryWatchers(): void {
 	workspaceSnapshots.clear();
 	repoStructures.clear();
 	for (const key of [...repoPending.keys()]) clearRepoPending(key);
-	if (toolScanTimer !== null) clearTimeout(toolScanTimer);
-	if (idleTimer !== null) clearTimeout(idleTimer);
-	toolScanTimer = null;
+	toolScanTimer = cancel(toolScanTimer);
+	idleTimer = cancel(idleTimer);
+	immediateScanTimer = cancel(immediateScanTimer);
+	touchedRepos.clear();
+	toolScanDelayMs = toolScanThrottleMs;
 	idleTimer = null;
 	idleDeadline = null;
 	turnIdleDeadline = null;
@@ -527,13 +654,14 @@ export function setRepositoryScan(scan: WorkspaceScanner | null): void {
 }
 
 /**
- * 设置工具调用扫描的节流窗口。
+ * 设置工具调用扫描的初时间隔。
  *
- * @param ms - 节流窗口毫秒数。
+ * @param ms - 初时间隔毫秒数。
  * @returns 无。
  */
 export function setToolScanThrottleForTest(ms: number): void {
 	toolScanThrottleMs = ms;
+	toolScanDelayMs = ms;
 }
 
 /**
@@ -554,6 +682,15 @@ export function setSessionIdleDelayForTest(ms: number): void {
  */
 export function setSessionWorkIdleForTest(ms: number): void {
 	sessionWorkIdleMs = ms;
+}
+
+/**
+ * 当前工具调用扫描的间隔。
+ *
+ * @returns 间隔毫秒数。
+ */
+export function toolScanDelayForTest(): number {
+	return toolScanDelayMs;
 }
 
 /**

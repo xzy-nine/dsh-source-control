@@ -11,7 +11,8 @@ import { AI_COMMIT_PROMPTS, fillPrompt } from './ai-commit-prompts.js';
 import { clearDiscoveryCache } from './repo-discovery.js';
 import { invalidateRepo } from './host-cache.js';
 import {
-	closeRepositoryWatchers, noteSessionIdleSoon, noteToolActivity, onRepositoryTreeChange, onRepositoryWorktreeChange,
+	closeRepositoryWatchers, noteFileWrite, noteSessionIdleSoon, noteToolActivity, noteToolSettled,
+	onRepositoryTreeChange, onRepositoryWorktreeChange,
 } from './repo-watcher.js';
 import { isRepoRoot } from './worktree-branches.js';
 import { logError, logInfo, logWarn } from './logger.js';
@@ -344,17 +345,46 @@ function getAgentDefaultSelection(getAgentDefaultModel?: () => unknown): { provi
  * 部署是否提供某个事件由宿主版本决定，缺一个事件不该让路由登记整体失败。
  *
  * @param ctx - cordis 上下文；测试可传最小面。
- * @param listen - 在 `ctx` 上登记该事件的回调。
+ * @param event - 事件名。
+ * @param listener - 该事件的回调。
  * @returns 取消订阅。
  */
-function subscribeQuietly(ctx: ToolEventsLike | undefined, listen: (on: ToolEventsLike['on']) => (() => void) | undefined): () => void {
+function subscribeQuietly<K extends keyof ToolEventMap>(
+	ctx: ToolEventsLike | undefined,
+	event: K,
+	listener: ToolEventMap[K],
+): () => void {
 	if (ctx === undefined || typeof ctx.on !== 'function') return () => {};
 	try {
-		const off = listen(ctx.on.bind(ctx));
+		const off = ctx.on(event, listener);
 		return typeof off === 'function' ? off : () => {};
 	} catch {
 		return () => {};
 	}
+}
+
+/**
+ * 订阅文件写入意图，把已解析的目标路径折算成「这个仓库刚被写过」。
+ *
+ * 三个 `*-intent` 是 waterfall：本插件只旁听并原样 `next()`，不接管决定。目标路径已由 `ctx.fs`
+ * 解析，判定归属不需要任何文件系统读。写入事件是唯一能证明内容真的变了的信号，因此它直接触发
+ * 扫描并复位退避。
+ *
+ * @param ctx - cordis 上下文；测试可传最小面。
+ * @returns 取消订阅。
+ */
+function registerFileWrites(ctx: ToolEventsLike | undefined): () => void {
+	const listener: FileIntentListener = (target, _actor, next) => {
+		const path = (target as { displayPath?: unknown } | null | undefined)?.displayPath;
+		if (typeof path === 'string' && path !== '') noteFileWrite(path);
+		return next();
+	};
+	const disposers = [
+		subscribeQuietly(ctx, 'fs/write-intent', listener),
+		subscribeQuietly(ctx, 'fs/edit-intent', listener),
+		subscribeQuietly(ctx, 'fs/delete-intent', listener),
+	];
+	return () => { for (const off of disposers) off(); };
 }
 
 /**
@@ -367,10 +397,12 @@ function subscribeQuietly(ctx: ToolEventsLike | undefined, listen: (on: ToolEven
  * @returns 取消订阅。
  */
 function registerToolActivity(ctx: ToolEventsLike | undefined): () => void {
-	return subscribeQuietly(ctx, (on) => on('tools/result', (exec) => {
+	return subscribeQuietly(ctx, 'tools/result', (exec) => {
 		if (exec.parent?.token !== undefined) return;
 		noteToolActivity();
-	}));
+		// 写入意图发生在落盘之前，结算时补一轮，编辑类工具的结果立刻可见。
+		noteToolSettled();
+	});
 }
 
 /**
@@ -382,7 +414,7 @@ function registerToolActivity(ctx: ToolEventsLike | undefined): () => void {
  * @returns 取消订阅。
  */
 function registerSessionIdle(ctx: ToolEventsLike | undefined): () => void {
-	return subscribeQuietly(ctx, (on) => on('agent/turn-stopping', () => { noteSessionIdleSoon(); }));
+	return subscribeQuietly(ctx, 'agent/turn-stopping', () => { noteSessionIdleSoon(); });
 }
 
 /** 工具执行对象的最小面：只关心它是否为嵌套调用。 */
@@ -391,10 +423,36 @@ interface ToolExecLike {
 	readonly parent?: { readonly token?: unknown; readonly environment?: unknown };
 }
 
-/** 事件订阅的最小面：只声明本插件旁听的两个事件，返回取消订阅（宿主未给时为空）。 */
+/** 文件写入意图的 waterfall 参数：已解析的目标、发起者与下游决定。 */
+type FileIntentListener = (target: unknown, actor: unknown, next: () => unknown) => unknown;
+
+/** 本插件旁听的五个事件及其回调形状。 */
+export interface ToolEventMap {
+	'tools/result': (exec: ToolExecLike) => void;
+	'agent/turn-stopping': () => void;
+	'fs/write-intent': FileIntentListener;
+	'fs/edit-intent': FileIntentListener;
+	'fs/delete-intent': FileIntentListener;
+}
+
+/**
+ * 事件订阅的最小面：只声明本插件旁听的事件，返回取消订阅（宿主未给时为空）。
+ *
+ * 事件名收成 `keyof ToolEventMap` 而不是 `string`：宿主 `Context.on` 的事件表里没有这五个
+ * 事件，传 `ctx` 时由 {@link asToolEvents} 收拢一次。
+ */
 export interface ToolEventsLike {
-	on(event: 'tools/result', listener: (exec: ToolExecLike) => void): (() => void) | undefined;
-	on(event: 'agent/turn-stopping', listener: () => void): (() => void) | undefined;
+	on(event: string, listener: (...args: never[]) => unknown): (() => void) | undefined;
+}
+
+/**
+ * 把宿主上下文收拢成本插件的事件订阅面。
+ *
+ * @param ctx - cordis 上下文。
+ * @returns 事件订阅面。
+ */
+export function asToolEvents(ctx: unknown): ToolEventsLike {
+	return ctx as ToolEventsLike;
 }
 
 export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDeps, ctx?: ToolEventsLike): Array<() => void> {
@@ -438,7 +496,10 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 	// 两个影响面都要广播：面板无论哪种写都要重取工作区，影响面只决定宿主作废哪些缓存。
 	disposers.push(onRepositoryWrite((repo) => { broadcastRepositoryWrite(repo); }));
 
-	// 工具调用结算：任何顶层工具调用都可能改动了工作区文件，节流后重取仓库树。
+	// 文件写入意图：写入已落地，立即扫描并复位退避。
+	disposers.push(registerFileWrites(ctx));
+
+	// 工具调用结算：任何顶层工具调用都可能改动了工作区文件，按当前间隔重取仓库树。
 	disposers.push(registerToolActivity(ctx));
 
 	// 回合结束边界：静默判定成立即做一次全局刷新，覆盖工具调用节流窗口之外的改动。
