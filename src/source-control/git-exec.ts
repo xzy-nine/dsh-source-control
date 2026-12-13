@@ -11,6 +11,8 @@ import { createLimiter } from './limiter.js';
 import { logDebug, logInfo, logTrace, logWarn } from './logger.js';
 import { failureLogTail } from './log-format.js';
 import { errorText } from '../shared/error-text.js';
+import { unsafeRepositoryOf } from '../shared/safe-directory.js';
+import { noteUnsafeRepository, unsafeFailureOf } from './unsafe-repos.js';
 
 /** 一次 git 调用的结果。 */
 export interface GitResult {
@@ -44,6 +46,20 @@ export interface GitOptions {
 	 * 给出时该子进程登记到可停止集合，用户可据此手动停止；省略时不可单独停止。
 	 */
 	readonly cancelKey?: string | undefined;
+	/**
+	 * 送进标准输入的内容。
+	 *
+	 * 给出时该次调用不进结果缓存、不与在途调用复用：缓存键只含参数，同一批参数配不同输入
+	 * 会互相顶替（`cat-file --batch` 的输入就是查询本身）。
+	 */
+	readonly input?: string | undefined;
+	/**
+	 * 跳过「目录属于其他用户」的登记短路。
+	 *
+	 * 只有写全局配置的那条命令用它：该命令不读写目标仓库，登记所代表的仓库级拒绝对它不成立。
+	 * 其余调用一律保留短路。
+	 */
+	readonly globalConfigWrite?: boolean;
 }
 
 /**
@@ -640,6 +656,20 @@ export function notifyRepositoryWrite(repo: string): void {
 }
 
 /**
+ * 失败文本是「目录属于其他用户」时记下该仓库。
+ *
+ * 记下之后同一仓库的调用直接返回同一条失败而不起子进程，直到用户授权该目录或显式重试。
+ *
+ * @param stderr - git 的标准错误。
+ * @param cwd - 该次调用的工作目录。
+ * @returns 无。
+ */
+function noteUnsafeFrom(stderr: string, cwd: string): void {
+	const unsafe = unsafeRepositoryOf(stderr);
+	if (unsafe !== null) noteUnsafeRepository(cwd, unsafe.directory);
+}
+
+/**
  * 运行一次 git。
  *
  * 子进程无法启动（git 不在 PATH、工作目录不存在）时不抛错，而是以退出码 -1 与
@@ -656,10 +686,16 @@ export function notifyRepositoryWrite(repo: string): void {
 export async function runGit(args: readonly string[], cwd: string, options: GitOptions = {}): Promise<GitResult> {
 	const readOnly = isReadOnly(args);
 	const repo = normalizeRepo(cwd);
+	/*
+	 * 目录所有权被 git 拒绝的仓库不起子进程：这类失败在用户显式授权该目录之前不可能恢复，
+	 * 反复调用只会让后台扫描与轮询白白起进程。解除见 `unsafe-repos.ts`。
+	 */
+	const unsafeFailure = unsafeFailureOf(cwd);
+	if (unsafeFailure !== null && options.globalConfigWrite !== true) return { code: -1, stdout: '', stderr: unsafeFailure };
 	// 参数用 JSON 序列化：join(' ') 会让 ['a b'] 与 ['a','b'] 撞成同一个键。
 	const key = `${repo}\u0000${JSON.stringify(args)}`;
-	// 输出随工作区或索引当前内容变化的只读命令不进缓存。
-	const cacheable = readOnly && !dependsOnWorktree(args) && options.noCache !== true;
+	// 输出随工作区或索引当前内容变化的只读命令，以及自带标准输入的调用，都不进缓存。
+	const cacheable = readOnly && !dependsOnWorktree(args) && options.noCache !== true && options.input === undefined;
 
 	if (cacheable) {
 		const cached = resultCache.get(key);
@@ -670,7 +706,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	 * 当前内容变化，因此不进结果缓存，但仍可复用正在跑的那个进程。客户端中止后重发、刷新与只取
 	 * 快照并发时因此只跑一次 git。写命令一律独立执行。
 	 */
-	if (readOnly) {
+	if (readOnly && options.input === undefined) {
 		const pending = inFlightGit.get(key);
 		if (pending !== undefined) return pending;
 	}
@@ -685,7 +721,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	 */
 	const run = async (): Promise<GitResult> => {
 		try {
-			return await spawnGit(args, cwd, options.cancelKey);
+			return await spawnGit(args, cwd, options.cancelKey, options.input);
 		} finally {
 			endOperation(repo, operation);
 		}
@@ -696,7 +732,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	// 所有 git 调用都经这里，因此无需在二十余处写操作里各自挂失效。
 	if (!readOnly) invalidateRepo(repo);
 
-	if (readOnly) inFlightGit.set(key, task);
+	if (readOnly && options.input === undefined) inFlightGit.set(key, task);
 	try {
 		const result = await task;
 		/*
@@ -705,6 +741,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 		 * 查询型只读命令的非零退出是正常答案（例如 `config --get` 未配置、`rev-parse --verify`
 		 * 目标不存在），不记警告，否则日志里全是「失败」而看不出真正的错误。
 		 */
+		if (result.code !== 0) noteUnsafeFrom(result.stderr, cwd);
 		if (result.code !== 0 && readOnly && isProbeCommand(args)) {
 			logDebug('git', `只读查询无结果（退出码 ${String(result.code)}）：git ${describeGitArgs(args)}，仓库 ${repo}`);
 		} else if (result.code !== 0) {
@@ -722,7 +759,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 		if (!readOnly && result.code >= 0 && options.quietWrite !== true) notifyWrite(cwd, writeSurfaceOf(args));
 		return result;
 	} finally {
-		if (readOnly) inFlightGit.delete(key);
+		if (readOnly && options.input === undefined) inFlightGit.delete(key);
 	}
 }
 
@@ -819,15 +856,18 @@ export function isProbeCommand(args: readonly string[]): boolean {
  *
  * @param args - 参数数组。
  * @param cwd - 工作目录。
+ * @param cancelKey - 可停止的登记键。
+ * @param input - 送进标准输入的内容。
  * @returns 子进程结果。
  */
-function spawnGit(args: readonly string[], cwd: string, cancelKey?: string): Promise<GitResult> {
+function spawnGit(args: readonly string[], cwd: string, cancelKey?: string, input?: string): Promise<GitResult> {
 	const signal = currentAbortSignal();
 	if (signal?.aborted === true) return Promise.resolve({ code: -1, stdout: '', stderr: '请求已中止' });
 	countSpawnInScope();
 	return runCollect({
 		command: 'git', args, cwd, env: gitEnvironment(isReadOnly(args)),
 		...(cancelKey === undefined ? {} : { cancelKey }),
+		...(input === undefined ? {} : { input }),
 		...(signal === undefined ? {} : { abortSignal: signal }),
 	});
 }

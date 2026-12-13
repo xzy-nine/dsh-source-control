@@ -21,6 +21,20 @@ function withRefreshId(message: Record<string, unknown>, refreshId: number | und
 	return refreshId === undefined ? message : { ...message, refreshId };
 }
 
+/**
+ * 给请求体加 `fresh` 标记。
+ *
+ * 为 false 时不带该字段：宿主按「未给出」处理，与显式传 false 同义，少一个字段就少一份
+ * 请求体差异。
+ *
+ * @param message - 请求体。
+ * @param fresh - 是否请宿主先作废该仓库的缓存。
+ * @returns 带标记的请求体。
+ */
+function withFresh(message: Record<string, unknown>, fresh: boolean): Record<string, unknown> {
+	return fresh ? { ...message, fresh: true } : message;
+}
+
 /** 仓库发现结果。 */
 export interface DiscoveryResult {
 	readonly nodes: RepoNode[];
@@ -156,10 +170,15 @@ export interface WorkingTreeSnapshot extends WorkingTreeStateFields {
  * @param noCache - 跳过宿主快照缓存，强制读当前值；兜底轮询用它，否则命中缓存会让签名
  *   永远不变，外部改动再也发现不了。
  * @param refreshId - 刷新编号；宿主按它把同一轮命令归成一组记耗时。
+ * @param fresh - 请宿主先作废该仓库的缓存再取数；主动刷新用它，省掉单独一趟
+ *   `invalidateCache`。
  * @returns 变更条目与分支、上游、领先/落后数与停下的操作。
  */
-export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal, noCache = false, refreshId?: number): Promise<WorkingTreeSnapshot> {
-	const payload = await callApi(cwd, withRefreshId({ command: 'loadWorkingTreeSnapshot', noCache }, refreshId), signal);
+export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal, noCache = false, refreshId?: number, fresh = false): Promise<WorkingTreeSnapshot> {
+	const payload = await callApi(cwd, withRefreshId(
+		withFresh({ command: 'loadWorkingTreeSnapshot', noCache }, fresh),
+		refreshId,
+	), signal);
 	/*
 	 * 快照命令把「仓库可用但工作区读不出来」放在 error 里回投（空条目 + 错误文本），
 	 * 而不是非 2xx：这类结果按失败抛出，否则界面会把空条目当成「没有改动」，刷新的相位也
@@ -243,6 +262,14 @@ export interface LoadGraphOptions {
 	readonly branches?: readonly string[] | null;
 	/** 刷新编号；宿主按它把同一轮命令归成一组记耗时。 */
 	readonly refreshId?: number;
+	/** 宿主取数前作废该仓库的缓存；主动刷新用它，省一趟 `invalidateCache` 往返。 */
+	readonly fresh?: boolean;
+ 	/**
+ 	 * 作废时是否复位工具调用扫描的退避。
+ 	 *
+ 	 * 只有用户主动刷新置 true：轮询与对账只要读当前值，不该顺带改变后台扫描的节奏。
+ 	 */
+ 	readonly resetScanBackoff?: boolean;
 	readonly signal?: AbortSignal;
 }
 
@@ -261,6 +288,38 @@ export async function invalidateHostCache(cwd: string, signal?: AbortSignal): Pr
 }
 
 /**
+ * 把一个目录加入 git 的全局 `safe.directory`。
+ *
+ * git 对目录所有者与当前用户不一致的仓库一律拒绝读写，把这个路径记进全局配置即可解除。
+ * 调用方随后重取该仓库。
+ *
+ * @param cwd - 目标仓库路径，宿主按它作废缓存。
+ * @param directory - 要加入的目录，取自 git 的报错文本。
+ * @returns 无。
+ */
+export async function addSafeDirectory(cwd: string, directory: string): Promise<void> {
+	await callApi(cwd, { command: 'addSafeDirectory', directory });
+}
+
+/**
+ * 声明当前被会话显示的工作区。
+ *
+ * 宿主据此只对被会话显示的工作区做后台扫描；回到前台的工作区由面板重载一次。
+ *
+ * `owner` 标识发声明的那个页面实例：宿主只在实例相同时比较 `declaration` 序号。浏览器重载后
+ * 序号从 1 重新计数，只比序号会让新实例的首版声明被旧实例留下的值挡掉。
+ *
+ * @param cwd - 任一会话工作区路径，宿主不据此取数。
+ * @param roots - 被会话显示的工作区根。
+ * @param declaration - 本实例内的递增序号。
+ * @param owner - 本页面实例的标识，同一实例内保持不变。
+ * @returns 无。
+ */
+export async function setActiveWorkspaces(cwd: string, roots: readonly string[], declaration: number, owner: string): Promise<void> {
+	await callApi(cwd, { command: 'setActiveWorkspaces', roots, declaration, owner });
+}
+
+/**
  * 读取提交图。
  *
  * `withRepoInfo` 为 true 时宿主随本批取回仓库信息、引用集合与贮藏，这里不先发仓库信息请求：
@@ -276,10 +335,11 @@ export async function loadGraph(cwd: string, {
 	maxCommits = 200, skip = 0, commitOrdering = 'topo',
 	showStashes = true, showTags = true, showRemoteBranches = true,
 	onlyFollowFirstParent = false, includeCommitsMentionedByReflogs = false,
-	withRepoInfo = false, remotes: givenRemotes, stashes: givenStashes, branch, branches = null, refreshId, signal,
+ 	withRepoInfo = false, remotes: givenRemotes, stashes: givenStashes, branch, branches = null, refreshId, fresh = false,
+ 	resetScanBackoff = false, signal,
 }: LoadGraphOptions = {}): Promise<GraphData> {
 	// 只取要显示的那一段：完整提交集驻留宿主，客户端不持有大数据。
-	const commitsPayload = await callApi(cwd, withRefreshId({
+	const commitsPayload = await callApi(cwd, withRefreshId(withFresh({
 		// 偏移分页：skip 是已加载条数，正反向都用它。
 		command: 'loadCommits', branches, skip, limit: maxCommits, showTags, showRemoteBranches,
 		includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, showStashes,
@@ -288,7 +348,8 @@ export async function loadGraph(cwd: string, {
 		...(givenRemotes === undefined ? {} : { remotes: givenRemotes }),
 		...(givenStashes === undefined ? {} : { stashes: givenStashes }),
 		hideRemotes: [],
-	}, refreshId), signal);
+ 		...(resetScanBackoff ? { resetScanBackoff: true } : {}),
+ 	}, fresh), refreshId), signal);
 	const batch = commitsPayload.repoInfo;
 	const fetched = batch !== null && typeof batch === 'object' ? batch as Record<string, unknown> : null;
 	/*

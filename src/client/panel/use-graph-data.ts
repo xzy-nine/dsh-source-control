@@ -3,10 +3,10 @@
  *
  */
 import React from 'react';
-import { invalidateHostCache, loadGraph, loadWorkingTreeSnapshot, logClient, type WorkingTreeSnapshot } from '../api/index.ts';
+import { loadGraph, loadWorkingTreeSnapshot, logClient, type WorkingTreeSnapshot } from '../api/index.ts';
 import { reportCaught, reportRefreshFailure } from './errors.ts';
 import { entriesSignature } from './optimistic.ts';
-import { beginBackground, endBackground } from './refresh-status.ts';
+import { beginBackground, beginOwnedBackground, endBackground, newBackgroundOwner } from './refresh-status.ts';
 import { branchFieldsOf, mergeSnapshot } from './graph-state.ts';
 import { useGraphPolling } from './use-graph-polling.ts';
 import {
@@ -49,6 +49,12 @@ export interface UseGraphDataOptions {
 		readonly base: string | null;
 		readonly baseRef?: string | null;
 	} | null;
+	/**
+	 * 本面板是否在屏幕上。
+	 *
+	 * 不在屏幕上时不跑兜底轮询：切走的会话与页签不该继续按周期读自己的仓库。
+	 */
+	readonly active?: boolean;
 	/** 首帧可用的当前分支与上游（仓库树快照提供），避免首次进入少带筛选条件多取一次。 */
 	readonly headHint?: string | null;
 	readonly upstreamHint?: string | null;
@@ -59,7 +65,13 @@ export interface UseGraphDataOptions {
 /** 提交图数据 hook 的返回值。 */
 export interface UseGraphDataResult extends PanelStateAccess {
 	/** 重新加载选中仓库的提交图与工作区。 */
-	readonly refresh: (mode?: 'full' | 'reconcile') => Promise<void>;
+	/**
+	 * 重载选中仓库的提交图与工作区。
+	 *
+	 * `fresh` 表示这一轮要读当前值而不是宿主缓存里的旧值；它与 `mode` 正交，不改变渲染态处置，
+	 * 也不改动后台扫描节拍。
+	 */
+	readonly refresh: (mode?: 'full' | 'reconcile', options?: { fresh?: boolean }) => Promise<void>;
 	/** 只重取工作区快照；供不改动引用与提交历史的工作区操作使用。 */
 	readonly refreshEntries: () => Promise<void>;
 	/** 追加下一个提交窗口。 */
@@ -219,6 +231,7 @@ function rememberFromGraph(repo: string, known: KnownRepoInfo | undefined, graph
 export function useGraphData({
 	workingTreePath, hasWorkspace, maxCommits, settings, selectedId,
 	filter = DEFAULT_REF_FILTER, branchBase = null, headHint = null, upstreamHint = null, upstreamRefHint = null,
+	active = true,
 }: UseGraphDataOptions): UseGraphDataResult {
 	/*
 	 * 初始状态取该仓库上一次渲染的标量字段。
@@ -335,7 +348,18 @@ export function useGraphData({
 	 * @param mode - 刷新模式。
 	 * @returns 无。
 	 */
-	const refresh = React.useCallback(async (mode: 'full' | 'reconcile' = 'reconcile') => {
+	/**
+	 * 重新加载选中仓库的提交图与工作区。
+	 *
+	 * `mode` 决定数据与渲染态怎么处置，`options.fresh` 只决定要不要请宿主先作废缓存：上屏补齐要
+	 * 读当前值（宿主可能在这段时间里命中旧图与旧仓库信息），但不该把界面收回占位，也不该改动
+	 * 后台扫描的节拍。
+	 *
+	 * @param mode - 刷新模式。
+	 * @param options - 见上；省略时按 `mode` 决定。
+	 * @returns 无。
+	 */
+	const refresh = React.useCallback(async (mode: 'full' | 'reconcile' = 'reconcile', options: { fresh?: boolean } = {}) => {
 		if (workingTreePath === null) {
 			setState((previous) => ({
 				...previous, phase: hasWorkspace ? 'loading' : 'no-workspace', entriesPhase: hasWorkspace ? 'loading' : 'ready', error: null,
@@ -388,7 +412,20 @@ export function useGraphData({
 		 * full 模式沿用 phase：用户主动刷新要看占位，不需要额外指示。
 		 */
 		const background = mode === 'reconcile';
-		if (background) setState((previous) => beginBackground(beginBackground(previous, 'graph'), 'entries'));
+		/*
+		 * 两路共用一个发起者令牌：同一作用面只保留最新发起者的登记，收尾时也只有它摘得掉。
+		 * 没有它，一次被取代的刷新会在自己的收尾里摘掉新一轮的登记，界面于请求完成前显示空闲。
+		 */
+		const owner = newBackgroundOwner();
+		/** 两路一起收尾：只有仍持有登记的那一路摘得掉。 */
+		const settleBoth = (previous: PanelState): PanelState => {
+			const at = Date.now();
+			return endBackground(endBackground(previous, 'graph', at, owner), 'entries', at, owner);
+		};
+		if (background) {
+			const at = Date.now();
+			setState((previous) => beginBackground(beginBackground(previous, 'graph', at, owner), 'entries', at, owner));
+		}
 		/**
 		 * 清空取数结果。
 		 *
@@ -432,12 +469,15 @@ export function useGraphData({
 			setState((previous) => ({ ...previous, error: null }));
 		}
 		/*
-		 * 主动刷新作废宿主的全部四层缓存。
-		 *
-		 * 缓存的有效期按后台节奏定（图窗口 30s、钩子路径 60s、布局 10s、子进程结果 200ms）。
+		 * 主动刷新要求宿主在取数前作废该仓库的缓存（缓存有效期按后台节奏定：图窗口 30s、
+		 * 钩子路径 60s、布局 10s、子进程结果 200ms）。
 		 */
-		const fresh = mode === 'full';
-		if (fresh) await invalidateHostCache(workingTreePath).catch(() => { /* 作废失败按未作废处理，仍然重新取数 */ });
+		/*
+		 * 主动刷新和上屏补齐都要读当前值（`fresh`），但只有前者恢复扫描节拍：工具调用扫描退避到
+		 * 上限后，用户点一次刷新就该按初始间隔重算，而轮询、对账与上屏补齐不该顺带改动后台节奏。
+		 */
+		const fresh = mode === 'full' || options.fresh === true;
+		const resetScanBackoff = mode === 'full';
 		try {
 			/*
 			 * 提交图与工作区快照互不依赖，两路并行：串行要等两组请求依次结束，并行只等最慢的一组。
@@ -457,10 +497,10 @@ export function useGraphData({
 			const known = rememberedRepoInfo(workingTreePath);
 			const graphSource = loadGraph(workingTreePath, {
 				...graphRequest(workingTreePath, requestMax, settings, undefined, requestBranches),
-				refreshId,
+				refreshId, fresh, resetScanBackoff,
 				signal: controller.signal,
 			});
-			const snapshotSource = loadWorkingTreeSnapshot(workingTreePath, controller.signal, fresh, refreshId).then((snapshot) => {
+			const snapshotSource = loadWorkingTreeSnapshot(workingTreePath, controller.signal, fresh, refreshId, fresh).then((snapshot) => {
 				if (generation !== generationRef.current || controller.signal.aborted) return snapshot;
 				// 提交列表与快照同轮写入：HEAD 以快照为准，不从提交列表首条推导。
 				loadedHeadRef.current = snapshot.head;
@@ -498,16 +538,14 @@ export function useGraphData({
 			const keep = mode === 'reconcile';
 			setState((previous) => mergedGraphState(previous, {
 				graph, snapshot, commits, keep,
-				settled: background ? endBackground(endBackground(previous, 'graph'), 'entries') : previous,
+				settled: background ? settleBoth(previous) : previous,
 				detail: mode === 'full' ? null : previous.detail,
 			}));
 			logRefreshDone('I', mode === 'full' ? '主动刷新完成' : '对账刷新完成', workingTreePath, startedAt);
 		} catch (error) {
 			if (generation !== generationRef.current || controller.signal.aborted) return;
 			// 完整刷新两路都走过，两处分区一并收回。
-			reportRefreshFailure(setState, (previous) => (background
-				? endBackground(endBackground(previous, 'graph'), 'entries')
-				: previous), { graph: true, entries: true }, error);
+			reportRefreshFailure(setState, (previous) => (background ? settleBoth(previous) : previous), { graph: true, entries: true }, error);
 		}
 	}, [workingTreePath, maxCommits, settings, hasWorkspace, branchesKey]);
 
@@ -536,19 +574,19 @@ export function useGraphData({
 		entriesControllerRef.current = controller;
 		const repo = workingTreePath;
 		const startedAt = Date.now();
-		setState((previous) => beginBackground(previous, 'entries'));
+		const owner = beginOwnedBackground(setState, 'entries');
 		try {
 			const snapshot = await loadWorkingTreeSnapshot(repo, controller.signal, false, nextRefreshId());
 			// 换仓库后该结果作废；同仓库的并发快照以最后一次为准。
 			if (controller.signal.aborted || repo !== loadedRepoRef.current) return;
-			setState((previous) => mergeSnapshot(endBackground(previous, 'entries'), snapshot));
+			setState((previous) => mergeSnapshot(endBackground(previous, 'entries', Date.now(), owner), snapshot));
 	
 			logRefreshDone('D', '只取工作区快照完成', repo, startedAt);
 		} catch (error) {
 			// 与成功分支同一判据：换仓库后该失败属于旧请求，不影响当前仓库。
 			if (controller.signal.aborted || repo !== loadedRepoRef.current) return;
 			// 这一路只取快照，提交图可能仍在跑，因此只收回条目分区。
-			reportRefreshFailure(setState, (previous) => endBackground(previous, 'entries'), { graph: false, entries: true }, error);
+			reportRefreshFailure(setState, (previous) => endBackground(previous, 'entries', Date.now(), owner), { graph: false, entries: true }, error);
 		}
 	}, [workingTreePath, selectedId]);
 
@@ -567,25 +605,25 @@ export function useGraphData({
 	 */
 	const reloadGraphOnly = React.useCallback(async (repo: string, snapshot: WorkingTreeSnapshot) => {
 		const generation = generationRef.current;
-		setState((previous) => beginBackground(previous, 'graph'));
+		const owner = beginOwnedBackground(setState, 'graph');
 		try {
 			const known = rememberedRepoInfo(repo);
 			const graph = await loadGraph(repo, {
 				...graphRequest(repo, reconcileWindow(maxCommits, stateRef.current.nextSkip), settings, undefined, branchesRef.current),
-				refreshId: nextRefreshId(),
+				refreshId: nextRefreshId(), fresh: true,
 			});
 			if (generation !== generationRef.current || repo !== loadedRepoRef.current) return;
 			loadedHeadRef.current = snapshot.head;
 			const commits = commitsWithUncommitted(graph, snapshot);
 			setState((previous) => mergedGraphState(previous, {
 				graph, snapshot, commits, keep: true,
-				settled: endBackground(endBackground(previous, 'graph'), 'entries'),
+				settled: endBackground(endBackground(previous, 'graph', Date.now(), owner), 'entries', Date.now(), owner),
 				detail: previous.detail,
 			}));
 			rememberFromGraph(repo, known, graph);
 		} catch (error) {
 			if (generation !== generationRef.current) return;
-			setState((previous) => endBackground(previous, 'graph'));
+			setState((previous) => endBackground(previous, 'graph', Date.now(), owner));
 			reportCaught(setState, error);
 		}
 	}, [maxCommits, settings, branchesKey]);
@@ -702,6 +740,7 @@ export function useGraphData({
 	 */
 	const loadedSignature = React.useMemo(() => entriesSignature(state.entries), [state.entries]);
 	useGraphPolling({
+		active,
 		workingTreePath, settings, busyRef, setState, loadedHeadRef, reloadGraphOnly, loadedSignature,
 	});
 

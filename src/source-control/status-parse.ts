@@ -142,29 +142,19 @@ function entryOf(path: string, origPath: string | null, index: string, worktree:
 		: { path, origPath, index, worktree };
 }
 
-/**
- * 解析 `git status --porcelain -z` 的输出。
- *
- * 记录格式为 `XY PATH`，重命名/复制时追加 `ORIG` 记录；`-z` 以 NUL 分隔，路径不做转义。
- *
- * 条目超过上限时按完整深度截断，规则与 {@link parseStatusSnapshot} 相同。
- *
- * @param stdout - git 的标准输出。
- * @param limit - 最多保留的条目数。
- * @returns 工作区变更列表。
- */
-export function parseStatus(stdout: string, limit = STATUS_LIMIT): WorkingTreeEntry[] {
-	const entries: WorkingTreeEntry[] = [];
-	forEachStatusRecord(stdout, Number.POSITIVE_INFINITY, (record) => {
-		entries.push(entryOf(record.path, record.origPath, record.index, record.worktree));
-	});
-	return entries.length > limit ? pickByDepth(entries, limit, (entry) => entry.path) : entries;
-}
-
 /** 工作区快照：变更条目与仓库状态字段。 */
 export interface WorkingTreeSnapshot extends WorkingTreeStateFields {
 	/** 工作区变更条目，按路径升序。 */
 	readonly entries: WorkingTreeEntry[];
+
+	/**
+	 * `branch.upstream` 的原文，供调用方判定上游属于哪个命名空间。
+	 *
+	 * git 打印短名时会消歧：上游是本地分支且名字形如 `远程名/分支名` 时同样印成那串字符，
+	 * 与同名的远程跟踪引用无法区分，只能配合引用存在性判定（见 `git-query.ts` 的
+	 * `upstreamRefOf`）。展示用 `upstream`，它已按远程跟踪引用的写法收敛。
+	 */
+	readonly upstreamRaw: string | null;
 }
 
 /** v2 的 XY 列取值：`.` 表示该侧无改动，按空列输出。 */
@@ -193,6 +183,7 @@ export function parseStatusSnapshot(stdout: string, limit = STATUS_LIMIT): Worki
 	let head: string | null = null;
 	let branch: string | null = null;
 	let upstream = '';
+	let upstreamRaw: string | null = null;
 	let ab: { ahead: number; behind: number } | null = null;
 	/*
 	 * 记录全部解析完后再按深度截取：上限要按完整深度决定保留哪一层，
@@ -215,6 +206,7 @@ export function parseStatusSnapshot(stdout: string, limit = STATUS_LIMIT): Worki
 				 * 与远程跟踪引用在上游是本地分支时同样是 `localbase` 这种写法，无法据此判定种类。
 				 * 完整引用由调用方按分支名另行查询（见 `git-query.ts` 的 `getWorkingTreeSnapshot`）。
 				 */
+				upstreamRaw = value === '' ? null : value;
 				upstream = upstreamShortName(value);
 			}
 			else if (key === 'branch.ab') {
@@ -250,6 +242,7 @@ export function parseStatusSnapshot(stdout: string, limit = STATUS_LIMIT): Worki
 		entries: truncated ? pickByDepth(entries, limit, (entry) => entry.path) : entries,
 		head, branch,
 		upstream: upstream !== '' && ab !== null ? upstream : null,
+		upstreamRaw: upstreamRaw !== null && ab !== null ? upstreamRaw : null,
 		ahead: ab?.ahead ?? 0, behind: ab?.behind ?? 0, operation: null, truncated,
 	};
 }

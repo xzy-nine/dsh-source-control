@@ -11,15 +11,15 @@ import type { WorkingTreeEntry, WorkingTreeSnapshot } from './working-tree.js';
 import { conflictKindOfPair } from '../shared/conflict-kind.js';
 import { errorText } from '../shared/error-text.js';
 import { readHeadRef } from './worktree-branches.js';
-import { repoGitDir, repoHead, repoLayout } from './repo-facts.js';
+import { refHashesOf, repoGitDir, repoHead, repoLayout } from './repo-facts.js';
 import type { RepoOperation } from '../shared/repo-operation.js';
 import type { HeadRef } from './worktree-branches.js';
 import {
-	assembleCommits, generateFileChanges, parseCommitDetails, parseConfigList, parseLog, parseNameStatus,
+	assembleCommits, generateFileChanges, parseLog, parseLogWithChanges, parseNameStatus, parseScopedConfigList,
 	parseNumStat, parseRefsAndBranches, parseStashReflog, refsFromDecorations,
 	DETAILS_FORMAT, LOG_FORMAT, REF_BRANCH_FORMAT, STASH_FORMAT, UNCOMMITTED,
 } from './git-parse.js';
-import type { DiffNameStatusRecord, DiffNumStatRecord, LogRecord, RefData, RefsAndBranches, StatusFiles } from './git-parse.js';
+import type { DiffNameStatusRecord, DiffNumStatRecord, LogRecord, LogWithChanges, RefData, RefsAndBranches, ScopedConfigs, StatusFiles } from './git-parse.js';
 import type {
 	BranchBase, CommitComparisonData, CommitData, CommitDetails, CommitDetailsData, CommitOrdering, CommitStash, ErrorInfo,
 	FileChange, RefSummary, RepoConfig, RepoConfigBranch, RepoConfigData, RepoInfo, SettingsRemote, StashEntry,
@@ -89,9 +89,6 @@ function withStatusTruncation(
 	return capped.truncated || status?.truncated === true ? { ...capped, truncated: true } : capped;
 }
 
-/** 提交详情中除改动列表以外的字段。 */
-type CommitDetailsBase = Omit<CommitDetails, 'fileChanges' | 'truncated'>;
-
 /** 差异记录的类型过滤集。 */
 const DIFF_FILTER = 'AMDR';
 
@@ -111,7 +108,7 @@ export async function getRepoInfo(
 		/* 三路互不依赖，同批取：串行要等三个子进程依次结束，并行只等最慢的一个。 */
 		const [branchData, configs, stashes] = await Promise.all([
 			getRefsAndBranches(repo, showRemoteBranches, hideRemotes),
-			readConfig(repo),
+			readConfigScoped(repo).then((scoped) => scoped.merged),
 			showStashes ? getStashes(repo) : Promise.resolve<StashEntry[]>([]),
 		]);
 		/* 远程名多数可从配置派生；配置里没有任何远程时才回退读取。 */
@@ -224,11 +221,7 @@ export async function getCommits(
  */
 export async function getConfig(repo: string, remotes: readonly string[]): Promise<RepoConfigData> {
 	try {
-		const [consolidated, local, global] = await Promise.all([
-			readConfig(repo),
-			readConfig(repo, 'local'),
-			readConfig(repo, 'global'),
-		]);
+		const { merged: consolidated, local, global } = await readConfigScoped(repo);
 
 		const branches: Record<string, RepoConfigBranch> = {};
 		for (const key of Object.keys(local)) {
@@ -276,14 +269,10 @@ export async function getConfig(repo: string, remotes: readonly string[]): Promi
  */
 export async function getCommitDetails(repo: string, commitHash: string, _hasParents: boolean): Promise<CommitDetailsData> {
 	try {
-		const base = await getCommitDetailsBase(repo, commitHash);
-		if (base === null) throw new Error('无法解析提交详情');
-		const fromCommit = base.parents.length > 0 ? `${commitHash}^` : commitHash;
-		const [nameStatus, numStat] = await Promise.all([
-			getDiffNameStatus(repo, fromCommit, commitHash),
-			getDiffNumStat(repo, fromCommit, commitHash),
-		]);
-		return detailsOk({ ...base, ...capFileChanges(generateFileChanges(nameStatus, numStat, null)) });
+		// 详情字段与改动由同一次 `git log` 给出：分开取要跑三次子进程。
+		const parsed = await getLogWithChanges(repo, commitHash);
+		if (parsed === null) throw new Error('无法解析提交详情');
+		return detailsOk({ ...parsed.base, ...capFileChanges(generateFileChanges(parsed.nameStatus, parsed.numStat, null)) });
 	} catch (error) {
 		return detailsError(error);
 	}
@@ -302,23 +291,25 @@ export async function getCommitDetails(repo: string, commitHash: string, _hasPar
  */
 export async function getStashDetails(repo: string, commitHash: string, stash: CommitStash): Promise<CommitDetailsData> {
 	try {
+		/*
+		 * 贮藏提交的三个父提交依次是基提交、索引侧与未跟踪文件提交；取数按第一个父提交作
+		 * 基准，与 `-m --first-parent` 的合并口径一致。
+		 */
 		const untracked = stash.untrackedFilesHash;
-		const [base, nameStatus, numStat, untrackedNameStatus, untrackedNumStat] = await Promise.all([
-			getCommitDetailsBase(repo, commitHash),
-			getDiffNameStatus(repo, stash.baseHash, commitHash),
-			getDiffNumStat(repo, stash.baseHash, commitHash),
+		const [parsed, untrackedNameStatus, untrackedNumStat] = await Promise.all([
+			getLogWithChanges(repo, commitHash),
 			untracked === null ? Promise.resolve<DiffNameStatusRecord[]>([]) : getDiffNameStatus(repo, untracked, untracked),
 			untracked === null ? Promise.resolve<DiffNumStatRecord[]>([]) : getDiffNumStat(repo, untracked, untracked),
 		]);
-		if (base === null) throw new Error('无法解析提交详情');
+		if (parsed === null) throw new Error('无法解析提交详情');
 
-		const fileChanges = generateFileChanges(nameStatus, numStat, null);
+		const fileChanges = generateFileChanges(parsed.nameStatus, parsed.numStat, null);
 		if (untracked !== null) {
 			for (const change of generateFileChanges(untrackedNameStatus, untrackedNumStat, null)) {
 				if (change.type === 'A') fileChanges.push({ ...change, type: 'U' });
 			}
 		}
-		return detailsOk({ ...base, ...capFileChanges(fileChanges) });
+		return detailsOk({ ...parsed.base, ...capFileChanges(fileChanges) });
 	} catch (error) {
 		return detailsError(error);
 	}
@@ -423,7 +414,7 @@ export interface StatusFilesResult extends StatusFiles {
  */
 export async function getStatus(repo: string, limit = DETAIL_FILE_LIMIT): Promise<StatusFilesResult> {
 	const stdout = await gitOrThrow(['status', '-s', '--untracked-files=all', '--porcelain', '-z'], repo);
-	// 这里两列都要看 R/C：与 `parseStatus` 的判据不同，故显式打开工作区列。
+	// 这里两列都要看 R/C：与快照解析的判据不同，故显式打开工作区列。
 	const matched: WorkingTreeEntry[] = [];
 	forEachStatusRecord(stdout, STATUS_LIMIT, (record) => {
 		const isDeleted = record.index === 'D' || record.worktree === 'D';
@@ -465,7 +456,7 @@ export interface WorkingTreeSnapshotData extends WorkingTreeSnapshot {
  */
 export function emptySnapshot(error: ErrorInfo): WorkingTreeSnapshotData {
 	return {
-		entries: [], head: null, branch: null, upstream: null, upstreamRef: null, ahead: 0, behind: 0,
+		entries: [], head: null, branch: null, upstream: null, upstreamRaw: null, upstreamRef: null, ahead: 0, behind: 0,
 		operation: null, truncated: false, error,
 	};
 }
@@ -509,18 +500,52 @@ async function operationInProgress(repo: string): Promise<RepoOperation | null> 
 }
 
 /**
+ * 由 `status` 给出的上游短名推出可能的完整引用。
+ *
+ * git 打印短名时会在撞名处补前缀：本地分支上游写成 `heads/<名>`，远程跟踪引用写成
+ * `remotes/<名>`。前缀只用来多加候选，不能当种类：本地分支本身也可以叫 `heads/foo` 或
+ * `remotes/origin/main`，因此「整串就是分支名」这一种可能始终保留。
+ *
+ * @param upstream - `status` 给出的上游短名。
+ * @returns 去重后的候选完整引用。
+ */
+function upstreamCandidatesOf(upstream: string): string[] {
+	/*
+	 * 前缀只用来收窄候选，不能当成种类：本地分支本身就可以叫 `heads/foo` 或 `remotes/origin/main`，
+	 * 因此每个带前缀的名字都要保留「整串就是分支名」这一种可能。
+	 */
+	const candidates = [`refs/remotes/${upstream}`, `refs/heads/${upstream}`, `refs/tags/${upstream}`];
+	for (const [prefix, namespace] of [['heads/', 'refs/heads/'], ['remotes/', 'refs/remotes/'], ['tags/', 'refs/tags/']] as const) {
+		if (!upstream.startsWith(prefix)) continue;
+		candidates.push(`${namespace}${upstream.slice(prefix.length)}`);
+		// `remotes/` 前缀同样可能指本地分支，两种命名空间都要留。
+		if (prefix === 'remotes/') candidates.push(`refs/heads/${upstream}`);
+	}
+	return [...new Set(candidates)];
+}
+
+/**
  * 读取一个分支上游的完整引用。
  *
- * `git status` 的 `branch.upstream` 只有短名，无法区分 `refs/remotes/origin/x` 与
- * `refs/heads/origin/x`（本地分支上游时同样只是分支名）；`%(upstream)` 由 git 给出完整
- * 引用，是判定种类的权威值。
+ * `git status` 的 `branch.upstream` 只有短名，而短名同时可能是远程跟踪引用与本地分支名
+ * （本地分支上游时同样只是分支名）。候选里恰好一个引用存在时直接用它，因此不必起子进程；
+ * 零个或多个命中说明短名判不出身份，交由 `%(upstream)` 给出权威值。
  *
  * @param repo - 仓库路径。
  * @param branch - 当前分支名；分离头指针或不分支时为 null。
+ * @param upstreamRaw - `status` 给出的上游短名原文；无上游时为 null。
  * @returns 完整上游引用；无上游或读不到时为 null。
  */
-async function upstreamRefOf(repo: string, branch: string | null): Promise<string | null> {
-	if (branch === null || branch === '') return null;
+async function upstreamRefOf(repo: string, branch: string | null, upstreamRaw: string | null): Promise<string | null> {
+	if (branch === null || branch === '' || upstreamRaw === null) return null;
+	const candidates = upstreamCandidatesOf(upstreamRaw);
+	const existing = await refHashesOf(repo, candidates);
+	const found = candidates.filter((name) => existing.has(name));
+	if (found.length === 1) return found[0] ?? null;
+	/*
+	 * 零个或多个命中都退回权威查询：零个说明短名与任何候选都对不上（引用被删、名字带本层没料到的
+	 * 前缀），此时按 `null` 返回会让自动筛选丢掉上游起点。
+	 */
 	const result = await runGit([
 		'for-each-ref', '--format=%(upstream)', `refs/heads/${branch}`,
 	], repo);
@@ -549,12 +574,13 @@ export async function getWorkingTreeSnapshot(repo: string): Promise<WorkingTreeS
 		]);
 		const snapshot = parseStatusSnapshot(stdout);
 		// 完整引用另起一次权威查询：status 只给短名，判定不出上游是本地还是远程分支。
-		const upstreamRef = snapshot.upstream === null ? null : await upstreamRefOf(repo, snapshot.branch);
+		const upstreamRef = await upstreamRefOf(repo, snapshot.branch, snapshot.upstreamRaw);
 		return {
 			entries: snapshot.entries.sort((left, right) => left.path.localeCompare(right.path)),
 			head: snapshot.head,
 			branch: snapshot.branch,
 			upstream: snapshot.upstream,
+			upstreamRaw: snapshot.upstreamRaw,
 			upstreamRef,
 			ahead: snapshot.ahead,
 			behind: snapshot.behind,
@@ -587,22 +613,22 @@ export async function repoRoot(pathOfPotentialRepo: string): Promise<string | nu
 }
 
 /**
- * 读取仓库配置的键值对。
+ * 一次读取仓库配置，并按来源拆成合并表、本地表与全局表。
+ *
+ * 分三次读（合并、`--local`、`--global`）要跑三个子进程，`--show-scope` 一次即可给出
+ * 每条记录的作用域，按作用域分流与分次读取等价。
  *
  * @param repo - 仓库路径。
- * @param location - 配置位置；省略时读取合并后的配置。
- * @returns 键值对；配置文件不存在时为空对象。
+ * @returns 三种视图；配置文件不存在时三者都为空对象。
  */
-async function readConfig(repo: string, location?: 'local' | 'global'): Promise<Record<string, string>> {
-	const args = ['config', '--list', '-z', '--includes'];
-	if (location !== undefined) args.push(`--${location}`);
-	const result = await runGit(args, repo);
+async function readConfigScoped(repo: string): Promise<ScopedConfigs> {
+	const result = await runGit(['config', '--list', '-z', '--includes', '--show-scope'], repo);
 	if (result.code !== 0) {
 		/* 配置文件缺失时 git 报 `unable to read config file`。 */
-		if (result.stderr.includes('unable to read config file')) return {};
+		if (result.stderr.includes('unable to read config file')) return { merged: {}, local: {}, global: {} };
 		throw new Error(result.stderr.trim() || result.stdout.trim() || 'git config 执行失败');
 	}
-	return parseConfigList(result.stdout);
+	return parseScopedConfigList(result.stdout);
 }
 
 /**
@@ -721,17 +747,22 @@ function resolveHeadHash(refs: RefData, headRef: HeadRef | null): string | null 
 }
 
 /**
- * 读取提交详情的基础字段。
+ * 读取一次提交的详情字段与改动记录。
+ *
+ * 一次 `git log` 同时给出提交字段与 `--raw` / `--numstat` 记录，三次往返因此并为一次。
+ * 改动以第一个父提交为基准（`-m --first-parent`），根提交取 `--root` 自身的全量新增；
+ * 合并提交因此只列第一父提交一侧的改动。
  *
  * @param repo - 仓库路径。
  * @param commitHash - 提交哈希。
- * @returns 基础字段；输出无法解析时为 null。
+ * @returns 详情字段与改动记录；输出无法解析时为 null。
  */
-async function getCommitDetailsBase(repo: string, commitHash: string): Promise<CommitDetailsBase | null> {
-	const stdout = await gitOrThrow(['show', '-z', '--quiet', `--format=${DETAILS_FORMAT}`, commitHash], repo);
-	/* `-z` 在记录末尾补一个 NUL，解析前去掉。 */
-	const parsed = parseCommitDetails(stdout.endsWith('\0') ? stdout.slice(0, -1) : stdout);
-	return parsed === null ? null : { ...parsed };
+async function getLogWithChanges(repo: string, commitHash: string): Promise<LogWithChanges | null> {
+	const args = [
+		'log', '-1', '-z', `--format=${DETAILS_FORMAT}`, '--raw', '--numstat',
+		'--find-renames', `--diff-filter=${DIFF_FILTER}`, '--root', '-m', '--first-parent', commitHash, '--',
+	];
+	return parseLogWithChanges(await gitOrThrow(args, repo));
 }
 
 /**

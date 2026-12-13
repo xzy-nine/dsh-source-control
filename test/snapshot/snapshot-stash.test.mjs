@@ -85,33 +85,6 @@ async function freshSnapshot(call) {
 	return snapshot(call);
 }
 
-/** 条目按契约四字段归一，用于逐条对照。 */
-function normalize(entries) {
-	return entries.map((entry) => ({
-		path: entry.path,
-		origPath: entry.origPath ?? null,
-		index: entry.index,
-		worktree: entry.worktree,
-	}));
-}
-
-/**
- * 同时请求快照命令与既有工作区命令，并断言两条独立实现的 entries 逐条全等（含顺序）。
- *
- * @param call - 经真实路由 handler 发请求的函数。
- * @returns 快照响应与工作区响应。
- */
-async function snapshotWithWorkingTree(call) {
-	const snap = await call({ command: 'loadWorkingTreeSnapshot' });
-	const working = await call({ command: 'loadWorkingTree' });
-	assert.deepEqual(
-		normalize(snap.entries),
-		normalize(working.entries),
-		'快照条目应与 loadWorkingTree 条目逐条全等（含顺序）',
-	);
-	return { snap, working };
-}
-
 test('贮藏契约：无贮藏时 loadRepoInfo 返回空列表且无错误', async () => {
 	const { repo, git, write } = makeRepo();
 	try {

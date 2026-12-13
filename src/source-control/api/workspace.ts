@@ -1,7 +1,7 @@
 /**
  * 工作区相关命令：变更列表、快照、暂存、提交、丢弃、忽略规则、工作树与子模块、钩子探测、包含分支查询。
  */
-import { commitStaged, loadWorkingTree, stagePaths, unstagePaths } from '../worktree-ops.js';
+import { commitStaged, stagePaths, unstagePaths } from '../worktree-ops.js';
 import { discardPaths } from '../discard.js';
 import { removeWorktree } from '../worktree-remove.js';
 import { initSubmodule } from '../submodule-ops.js';
@@ -12,7 +12,10 @@ import { emptySnapshot, getWorkingTreeSnapshot } from '../git-query.js';
 import type { WorkingTreeSnapshot } from '../status-parse.js';
 import { branchesOfOtherWorktrees } from '../repo-discovery.js';
 import { gitOrThrow, runGit, whenLocalSettled } from '../git-exec.js';
+import { CONTAINS_REF_FORMAT, parseContainingRefs } from '../git-parse.js';
 import { repoHeadHash } from '../repo-facts.js';
+import { setActiveWorkspaces } from '../repo-watch-registry.js';
+import { clearUnsafeRepositories } from '../unsafe-repos.js';
 import { logDebug, logInfo } from '../logger.js';
 import type { ApiContext } from './context.js';
 
@@ -59,21 +62,15 @@ async function obtainSnapshot(repo: string): Promise<WorkingTreeSnapshot> {
  * @returns 是否已处理；未识别的命令返回 false。
  */
 export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> {
-	const { msg, repo, str, bool, arr, isRepoPath, respond, respondResult, sendBadRequest } = ctx;
+	const { msg, repo, str, bool, num, arr, isRepoPath, respond, respondResult, sendBadRequest } = ctx;
 	void msg; void sendBadRequest;
 	switch (ctx.command) {
-		case 'loadWorkingTree':
-			await respondResult('loadWorkingTree', async () => {
-				// 写操作（暂存/提交/检出等）未结束时先等它结束：否则会读到写了一半的工作区。
-				// 抓取不算：它不改工作区，等它会让面板在抓取期间白等几秒。
-				await whenLocalSettled(repo);
-				return { repo, entries: await loadWorkingTree(repo) };
-			});
-			break;
 		case 'loadWorkingTreeSnapshot': {
 			// 结果自带 error 字段，因此不经 respondResult —— 它会在展开后再写一次 error: null。
 			// 只读工作区：抓取期间照常读，不必等它结束。
 			await whenLocalSettled(repo);
+			// 显式刷新重探一次：清掉所有权登记，让这一轮真的读一次当前值。
+			if (bool('fresh')) clearUnsafeRepositories(repo);
 			/*
 			 * 非仓库路径直接回空快照，不起子进程：工作区根常常只是一层目录，对它取数会让
 			 * 每条 git 命令都以 `not a git repository` 失败。
@@ -166,6 +163,14 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 				return { repo, submodulePath };
 			});
 			break;
+		case 'setActiveWorkspaces': {
+			// 会话显示集合由客户端声明：宿主据此只对看得见的工作区做后台扫描。
+			const roots = arr<string>('roots').filter((root) => typeof root === 'string');
+			const inactive = setActiveWorkspaces(roots, { owner: str('owner'), sequence: num('declaration') });
+			logDebug('watcher', `会话显示的工作区：${String(roots.length)} 个；退出后台扫描：${String(inactive.length)} 个`);
+			respond({ command: 'setActiveWorkspaces', repo, removed: inactive, error: null });
+			break;
+		}
 		case 'hooksState':
 			await respondResult('hooksState', async () => {
 				// 非仓库路径没有钩子目录：直接回空，不起 git config 与文件系统探测。
@@ -193,17 +198,18 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 			// 分支只由尖端提交标识，中间提交的 heads 为空；按包含关系查询才能列出所属分支。
 			await respondResult('branchesContaining', async () => {
 				const hash = str('commitHash');
-				const localOut = await gitOrThrow(['branch', '--contains', hash, '--format=%(refname:short)'], repo);
 				// 别的工作树占用的分支不可删除，不作为删除候选；`foreign` 另行回投，供调用方禁用相关操作。
-				const foreign = await branchesOfOtherWorktrees(repo);
-				const local = localOut.split('\n').map((line) => line.trim())
-					.filter((line) => line !== '' && !foreign.has(line));
-				const remoteOut = await gitOrThrow(['branch', '-r', '--contains', hash, '--format=%(refname:short)'], repo);
-				// 远程 HEAD 是符号引用，短名只显示远程名本身（如 `origin`），须排除。
-				const remoteNames = new Set((await gitOrThrow(['remote'], repo)).split('\n').map((line) => line.trim()));
-				const remote = remoteOut.split('\n').map((line) => line.trim())
-					.filter((line) => line !== '' && !line.endsWith('/HEAD') && !remoteNames.has(line));
-				return { repo, local, remote, foreign: [...foreign] };
+				const [listed, foreign] = await Promise.all([
+					gitOrThrow(['for-each-ref', '--contains', hash, `--format=${CONTAINS_REF_FORMAT}`, 'refs/heads', 'refs/remotes', 'refs/tags'], repo),
+					branchesOfOtherWorktrees(repo),
+				]);
+				const containing = parseContainingRefs(listed);
+				return {
+					repo,
+					local: containing.local.filter((name) => !foreign.has(name)),
+					remote: containing.remote,
+					foreign: [...foreign],
+				};
 			});
 			break;
 		default:

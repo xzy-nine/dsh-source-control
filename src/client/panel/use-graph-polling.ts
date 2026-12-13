@@ -7,11 +7,11 @@
  * 页签不可见、上一次未结束、面板正忙时跳过。
  */
 import React from 'react';
-import { invalidateHostCache, loadWorkingTreeSnapshot, type WorkingTreeSnapshot } from '../api/index.ts';
+import { loadWorkingTreeSnapshot, type WorkingTreeSnapshot } from '../api/index.ts';
 import { entriesSignature } from './optimistic.ts';
 import { fallbackPollMs, shouldFallbackRefresh } from './change-events.ts';
 import { isReadBlocked } from './busy.ts';
-import { beginBackground, endBackground } from './refresh-status.ts';
+import { beginOwnedBackground, endBackground } from './refresh-status.ts';
 import { mergeSnapshot } from './graph-state.ts';
 import { nextRefreshId } from './graph-window-cache.ts';
 import type { BusyEntry, PanelState, Settings } from '../shared/types.ts';
@@ -32,6 +32,13 @@ export interface UseGraphPollingOptions {
 	readonly reloadGraphOnly: (repo: string, snapshot: WorkingTreeSnapshot) => Promise<void>;
 	/** 已加载的工作区签名：签名未变即不必重载。 */
 	readonly loadedSignature: string;
+	/**
+	 * 本面板是否在屏幕上。
+	 *
+	 * 切走的会话与切走的页签都算不在屏幕上：此时停掉轮询，回到屏幕上时由面板做一次重载。
+	 * 只按 `document.visibilityState` 判断会让切走的每个会话面板继续按周期读自己的仓库。
+	 */
+	readonly active: boolean;
 }
 
 /**
@@ -45,14 +52,14 @@ export interface UseGraphPollingOptions {
  * @returns 无。
  */
 export function useGraphPolling({
-	workingTreePath, settings, busyRef, setState, loadedHeadRef, reloadGraphOnly, loadedSignature,
+	workingTreePath, settings, busyRef, setState, loadedHeadRef, reloadGraphOnly, loadedSignature, active,
 }: UseGraphPollingOptions): void {
 	/** 已加载签名的当前值：effect 只在间隔变化时重建，读它必须走 ref。 */
 	const loadedSigRef = React.useRef(loadedSignature);
 	loadedSigRef.current = loadedSignature;
 
 	React.useEffect(() => {
-		if (!settings.autoRefresh || workingTreePath === null) return undefined;
+		if (!settings.autoRefresh || workingTreePath === null || !active) return undefined;
 		const cancelled = { current: false };
 		let polling = false;
 		let lastSeen = '';
@@ -65,8 +72,13 @@ export function useGraphPolling({
 			// 联网操作不算阻塞：推送与抓取期间轮询照常读，读到的是本地一致状态。
 			if (cancelled.current || polling || document.visibilityState !== 'visible' || isReadBlocked(busyRef.current, workingTreePath)) return;
 			polling = true;
-			// 轮询读的也是工作区快照：与其它后台刷新同一套指示，取数期间给出反馈。
-			setState((previous) => beginBackground(previous, 'entries'));
+			/*
+			 * 轮询读的也是工作区快照：与其它后台刷新同一套指示，取数期间给出反馈。
+			 *
+			 * 登记带发起者令牌：面板隐藏又显示会清掉旧 effect 并启动一轮 reconcile，旧快照回来时
+			 * 已不持有登记，收尾因此不能摘掉新一轮的。
+			 */
+			const owner = beginOwnedBackground(setState, 'entries');
 			void (async () => {
 				try {
 					// 轮询必须读当前值：命中宿主快照缓存会让签名永远不变，外部改动再也发现不了。
@@ -91,13 +103,13 @@ export function useGraphPolling({
 					 * （大仓库数百毫秒），并让图形区整体重渲染。
 					 */
 					if (snapshot.head !== null && snapshot.head !== loadedHead()) {
-						await invalidateHostCache(workingTreePath).catch(() => { /* 作废失败按未作废处理 */ });
+						// 取数自带作废：宿主在该次请求里先清该仓库的缓存，省掉单独一趟往返。
 						await reloadGraphOnly(workingTreePath, snapshot);
 						return;
 					}
-					setState((state) => mergeSnapshot(endBackground(state, 'entries'), snapshot));
+					setState((state) => mergeSnapshot(endBackground(state, 'entries', Date.now(), owner), snapshot));
 				} catch { /* 忽略兜底轮询失败 */ } finally {
-					setState((state) => endBackground(state, 'entries'));
+					setState((state) => endBackground(state, 'entries', Date.now(), owner));
 					polling = false;
 				}
 			})();
@@ -109,5 +121,5 @@ export function useGraphPolling({
 			cancelled.current = true;
 			window.clearInterval(timerId);
 		};
-	}, [workingTreePath, reloadGraphOnly, settings.autoRefresh, settings.pollIdleSeconds, busyRef, setState, loadedHeadRef]);
+	}, [workingTreePath, reloadGraphOnly, settings.autoRefresh, settings.pollIdleSeconds, busyRef, setState, loadedHeadRef, active]);
 }

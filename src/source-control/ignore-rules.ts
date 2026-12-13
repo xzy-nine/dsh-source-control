@@ -2,8 +2,8 @@
  * 忽略规则的纯计算：目标路径规范化、规则写法、去重与追加。
  *
  * 规则以 `/` 锚定到忽略文件所在目录，避免匹配到同名的其它层级；目录带尾斜杠。
- * 本模块无任何导入，供宿主与单元测试直接使用。
  */
+import { trimmedLines } from '../shared/lines.js';
 
 /**
  * 把路径规范化为相对仓库根、`/` 分隔、无前后斜杠的形式。
@@ -46,9 +46,7 @@ export function hasIgnoreRule(content: string, rule: string): boolean {
  * @returns 条目列表。
  */
 export function ignoreEntriesOf(content: string): string[] {
-	return content.split('\n')
-		.map((line) => line.trim())
-		.filter((line) => line !== '' && !line.startsWith('#'));
+	return trimmedLines(content).filter((line) => !line.startsWith('#'));
 }
 
 /**

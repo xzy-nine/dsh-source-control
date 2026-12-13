@@ -183,7 +183,7 @@ test('丢弃子模块条目：只移动其指向的提交，不清理内部改�
 		assert.deepEqual(moved.discarded, ['lib/dep'], '该条目应随后消失');
 		assert.equal(moved.submodules[0].status, 'moved');
 		assert.equal(moved.submodules[0].dirty, false);
-		assert.deepEqual((await call({ command: 'loadWorkingTree' })).entries, [], '工作区应干净');
+		assert.deepEqual((await call({ command: 'loadWorkingTreeSnapshot', noCache: true })).entries, [], '工作区应干净');
 
 		// 2. 只有内部未提交改动（HEAD 未动）：不清理，条目保留。
 		writeFileSync(join(sub, 'other.txt'), 'local edit');
@@ -192,7 +192,7 @@ test('丢弃子模块条目：只移动其指向的提交，不清理内部改�
 		assert.equal(unchanged.submodules[0].status, 'unchanged');
 		assert.equal(unchanged.submodules[0].dirty, true);
 		assert.deepEqual(unchanged.discarded, [], '条目应留在列表里');
-		assert.equal((await call({ command: 'loadWorkingTree' })).entries.length, 1, '子模块条目仍在变更列表');
+		assert.equal((await call({ command: 'loadWorkingTreeSnapshot', noCache: true })).entries.length, 1, '子模块条目仍在变更列表');
 
 		// 3. HEAD 需要移动且内部改动不冲突：移动成功，改动保留。
 		gitIn(sub, 'checkout', '-q', older);

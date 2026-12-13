@@ -19,6 +19,7 @@ import { changeRowsOf, type ChangeRow } from './change-tree.ts';
 import type { ExternalOpenHandlers } from './settings.ts';
 import { cutoffDayKey } from '../../shared/day-key.ts';
 import { toggleIn } from '../shared/set-ops.ts';
+import { trimmedLines } from '../../shared/lines.ts';
 import { FileRow, FolderRow } from './tree-rows.tsx';
 import { useMountedRead } from './use-mounted-read.ts';
 import css from '../css/settings.module.css';
@@ -186,7 +187,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 					type, title, description, attachLogs, disableRedaction,
 					// 只提交所选天数内、当前可见的那些日志；空数组让宿主退回当前启动的那一份。
 					logFiles: attachLogs ? shownFiles.map((file) => file.path) : [],
-					exemptions: exemptions.split('\n').map((line) => line.trim()).filter((line) => line !== ''),
+					exemptions: trimmedLines(exemptions),
 					pluginVersion,
 				});
 				if (outcome.error !== null) {

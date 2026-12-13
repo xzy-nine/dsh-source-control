@@ -355,10 +355,17 @@ export interface BusyFlags {
  */
 export type BackgroundScope = 'graph' | 'entries';
 
-/** 一次后台刷新的登记：作用面与开始时刻。 */
+/**
+ * 一次后台刷新的登记：作用面、开始时刻与发起者。
+ *
+ * `owner` 标识发起该次取数的那一路。同一作用面只保留最新发起者的登记，收尾也只由它摘掉：
+ * 收尾不看发起者时，被取消的取数会在自己的 `finally` 里摘掉新一轮的登记，界面在请求完成前
+ * 就显示空闲。
+ */
 export interface BackgroundRefresh {
 	readonly scope: BackgroundScope;
 	readonly at: number;
+	readonly owner: number;
 }
 
 /** 后台刷新在各作用面上的进行中标志。 */

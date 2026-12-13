@@ -488,12 +488,33 @@ test('切换筛选会按新起点重取提交图', { skip }, async () => {
  * @param harness - 挂载句柄。
  * @returns 该字段；未给出时为 undefined。
  */
+/**
+ * 最近一次提交图请求是否带 `fresh`。
+ *
+ * @param harness - 挂载后的状态读取器。
+ * @returns 带 fresh 时为 true。
+ */
+/**
+ * 取最近一次提交图请求体。
+ *
+ * @param harness - 挂载句柄。
+ * @returns 该请求体；没有提交图请求时为 undefined。
+ */
+function lastGraphBody(harness) {
+	return [...harness.bodies].reverse().find((body) => body.command === 'loadCommits');
+}
+
+function lastFresh(harness) {
+	const last = [...harness.bodies].reverse().find((body) => body.command === 'loadCommits');
+	return last === undefined ? undefined : last.fresh;
+}
+
 function lastSnapshotNoCache(harness) {
 	const last = [...harness.bodies].reverse().find((body) => body.command === 'loadWorkingTreeSnapshot');
 	return last === undefined ? undefined : last.noCache;
 }
 
-test('主动刷新：先作废宿主四层缓存，再取数', { skip }, async () => {
+test('主动刷新：作废随取数一并下发，不再单独发一趟', { skip }, async () => {
 	const harness = await mount();
 	await settleQuiescent(harness);
 	harness.calls.length = 0;
@@ -502,10 +523,32 @@ test('主动刷新：先作废宿主四层缓存，再取数', { skip }, async (
 	await harness.act(async () => { await harness.latest.refresh('full'); });
 
 	// 宿主的图窗口有效期 30s：不作废时两次点击之间读到的仍是同一份旧数据。
-	assert.equal(harness.calls[0], 'invalidateCache', '主动刷新先作废宿主缓存');
-	const loads = harness.calls.findIndex((command) => command === 'loadCommits');
-	assert.ok(loads > 0, '取数发生在作废之后');
+	assert.equal(harness.calls.includes('invalidateCache'), false, '作废并进取数请求，不再单独发一条命令');
+	assert.equal(lastFresh(harness), true, '主动刷新的提交图请求带 fresh');
 	assert.equal(lastSnapshotNoCache(harness), true, '主动刷新的快照跳过宿主结果缓存');
+	await harness.teardown();
+});
+
+test('上屏补齐带 fresh，但不复位扫描退避、不改 mode', { skip }, async () => {
+	const harness = await mount();
+	await settleQuiescent(harness);
+	harness.bodies.length = 0;
+	await harness.act(async () => { await harness.latest.refresh('reconcile', { fresh: true }); });
+	assert.equal(lastFresh(harness), true, '补取要读当前值');
+	assert.equal(lastGraphBody(harness)?.resetScanBackoff, undefined, '补取不改动扫描节拍');
+	assert.equal(harness.latest.state.phase, 'ready', '补取仍走对账模式');
+	await harness.teardown();
+});
+
+test('主动刷新带扫描退避复位意图，后台刷新不带', { skip }, async () => {
+	const harness = await mount();
+	await settleQuiescent(harness);
+	harness.bodies.length = 0;
+	await harness.act(async () => { await harness.latest.refresh('full'); });
+	assert.equal(lastGraphBody(harness)?.resetScanBackoff, true, '用户主动刷新要求复位工具扫描退避');
+	harness.bodies.length = 0;
+	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
+	assert.equal(lastGraphBody(harness)?.resetScanBackoff, undefined, '后台对账不该改动扫描节拍');
 	await harness.teardown();
 });
 
@@ -534,6 +577,7 @@ test('对账刷新不作废宿主缓存，也不跳过快照缓存', { skip }, a
 	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
 
 	assert.equal(harness.calls.includes('invalidateCache'), false, '后台对账沿用缓存');
+	assert.equal(lastFresh(harness) === true, false, '后台对账不作废宿主缓存');
 	assert.equal(lastSnapshotNoCache(harness) === true, false, '后台对账允许命中快照缓存');
 	await harness.teardown();
 });

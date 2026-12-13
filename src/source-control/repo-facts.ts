@@ -224,6 +224,27 @@ export async function repoHeadHash(repo: string): Promise<string | null> {
 }
 
 /**
+ * 读一个仓库里若干引用的提交哈希。
+ *
+ * 只读文件系统，不起子进程：调用方要判定「这些引用哪些存在」时，因此不必各跑一条
+ * `rev-parse` / `for-each-ref`。
+ *
+ * @param repo - 仓库路径。
+ * @param refNames - 完整引用名，如 `refs/heads/main`。
+ * @returns 引用名到提交哈希的映射；不存在的引用不出现在映射里。
+ */
+export async function refHashesOf(repo: string, refNames: readonly string[]): Promise<Map<string, string>> {
+	const hashes = new Map<string, string>();
+	const layout = await repoLayout(repo);
+	if (layout === null) return hashes;
+	for (const refName of refNames) {
+		const hash = await readRefHash(layout.commonDir, refName);
+		if (hash !== null) hashes.set(refName, hash);
+	}
+	return hashes;
+}
+
+/**
  * 作废一个仓库及其祖先与后代的布局缓存。
  *
  * 祖先与后代一并作废：子模块的写会改变父仓库可见的事实，链接工作树与主工作树路径不同但共用

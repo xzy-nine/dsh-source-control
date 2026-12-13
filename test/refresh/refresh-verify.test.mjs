@@ -117,7 +117,7 @@ function gitLines(git, args) {
 	return git(...args).split('\n').map((line) => line.trim()).filter((line) => line !== '');
 }
 
-test('快照条目与 loadWorkingTree 条目逐条一致', async () => {
+test('快照条目与 git status 的独立推导逐条一致', async () => {
 	const { repo, git, write } = makeRepo();
 	try {
 		write('a.txt', 'one\n');
@@ -132,15 +132,41 @@ test('快照条目与 loadWorkingTree 条目逐条一致', async () => {
 
 		const call = await makeCaller(repo);
 		const snapshot = await call({ command: 'loadWorkingTreeSnapshot' });
-		const working = await call({ command: 'loadWorkingTree' });
 		assert.equal(snapshot.error, null);
-		assert.equal(working.error, null);
-		assert.deepEqual(normalize(snapshot.entries), normalize(working.entries));
+		assert.deepEqual(normalize(snapshot.entries), deriveEntries(git));
 		assert.ok(snapshot.entries.length >= 3, '应含暂存、重命名与未跟踪改动');
 	} finally {
 		removeTemp(repo);
 	}
 });
+
+/**
+ * 独立推导工作区条目：直接用 `git status --porcelain -z` 的原始输出，不经过被测解析层。
+ *
+ * v1 的两列与 v2 的 XY 同义（`.` 与空格都表示该侧无改动），重命名记录同样是新路径在前、
+ * 旧路径在后。
+ *
+ * @param git - 在隔离仓库里执行 git 的函数。
+ * @returns 四字段归一后的条目，按路径升序。
+ */
+function deriveEntries(git) {
+	const records = git('status', '--porcelain', '-z', '--untracked-files=all').split('\0');
+	const entries = [];
+	for (let at = 0; at < records.length; at += 1) {
+		const record = records[at];
+		if (record.length < 4) continue;
+		const index = record.slice(0, 1) === '.' ? ' ' : record.slice(0, 1);
+		const worktree = record.slice(1, 2) === '.' ? ' ' : record.slice(1, 2);
+		const path = record.slice(3);
+		let origPath = null;
+		if (index === 'R' || index === 'C') {
+			at += 1;
+			origPath = records[at] ?? null;
+		}
+		entries.push({ path, origPath, index, worktree });
+	}
+	return entries.sort((left, right) => left.path.localeCompare(right.path));
+}
 
 test('提交集合与顺序由 git log 独立推导，标记与伪提交符合契约', async () => {
 	const { repo, git, write } = makeRepo();

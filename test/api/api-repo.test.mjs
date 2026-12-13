@@ -199,13 +199,13 @@ test('重置三种模式与丢弃全部', async () => {
 
 		// 丢弃全部：已跟踪与未跟踪分开下发，两者都应生效。
 		restore();
-		const entries = (await call({ command: 'loadWorkingTree' })).entries;
+		const entries = (await call({ command: 'loadWorkingTreeSnapshot', noCache: true })).entries;
 		const tracked = entries.filter((entry) => !(entry.index === '?' && entry.worktree === '?')).map((entry) => entry.path);
 		const untracked = entries.filter((entry) => entry.index === '?' && entry.worktree === '?').map((entry) => entry.path);
 		assert.ok(tracked.length > 0 && untracked.length > 0, '应同时存在已跟踪与未跟踪改动');
 		await call({ command: 'discardPaths', paths: tracked, untracked: false });
 		await call({ command: 'discardPaths', paths: untracked, untracked: true });
-		assert.deepEqual((await call({ command: 'loadWorkingTree' })).entries, [], '丢弃全部后工作区应干净');
+		assert.deepEqual((await call({ command: 'loadWorkingTreeSnapshot', noCache: true })).entries, [], '丢弃全部后工作区应干净');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
@@ -223,7 +223,7 @@ test('贮藏改动与推送上游', async () => {
 		const before = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
 		const stashed = await call({ command: 'pushStash', message: 'wip', includeUntracked: true });
 		assert.equal(stashed.error, null);
-		assert.deepEqual((await call({ command: 'loadWorkingTree' })).entries, []);
+		assert.deepEqual((await call({ command: 'loadWorkingTreeSnapshot', noCache: true })).entries, []);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
 		assert.equal(info.stashes.length, before.stashes.length + 1, '应新增一条贮藏');
 		// 贮藏按时间倒序，新建的排在最前。
