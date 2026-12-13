@@ -80,11 +80,14 @@ function flushCostBucket(key: string): void {
 }
 
 /**
- * 输出全部在跑的轮次并复位。
+ * 立即输出全部在跑的轮次并复位，取消各自的空闲定时器。
+ *
+ * 生产路径由每命令重排的空闲定时器与进程退出钩子触发；需要确定性地读到汇总行时
+ * （如断言汇总内容的测试）可直接调用本函数，输出格式与定时器触发完全一致。
  *
  * @returns 无。
  */
-function flushCommandCost(): void {
+export function flushCommandCost(): void {
 	for (const key of [...costBuckets.keys()]) flushCostBucket(key);
 }
 

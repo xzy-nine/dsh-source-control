@@ -78,7 +78,7 @@ export function ancestryOf(nodes, id) {
 	const trail = [];
 	if (walkFor(nodes, (node) => node.id === id, trail) === null) return [];
 	// trail 由近及远；对外按从根到目标排列，目标自身排最后。
-	return [...trail].reverse().concat(id);
+	return trail.toReversed().concat(id);
 }
 
 /**

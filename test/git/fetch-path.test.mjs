@@ -2,19 +2,19 @@
  * 取数路径契约：一次刷新起的 git 子进程数、只读命令的在途复用、钩子路径与远程名的缓存生效。
  *
  * 断言经真实路由 handler 发出（从 `lib/` 产物导入），并包裹 `child_process.spawn` 统计 git 子进程。
- * 每次测量前作废宿主缓存并空转一段，越过 `runGit` 的 200ms 结果缓存与 500ms 快照缓存。
+ * 每次测量前作废宿主缓存，确保读到当前状态而非 `runGit` 结果缓存或快照缓存的旧值。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/* 本文件的用例必须串行执行：用例靠真实时钟越过缓存 TTL，且计数子进程数 */
+/* 本文件的用例必须串行执行：共享 spawn 计数桩，且各用例作废自己的隔离仓库缓存 */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
@@ -56,9 +56,6 @@ function countGit(subcommand) {
 function countAllGit() {
 	return spawns.filter(([command]) => command === 'git').length;
 }
-
-/** 空转一段，越过宿主只读结果缓存与快照缓存的有效期。 */
-const cooldown = () => new Promise((resolve) => setTimeout(resolve, 350));
 
 /**
  * 建一个已提交的隔离仓库。
@@ -141,7 +138,6 @@ test('常规刷新恰起 2 个 git 子进程', async () => {
 	const call = await makeCaller(repo);
 	// 先走一次首屏，使仓库信息与引用集合都已就绪。
 	await call({ ...REFRESH, withRepoInfo: true });
-	await cooldown();
 	await call({ command: 'invalidateCache' });
 
 	resetSpawns();
@@ -166,7 +162,6 @@ test('提交详情一次 git log 拿全字段与改动', async () => {
 	git('commit', '-q', '-m', 'second');
 	const head = git('rev-parse', 'HEAD').trim();
 	const call = await makeCaller(repo);
-	await cooldown();
 
 	resetSpawns();
 	const details = await call({ command: 'commitDetails', commitHash: head, hasParents: true, stash: null });
@@ -182,7 +177,6 @@ test('提交详情一次 git log 拿全字段与改动', async () => {
 test('仓库配置一次 git config --show-scope', async () => {
 	const { repo } = makeRepo('gg-fetch-config-');
 	const call = await makeCaller(repo);
-	await cooldown();
 
 	resetSpawns();
 	const config = await call({ command: 'loadConfig', remotes: [] });
@@ -195,7 +189,6 @@ test('提交所属分支一次 for-each-ref --contains', async () => {
 	const { repo, git } = makeRepo('gg-fetch-contains-');
 	const head = git('rev-parse', 'HEAD').trim();
 	const call = await makeCaller(repo);
-	await cooldown();
 
 	resetSpawns();
 	const containing = await call({ command: 'branchesContaining', commitHash: head });
@@ -209,7 +202,6 @@ test('单文件差异：内容一批取、差异一次算，不再逐侧 show', 
 	const { repo, git } = makeRepo('gg-fetch-filediff-');
 	const head = git('rev-parse', 'HEAD').trim();
 	const call = await makeCaller(repo);
-	await cooldown();
 
 	resetSpawns();
 	const diff = await call({ command: 'fileDiffContent', commitHash: head, filePath: 'a.txt', staged: false, baseHash: '' });
@@ -225,7 +217,6 @@ test('远程操作进行中，提交图与工作区快照照常返回', async ()
 	const { repo, git } = makeRepo('gg-fetch-netgate-');
 	const call = await makeCaller(repo);
 	await call({ ...REFRESH, withRepoInfo: true });
-	await cooldown();
 
 	/*
 	 * 造一个确实会挂住的网络操作：推送到一个裸仓库，其 pre-receive 钩子睡若干秒。
@@ -236,14 +227,20 @@ test('远程操作进行中，提交图与工作区快照照常返回', async ()
 	execFileSync('git', ['init', '--bare', '-q', bare], { encoding: 'utf8' });
 	const hookDir = join(bare, 'hooks');
 	// 必须带 shebang：裸仓库的钩子由 git 直接 exec，没有解释器行就起不来，push 会秒回。
-	writeHook(join(hookDir, 'pre-receive'), '#!/bin/sh\nsleep 6\n');
+	// 钩子先落标记再睡：测试轮询标记即可确认 push 已进入钩子，比固定空等更确定。
+	const marker = join(bare, 'hook-started');
+	writeHook(join(hookDir, 'pre-receive'), `#!/bin/sh\n> "${marker.replace(/\\/g, '/')}"\nsleep 3\n`);
 	git('remote', 'add', 'slow', bare);
 	await call({ command: 'invalidateCache' });
 
 	resetSpawns();
 	const networkCall = call({ command: 'pushBranch', branchName: 'main', remotes: ['slow'], setUpstream: false, mode: '', skipHooks: false });
-	// 等它真正进入执行层（子进程已启动、钩子在睡），再发读取请求。
-	await new Promise((resolve) => setTimeout(resolve, 1200));
+	// 轮询钩子标记：出现即证明子进程已进入钩子，再发读取请求。
+	const deadline = Date.now() + 2000;
+	while (!existsSync(marker)) {
+		assert.ok(Date.now() < deadline, '推送钩子应在超时前开始执行');
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
 	const startedAt = Date.now();
 	const [page, snapshot] = await Promise.all([
 		call({ ...REFRESH, refreshId: 555000111 }),
@@ -264,7 +261,6 @@ test('空信息仓库二次刷新不再起 config --list 与 remote', async () =
 	assert.equal(first.error, null);
 	assert.deepEqual(first.repoInfo.remotes, [], '仓库确实没有远程');
 	assert.deepEqual(first.repoInfo.stashes, []);
-	await cooldown();
 	await call({ command: 'invalidateCache' });
 
 	// 客户端记下空远程与空贮藏后，刷新按已知值回传，宿主不会取仓库信息。
@@ -279,7 +275,6 @@ test('空信息仓库二次刷新不再起 config --list 与 remote', async () =
 test('并发两次快照只起 1 个 status', async () => {
 	const { repo } = makeRepo('gg-fetch-snapshot-');
 	const call = await makeCaller(repo);
-	await cooldown();
 	await call({ command: 'invalidateCache' });
 
 	resetSpawns();
@@ -370,7 +365,6 @@ test('仓库树批量取数的并发上限为 5', async () => {
 test('耗时汇总的 git 子进程数与实际 spawn 一致', async () => {
 	const { repo } = makeRepo('gg-fetch-perf-');
 	const call = await makeCaller(repo);
-	await cooldown();
 	await call({ command: 'invalidateCache' });
 
 	// 一次只有一条命令的刷新：基线若在「首条命令完成后」才取，差值为零，会记成 0 个。
@@ -397,7 +391,6 @@ test('耗时汇总的 git 子进程数与实际 spawn 一致', async () => {
 test('并发两轮各自只记自己的子进程', async () => {
 	const { repo } = makeRepo('gg-fetch-perf-concurrent-');
 	const call = await makeCaller(repo);
-	await cooldown();
 	await call({ command: 'invalidateCache' });
 
 	/*
@@ -412,8 +405,10 @@ test('并发两轮各自只记自己的子进程', async () => {
 	const spawned = countAllGit();
 	assert.ok(spawned >= 1, '两轮确实起了子进程');
 
+	// 显式冲刷汇总与日志缓冲，无需等空闲定时器；断言仍是两轮各自写出的汇总行。
 	const { flushSync, currentLogFile } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'logger.js')).href);
-	await new Promise((resolve) => setTimeout(resolve, 3300));
+	const { flushCommandCost } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'api', 'cost.js')).href);
+	flushCommandCost();
 	flushSync();
 	const lines = readFileSync(currentLogFile(), 'utf8').split('\n');
 	const reported = ['111222333', '111222334'].map((id) => {
@@ -435,8 +430,7 @@ test('分页哨兵：恰好满一页时仍报还有更多，且下一页接得�
 	const { repo, git } = makeRepo('gg-fetch-paging-');
 	for (let index = 1; index <= 24; index += 1) {
 		writeFileSync(join(repo, 'a.txt'), `line ${String(index)}\n`);
-		git('add', '-A');
-		git('commit', '-q', '-m', `c${String(index)}`);
+		git('commit', '-qam', `c${String(index)}`);
 	}
 	const call = await makeCaller(repo);
 	const page = (skip) => ({
@@ -462,11 +456,9 @@ test('仅索引写之后提交图窗口仍然命中', async () => {
 	const { repo } = makeRepo('gg-fetch-index-');
 	const call = await makeCaller(repo);
 	await call({ ...REFRESH, withRepoInfo: true });
-	await cooldown();
 
 	// 先取一次窗口页面把它写进缓存，再做一次只改索引的 `git add`。
 	await call(REFRESH);
-	await cooldown();
 	await call({ command: 'stagePaths', paths: [] });
 
 	resetSpawns();

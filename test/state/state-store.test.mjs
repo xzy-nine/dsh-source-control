@@ -99,9 +99,8 @@ test('migrateV1ToV3：各分区按类型归位', async () => {
 	assert.ok('e:/githubcode' in doc.workspaces, '仓库位置落进工作区');
 	assert.equal(doc.workspaces['e:/githubcode'].repos.length, 1);
 	assert.equal(doc.workspaces['e:/githubcode'].repos[0].path, 'E:/GitHubCode/repo');
-	assert.ok('e:/githubcode' in doc.workspaces);
-	// 两个会话同工作区、updatedAt 相同：后者写入生效。
-	assert.ok(doc.workspaces['e:/githubcode'].selectedRepo === 'e:/githubcode/repo' || doc.workspaces['e:/githubcode'].selectedRepo === null);
+	// 两个会话同工作区、updatedAt 相同：session-def 后写且只有展开项，选中仓库为 null。
+	assert.equal(doc.workspaces['e:/githubcode'].selectedRepo, null);
 	// 草稿：非空保留，空串丢弃。
 	assert.equal(doc.drafts.commitMessages['e:/githubcode/repo'], 'fix: bug');
 	assert.ok(!('e:/githubcode/empty' in doc.drafts.commitMessages));

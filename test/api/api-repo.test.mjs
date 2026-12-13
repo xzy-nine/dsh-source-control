@@ -7,9 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
 
@@ -17,21 +17,6 @@ import { tempPath } from '../harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-
-/**
- * 写入一个可执行的 git 钩子文件。
- *
- * 钩子必须带执行位才会被 git 运行；umask 会影响创建时的权限，写入后再显式补一次。
- *
- * @param {string} directory - 钩子目录。
- * @param {string} name - 钩子文件名。
- * @param {string} content - 文件内容。
- */
-function writeHook(directory, name, content) {
-	const path = join(directory, name);
-	writeFileSync(path, content, { mode: 0o755 });
-	chmodSync(path, 0o755);
-}
 
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
 function makeRepo() {
@@ -62,6 +47,20 @@ function makeRepo() {
 	git('stash', 'push', '-u', '-m', 'work in progress');
 
 	write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
+	return { repo, git, write };
+}
+
+/** 建一个模板仓库，各用例从它复制独立副本，省去重复的建仓子进程。 */
+const repoTemplate = makeRepo().repo;
+test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
+
+/** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
+function freshRepo() {
+	const repo = mkdtempSync(join(tmpdir(), 'gg-api-repo-tmpl-'));
+	rmSync(repo, { recursive: true, force: true });
+	cpSync(repoTemplate, repo, { recursive: true });
+	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const write = (name, content) => writeFileSync(join(repo, name), content);
 	return { repo, git, write };
 }
 
@@ -102,7 +101,7 @@ async function makeCaller(repo) {
 }
 
 test('用户身份读写与文件差异内容', async () => {
-	const { repo } = makeRepo();
+	const { repo } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		assert.deepEqual((await call({ command: 'editUserDetails', name: 'Api2', email: 'api2@example.com', location: 'local', deleteLocalName: false, deleteLocalEmail: false })).errors, []);
@@ -124,7 +123,7 @@ test('用户身份读写与文件差异内容', async () => {
 });
 
 test('远程分支标注与 hideRemotes', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		const head = git('rev-parse', 'HEAD').trim();
 		git('update-ref', 'refs/remotes/origin/main', head);
@@ -160,7 +159,7 @@ test('远程分支标注与 hideRemotes', async () => {
 });
 
 test('重置三种模式与丢弃全部', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		const head = git('rev-parse', 'HEAD').trim();
@@ -212,7 +211,7 @@ test('重置三种模式与丢弃全部', async () => {
 });
 
 test('贮藏改动与推送上游', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	const remote = mkdtempSync(join(tmpdir(), 'gg-remote-'));
 	try {
 		const call = await makeCaller(repo);
@@ -248,7 +247,7 @@ test('贮藏改动与推送上游', async () => {
 });
 
 test('提交对比与两提交文件差异', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		const first = git('rev-parse', 'HEAD~1').trim();
@@ -286,7 +285,7 @@ test('提交对比与两提交文件差异', async () => {
 });
 
 test('被别的工作树检出的分支照常出现在提交图上，并回投占用名单', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	const worktreePath = mkdtempSync(join(tmpdir(), 'gg-api-wt-'));
 	try {
 		git('branch', 'linked');
@@ -314,7 +313,7 @@ test('被别的工作树检出的分支照常出现在提交图上，并回投�
 });
 
 test('未知命令被拒绝且非仓库路径不抛错', async () => {
-	const { repo } = makeRepo();
+	const { repo } = freshRepo();
 	const absent = tempPath('gg-absent-');
 	try {
 		const call = await makeCaller(repo);

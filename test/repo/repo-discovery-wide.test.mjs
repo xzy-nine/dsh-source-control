@@ -3,16 +3,10 @@
  *
  * `repo-discovery.ts` 有内部 `.js` 相对导入，无法由 `src/` 直连 `.ts`，因此一律从 `lib/` 产物导入；
  * `pretest` 会先重建产物。
- *
- * 另覆盖浅层发现（`shallow` 不产生 children）、`enrichRepositories` 按路径补齐、`discoverWorkspace`
- * 的持久化位置命中、`findEnclosingRepoDir` 的三档判定，以及无链接工作树时 `branchesOfOtherWorktrees`
- * 不启动 git 子进程。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import cp from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -22,15 +16,12 @@ import { createRepoFixture } from '../helpers/repo-fixture.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const statePath = join(root, 'lib', 'src', 'source-control', 'state-store.js');
 
 /** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];
 test.after(() => {
 	for (const dir of temps) rmSync(dir, { recursive: true, force: true });
-	// 还原模块级桩：本文件覆写了 spawn 与隔离根，不还原会让同进程后续用例看到本文件的桩。
-	restoreModuleStubs();
 	if (ISOLATED_HOME === undefined) delete process.env.DSH_SOURCE_CONTROL_HOME;
 	else process.env.DSH_SOURCE_CONTROL_HOME = ISOLATED_HOME;
 });
@@ -43,30 +34,26 @@ const stateHome = mkdtempSync(join(tmpdir(), 'gg-disc-home-'));
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-/* git 子进程计数：替换 child_process.spawn 并同步给 ESM 具名绑定，用于断言「不启动 git」。 */
-let gitSpawns = 0;
-const originalSpawn = cp.spawn;
-cp.spawn = (...args) => {
-	gitSpawns += 1;
-	return originalSpawn(...args);
-};
-syncBuiltinESMExports();
+const { makeTemp, makeRepoAt } = createRepoFixture(temps, statePath);
 
-/** 还原 spawn 桩；供文件级 after 调用。 */
-function restoreModuleStubs() {
-	cp.spawn = originalSpawn;
-	syncBuiltinESMExports();
+/** 仓库模板：一次建好已提交仓库，用例按下标克隆到原位，断言与目录布局不变。 */
+const repoTemplate = makeTemp('gg-disc-tmpl-');
+makeRepoAt(repoTemplate, 'repo');
+const templateRepo = join(repoTemplate, 'repo');
+
+function cloneRepoAt(parent, name) {
+	const repo = join(parent, name);
+	mkdirSync(repo, { recursive: true });
+	cpSync(templateRepo, repo, { recursive: true });
+	return repo;
 }
-
-
-const { makeTemp, gitIn, makeRepoAt, makeBareRepoAt, makeTree, normalizePath, submodulesOf, worktreesOf, shapeOf, resetState, makeMixedTree } = createRepoFixture(temps, statePath);
 
 test('discoverRepositories：同层目录多时结果与串行语义一致', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	const wide = makeTemp('gg-disc-wide-');
 	const expected = [];
 	for (let i = 0; i < 30; i++) {
-		const repo = makeRepoAt(wide, `r${String(i).padStart(2, '0')}`);
+		const repo = cloneRepoAt(wide, `r${String(i).padStart(2, '0')}`);
 		expected.push(repo);
 	}
 

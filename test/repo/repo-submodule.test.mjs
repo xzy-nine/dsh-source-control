@@ -22,7 +22,6 @@ import { createRepoFixture } from '../helpers/repo-fixture.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const statePath = join(root, 'lib', 'src', 'source-control', 'state-store.js');
 
 /** 隔离目录登记表；文件级 after 统一删除。 */
@@ -59,12 +58,15 @@ function restoreModuleStubs() {
 }
 
 
-const { makeTemp, gitIn, makeRepoAt, makeBareRepoAt, makeTree, normalizePath, submodulesOf, worktreesOf, shapeOf, resetState, makeMixedTree } = createRepoFixture(temps, statePath);
+const { makeTemp, gitIn, makeRepoAt, makeTree, submodulesOf, worktreesOf, shapeOf, makeMixedTree } = createRepoFixture(temps, statePath);
+
+// 纯读的结构一致用例共享一棵树；写仓库的用例各自建独立树。
+const readOnlyTree = makeTree();
 
 test('enrichRepositories：按顶层路径补齐的结构与完整扫描一致', async () => {
 	const { discoverRepositories, enrichRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
-	const tree = makeTree();
+	const tree = readOnlyTree;
 	const full = await discoverRepositories(tree.root);
 	const paths = full.nodes.filter((node) => node.kind === 'repo').map((node) => node.path);
 
@@ -93,9 +95,6 @@ test('enrichRepositories：三类仓库的结构与完整扫描一致，无来�
 	);
 	assert.equal(submodulesOf(byPath.get(tree.sub)).length, 1, '完整扫描下 sub-repo 有 1 个子模块');
 	assert.equal(byPath.get(tree.plain).children.length, 0, '完整扫描下 plain-repo 无 children');
-
-	/* 等过宿主只读结果缓存的 200ms TTL，否则 spawn 计数会命中上一步完整扫描留下的缓存。 */
-	await new Promise((done) => setTimeout(done, 400));
 
 	clearDiscoveryCache();
 	gitSpawns = 0;

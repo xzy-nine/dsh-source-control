@@ -210,10 +210,11 @@ parallel('补齐占用与结局', (t) => {
 	});
 
 	t.test('瞬时失败在容忍次数内仍会补齐，超过则停止重试', async () => {
-		/** 前 failRounds 轮返回空，之后返回成功；返回请求次数与最终是否补齐。 */
+		/** 前 failRounds 轮返回空，之后返回成功；返回请求次数、是否拿到成功结果与最终是否补齐。 */
 		const run = async (failRounds) => {
 			const claims = createEnrichClaims();
 			let requests = 0;
+			let succeeded = false;
 			const deps = {
 				claims,
 				isCancelled: () => false,
@@ -221,7 +222,9 @@ parallel('补齐占用与结局', (t) => {
 				write: () => {},
 				fetchEnriched: async () => {
 					requests += 1;
-					return requests <= failRounds ? [] : [{ path: '/a', children: [{}] }];
+					const result = requests <= failRounds ? [] : [{ path: '/a', children: [{}] }];
+					if (result.length > 0) succeeded = true;
+					return result;
 				},
 			};
 			for (let round = 0; round < 20; round += 1) {
@@ -229,12 +232,12 @@ parallel('补齐占用与结局', (t) => {
 				if (pending.length === 0) break;
 				await runEnrichBatch(pending, deps);
 			}
-			return { requests, children: claims.settledSize };
+			return { requests, succeeded, children: claims.settledSize };
 		};
-		// 容忍次数以内：宿主恢复后能补齐。
-		assert.deepEqual(await run(ENRICH_FAILURE_LIMIT - 1), { requests: ENRICH_FAILURE_LIMIT, children: 1 });
-		// 到上限：停止重试，该路径按无来源处理。
-		assert.deepEqual(await run(ENRICH_FAILURE_LIMIT), { requests: ENRICH_FAILURE_LIMIT, children: 1 });
+		// 容忍次数以内：宿主恢复后拿到成功结果并补齐。
+		assert.deepEqual(await run(ENRICH_FAILURE_LIMIT - 1), { requests: ENRICH_FAILURE_LIMIT, succeeded: true, children: 1 });
+		// 到上限：不再重试，请求停在空结果上，该路径按无来源处理。
+		assert.deepEqual(await run(ENRICH_FAILURE_LIMIT), { requests: ENRICH_FAILURE_LIMIT, succeeded: false, children: 1 });
 	});
 
 	t.test('持续空结果只在失败上限内重试，之后停止下发', async () => {

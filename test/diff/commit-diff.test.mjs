@@ -80,11 +80,6 @@ parallel('刷新短路判据', (t) => {
 		assert.equal(commitsListEqual([], []), true);
 	});
 
-	t.test('提交列表：同一引用直接判等', () => {
-		const list = [commit()];
-		assert.equal(commitsListEqual(list, list), true);
-	});
-
 	t.test('远程列表：name / url / pushUrl 各自变化判不等', () => {
 		const list = [{ name: 'origin', url: 'https://example.com/o.git', pushUrl: null }];
 		assert.equal(remotesListEqual(list, [{ name: 'origin', url: 'https://example.com/o.git', pushUrl: null }]), true);

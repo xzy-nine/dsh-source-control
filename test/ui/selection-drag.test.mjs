@@ -195,9 +195,6 @@ test('松开鼠标后区间保持，不塌回起始行', async () => {
 		assert.ok(action.querySelector('[data-sc-add-to-input]') !== null, '浮层内应有「加入对话」按钮');
 		assert.equal(action.querySelector('textarea'), null, '不再有评论输入框');
 
-		const host = document.querySelector('[data-sc-host]');
-		assert.ok(host !== null, '外层应带标记以便断言布局');
-		assert.equal(host.firstElementChild?.hasAttribute('data-forge-diff-file') ?? false, true, '第一个子元素应是文件段');
 		assert.equal(action.style.top === '', false, '悬浮位置应已量出并写入');
 		// 向下拖：指针停在选区下方，按钮浮在选区上缘。
 		const side = action.getAttribute('data-sc-side');

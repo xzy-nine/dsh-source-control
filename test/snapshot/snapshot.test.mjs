@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -434,13 +434,10 @@ test('合并状态：冲突合并与无冲突 --no-commit 合并都判为合并�
 		try { git('merge', 'feat'); } catch { /* 冲突时 git 非零退出 */ }
 		assert.equal((await freshSnapshot(call)).operation, 'merge', '冲突合并应判为合并中');
 
-		assert.equal((await freshSnapshot(call)).operation, 'merge', '冲突合并判为合并');
-
 		const aborted = await call({ command: 'abortOperation', operation: 'merge' });
 		assert.equal(aborted.error, null, '中止合并应成功');
 		const after = await freshSnapshot(call);
 		assert.equal(after.operation, null, '中止后不再处于合并中');
-		assert.equal(after.operation, null, '中止后没有停下的操作');
 		assert.equal(after.entries.length, 0, '中止后工作区恢复干净');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
@@ -533,7 +530,6 @@ test('操作状态：拣选、还原与变基停下都判出具体操作', async
 		gitAllowingFailure(repo, 'cherry-pick', 'feat');
 		const picked = await freshSnapshot(call);
 		assert.equal(picked.operation, 'cherry-pick', '拣选冲突停下判为拣选');
-		assert.equal(picked.operation, 'cherry-pick', '拣选停下是一步拣选，不是合并');
 
 		const abortedPick = await call({ command: 'abortOperation', operation: 'cherry-pick' });
 		assert.equal(abortedPick.error, null, '中止拣选应成功');

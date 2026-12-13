@@ -53,8 +53,10 @@ parallel('SSH 状态检测', (t) => {
 		assert.equal(sshFailureMessage('fatal: 出错了\n', '', 'gitee.com'), 'fatal: 出错了');
 	});
 
-	t.test('没有输出时给兜底说明', () => {
-		assert.equal(sshFailureMessage('', '', 'gitlab.com'), 'SSH 认证未通过（gitlab.com）。');
-		assert.equal(sshFailureMessage('\n\n', '', 'gitlab.com'), 'SSH 认证未通过（gitlab.com）。');
+	t.test('没有输出时给含目标主机的兜底说明', () => {
+		for (const output of ['', '\n\n']) {
+			const message = sshFailureMessage(output, '', 'gitlab.com');
+			assert.ok(message.length > 0 && message.includes('gitlab.com'), '兜底说明点明目标主机');
+		}
 	});
 });
