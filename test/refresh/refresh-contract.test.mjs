@@ -211,12 +211,12 @@ async function settle(harness, ms) {
  * @param timeoutMs - 等待上限。
  * @returns 静默时为 true。
  */
-async function settleQuiescent(harness, quietMs = 400, timeoutMs = 6000) {
+async function settleQuiescent(harness, quietMs = 100, timeoutMs = 2000) {
 	const deadline = Date.now() + timeoutMs;
 	let seen = harness.calls.length;
 	let quietSince = Date.now();
 	while (Date.now() < deadline) {
-		await settle(harness, 50);
+		await settle(harness, 10);
 		if (harness.calls.length !== seen) {
 			seen = harness.calls.length;
 			quietSince = Date.now();
@@ -227,13 +227,13 @@ async function settleQuiescent(harness, quietMs = 400, timeoutMs = 6000) {
 	return false;
 }
 
-async function settleUntilReady(harness, timeoutMs = 4000) {
+async function settleUntilReady(harness, timeoutMs = 1500) {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		// 还要等后台登记清空：就绪后仍可能有一轮对账刷新在途。
 		const state = harness.latest.state;
 		if (state.phase === 'ready' && state.background.length === 0) return true;
-		await settle(harness, 50);
+		await settle(harness, 10);
 	}
 	return false;
 }
@@ -243,18 +243,18 @@ test('提交图在途时触发只取快照的刷新：phase 仍收敛到 ready',
 	 * 延迟必须在挂载之前设好：首屏请求在 render 期间发出，挂载完成时若首屏已就绪，`phase` 已是
 	 * ready，后续无论怎么 abort 都不会 stuck —— 那样就构造不出本用例要覆盖的时序。
 	 */
-	const harness = await mount({ loadCommits: 600 });
+	const harness = await mount({ loadCommits: 300 });
 	assert.equal(harness.latest.state.phase, 'loading', '挂载后首屏应仍在途');
 	// 用 full 制造真实的在途窗口：它会把 phase 置 loading 并发出提交图请求。
 	await harness.act(async () => {
 		void harness.latest.refresh('full');
-		await new Promise((done) => setTimeout(done, 20));
+		await new Promise((done) => setTimeout(done, 10));
 		assert.equal(harness.latest.state.phase, 'loading', '触发时提交图应在途');
 		await harness.latest.refreshEntries();
 	});
 	// 在途窗口已构造完毕：后续重取没有人为延迟，只验证 phase 能收敛。
 	harness.delays.clear();
-	await settle(harness, 1500);
+	await settle(harness, 600);
 	assert.equal(harness.latest.state.phase, 'ready', 'phase 必须收敛到 ready');
 	assert.ok(harness.latest.state.commits.length > 0, '提交列表不应为空');
 	await harness.teardown();
@@ -291,8 +291,8 @@ test('只取快照的刷新：条目由零变正时补出未提交行', { skip }
 
 test('reconcile 刷新：后台刷新登记在取数期间非空、结束后清空', { skip }, async () => {
 	// 两路都延迟：登记在请求发出时写入，取数返回后才移除。
-	const harness = await mount({ loadCommits: 200, loadWorkingTreeSnapshot: 200 });
-	await settle(harness, 700);
+	const harness = await mount({ loadCommits: 100, loadWorkingTreeSnapshot: 100 });
+	await settle(harness, 180);
 	assert.equal(harness.latest.state.phase, 'ready');
 	assert.deepEqual(harness.latest.state.background, [], '首屏收敛后不应有残留登记');
 
@@ -301,7 +301,7 @@ test('reconcile 刷新：后台刷新登记在取数期间非空、结束后清�
 	 * 看不到这期间的状态推进。
 	 */
 	await harness.act(async () => { void harness.latest.refresh('reconcile'); });
-	await settle(harness, 40);
+	await settle(harness, 20);
 	/*
 	 * 两路并行、各有 200ms 延迟，此刻都在途：两个作用面都应登记，界面据此给出指示。
 	 * full 模式不登记——它改用 phase 呈现占位。
@@ -310,32 +310,32 @@ test('reconcile 刷新：后台刷新登记在取数期间非空、结束后清�
 	assert.deepEqual(scopes, ['entries', 'graph'], 'reconcile 期间两个作用面都应登记');
 	assert.equal(harness.latest.state.phase, 'ready', 'reconcile 不改 phase');
 
-	await settle(harness, 700);
+	await settle(harness, 180);
 	assert.deepEqual(harness.latest.state.background, [], '刷新结束后登记应清空');
 	assert.ok(harness.latest.state.lastRefreshAt > 0, '应记下完成时刻供「上次刷新」文案使用');
 	await harness.teardown();
 });
 
 test('full 刷新：不走后台登记，改用 phase 呈现', { skip }, async () => {
-	const harness = await mount({ loadCommits: 200 });
+	const harness = await mount({ loadCommits: 100 });
 	await settleUntilReady(harness);
 	assert.equal(harness.latest.state.phase, 'ready');
 	await settleQuiescent(harness);
 	await harness.act(async () => { void harness.latest.refresh('full'); });
 	assert.equal(harness.latest.state.phase, 'loading', 'full 模式应置加载态');
 	assert.deepEqual(harness.latest.state.background, [], 'full 模式不应登记后台刷新');
-	await settle(harness, 700);
+	await settle(harness, 180);
 	assert.equal(harness.latest.state.phase, 'ready');
 	await harness.teardown();
 });
 
 test('只取快照的刷新：登记 entries 作用面', { skip }, async () => {
-	const harness = await mount({ loadWorkingTreeSnapshot: 200 });
+	const harness = await mount({ loadWorkingTreeSnapshot: 100 });
 	await settleUntilReady(harness);
 	await harness.act(async () => { void harness.latest.refreshEntries(); });
 	const scopes = harness.latest.state.background.map((entry) => entry.scope);
 	assert.deepEqual(scopes, ['entries'], '只应登记 entries');
-	await settle(harness, 600);
+	await settle(harness, 150);
 	assert.deepEqual(harness.latest.state.background, []);
 	await harness.teardown();
 });
@@ -343,7 +343,7 @@ test('只取快照的刷新：登记 entries 作用面', { skip }, async () => {
 test('刷新失败：相位不留在 loading，错误照常上报', { skip }, async () => {
 	// 宿主的快照命令把「仓库可用但读不出来」放在 error 里回投：这类结果必须按失败处理。
 	const harness = await mount();
-	await settle(harness, 400);
+	await settle(harness, 80);
 	assert.equal(harness.latest.state.phase, 'ready');
 	// 让快照命令回一条命令级 error，模拟 gstatus 之类的取数失败。
 	harness.failSnapshot = true;
@@ -361,16 +361,16 @@ test('刷新失败：相位不留在 loading，错误照常上报', { skip }, as
 
 test('换仓库：取数返回前条目与提交列表已清空', { skip }, async () => {
 	const harness = await mount();
-	await settle(harness, 400);
+	await settle(harness, 80);
 	assert.equal(harness.latest.state.entries.length, 1, '初始应有一个条目');
 	assert.ok(harness.latest.state.commits.length > 0, '初始应有提交');
 	// 换仓库由 workingTreePath 变化触发：改探针的入参即可，fetch 桩对任意路径都给同一份数据。
-	harness.delays.set('loadWorkingTreeSnapshot', 300);
-	harness.delays.set('loadCommits', 300);
+	harness.delays.set('loadWorkingTreeSnapshot', 100);
+	harness.delays.set('loadCommits', 100);
 	await harness.setPath('/other');
 	assert.deepEqual(harness.latest.state.entries, [], '取数返回前必须清空旧仓库的条目');
 	assert.deepEqual(harness.latest.state.commits, [], '取数返回前必须清空旧仓库的提交列表');
-	await settle(harness, 900);
+	await settle(harness, 180);
 	assert.equal(harness.latest.state.entries.length, 1, '取数返回后应写入新仓库的条目');
 	await harness.teardown();
 });
@@ -387,7 +387,7 @@ function lastBranches(harness) {
 
 test('取数起点：手选筛选把选中引用交给宿主', { skip }, async () => {
 	const harness = await mount({}, { filter: { mode: 'manual', ids: ['refs/heads/dev'] } });
-	await settle(harness, 400);
+	await settle(harness, 80);
 	assert.deepEqual(lastBranches(harness), ['refs/heads/dev'], '手选引用按完整引用名传给 git log');
 	assert.deepEqual(harness.latest.state.commits.map((commit) => commit.hash).filter((hash) => hash !== '*'), ['c1']);
 	await harness.teardown();
@@ -399,7 +399,7 @@ test('取数起点：自动筛选取当前分支、上游与分叉来源', { ski
 		// 分叉来源带所属仓库：只有与当前仓库一致时才会被采用。
 		branchBase: { repo: '/repo', branch: 'main', base: 'origin/dev', baseRef: 'refs/remotes/origin/dev' },
 	});
-	await settle(harness, 400);
+	await settle(harness, 80);
 	// 分叉来源用完整引用交给 git log：裸短名与同名分支撞车时会被解析到别处。
 	assert.deepEqual(lastBranches(harness), ['refs/heads/main', 'refs/remotes/origin/main', 'refs/remotes/origin/dev']);
 	await harness.teardown();
@@ -461,11 +461,11 @@ test('对账刷新：触底加载过的分页不被收回', { skip }, async () =
 
 test('切换筛选会按新起点重取提交图', { skip }, async () => {
 	const harness = await mount();
-	await settle(harness, 400);
+	await settle(harness, 80);
 	assert.deepEqual(lastBranches(harness), ['refs/heads/main', 'refs/remotes/origin/main'], '分支与上游从响应取到后自动模式收窄');
 	const before = harness.bodies.filter((body) => body.command === 'loadCommits').length;
 	await harness.setOptions({ filter: { mode: 'manual', ids: ['refs/heads/dev'] } });
-	await settle(harness, 400);
+	await settle(harness, 80);
 	assert.ok(harness.bodies.filter((body) => body.command === 'loadCommits').length > before, '换筛选应重取');
 	assert.deepEqual(lastBranches(harness), ['refs/heads/dev']);
 	await harness.teardown();

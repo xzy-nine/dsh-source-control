@@ -2,7 +2,7 @@
  * 仓库变化监视的判据：路径归属、工具调用节流的扫描触发、会话空闲的全局刷新与结构比对。
  *
  * 扫描由 `setRepositoryScanForTest` 换成计数替身，用例因此不读真实文件系统，也不依赖目录事件。
- * 定时器窗口由 `setToolScanThrottleForTest` / `setSessionIdleDelayForTest` 收窄到毫秒级。
+ * 定时器窗口由 `setToolScanThrottleForTest` / `setSessionIdleDelayForTest` / `setRepoCoalesceForTest` 收窄到毫秒级。
  *
  * 用例必须串行执行：登记表、定时器与订阅者都是模块级单例。
  */
@@ -19,7 +19,7 @@ const module = await importHostModule('source-control/repo-watcher.js');
 const {
 	closeRepositoryWatchers, noteContextTouch, noteFileWrite, noteSessionIdle, noteSessionIdleSoon, noteToolActivity,
 	noteToolSettled, onRepositoryTreeChange, onRepositoryWorktreeChange, scanRepositoriesNow,
-	nextToolScanDelay, resetToolScanBackoff, setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest,
+	nextToolScanDelay, resetToolScanBackoff, setRepoCoalesceForTest, setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest,
 	toolScanDelayForTest,
 } = module;
 const {
@@ -112,7 +112,11 @@ function reset() {
 	setRepositoryScanForTest(null);
 	setToolScanThrottleForTest(3000);
 	setSessionIdleDelayForTest(5000);
+	setRepoCoalesceForTest(10);
 }
+
+// 合并窗口在测试态统一收窄，所有用例共享该值。
+setRepoCoalesceForTest(10);
 
 test('未登记任何仓库时路径不归属任何仓库', () => {
 	try {
@@ -189,7 +193,7 @@ serial('节流窗口内的多次工具调用只触发一次扫描', async () => 
 		for (let index = 0; index < 5; index += 1) noteToolActivity();
 		assert.ok(await waitFor(() => harness.calls.length > 0), '节流窗口到期应扫描一次');
 		// 再等一个窗口，确认窗口内的其余调用没有各排一次扫描。
-		await new Promise((done) => setTimeout(done, 200));
+		await new Promise((done) => setTimeout(done, 40));
 		assert.equal(harness.calls.length, 1, '窗口内只扫描一次');
 	} finally {
 		reset();
@@ -206,7 +210,7 @@ serial('节流窗口到期后的工具调用另起一次扫描', async () => {
 		registerWorkspace(root);
 		noteToolActivity();
 		assert.ok(await waitFor(() => harness.calls.length === 1), '第一次扫描');
-		await new Promise((done) => setTimeout(done, 120));
+		await new Promise((done) => setTimeout(done, 30));
 		noteToolActivity();
 		assert.ok(await waitFor(() => harness.calls.length === 2), '窗口过后再调一次应再扫描');
 	} finally {
@@ -237,7 +241,7 @@ serial('tools/result 的嵌套调用不单独计数', async () => {
 		assert.equal(typeof onResult, 'function', '应订阅 tools/result');
 
 		for (let index = 0; index < 4; index += 1) onResult({ parent: { token: 'p' } });
-		await new Promise((done) => setTimeout(done, 150));
+		await new Promise((done) => setTimeout(done, 30));
 		assert.equal(harness.calls.length, 0, '嵌套调用不触发扫描');
 
 		onResult({});
@@ -384,7 +388,7 @@ serial('关闭监视后登记与定时器一并清空', async () => {
 		noteToolActivity();
 		noteSessionIdleSoon();
 		closeRepositoryWatchers();
-		await new Promise((done) => setTimeout(done, 200));
+		await new Promise((done) => setTimeout(done, 40));
 		assert.equal(harness.calls.length, 0, '关闭后排队的扫描不再执行');
 		assert.equal(repositoryOwningPath(join(root, 'alpha', 'a.ts')), null, '登记已清空');
 		assert.doesNotThrow(() => { closeRepositoryWatchers(); }, '重复收尾同样安静');
@@ -679,7 +683,7 @@ serial('没有待处理写入时工具结算不排扫描', async () => {
 		await scanRepositoriesNow();
 		const before = harness.calls.length;
 		noteToolSettled();
-		await new Promise((done) => setTimeout(done, 300));
+		await new Promise((done) => setTimeout(done, 40));
 		assert.equal(harness.calls.length, before, '没有标记时不补跑');
 	} finally {
 		reset();
@@ -806,7 +810,7 @@ serial('结算扫描后标记被清掉，不再重复通知', async () => {
 		noteToolSettled();
 		assert.ok(await waitFor(() => harness.calls.length >= 3, 4000), '结算补扫');
 		// 结算清理在补扫之后：再等一个合并窗口，此后标记不再产生通知。
-		await new Promise((done) => setTimeout(done, 700));
+		await new Promise((done) => setTimeout(done, 60));
 		contents.length = 0;
 		const outcome = await scanRepositoriesNow();
 		assert.deepEqual(contents, [], '已结算的标记不再重复通知');

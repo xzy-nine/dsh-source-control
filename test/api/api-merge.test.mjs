@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -49,6 +49,20 @@ function makeRepo() {
 	return { repo, git, write };
 }
 
+/** 建一个模板仓库，各用例从它复制独立副本，省去重复的建仓子进程。 */
+const repoTemplate = makeRepo().repo;
+test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
+
+/** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
+function freshRepo() {
+	const repo = mkdtempSync(join(tmpdir(), 'gg-api-merge-tmpl-'));
+	rmSync(repo, { recursive: true, force: true });
+	cpSync(repoTemplate, repo, { recursive: true });
+	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const write = (name, content) => writeFileSync(join(repo, name), content);
+	return { repo, git, write };
+}
+
 /**
  * 取一条经真实路由 handler 发请求的调用函数。
  *
@@ -86,7 +100,7 @@ async function makeCaller(repo) {
 }
 
 test('合并到选中分支：检出、待合并、初始提交信息', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		/* 旧分支停在公共基础，新分支在其上多出提交：这是「合并到选中分支」的典型场景。 */
 		git('branch', 'target-branch');
@@ -120,7 +134,7 @@ test('合并到选中分支：检出、待合并、初始提交信息', async ()
 });
 
 test('合并到选中分支：默认方式允许快进，不留待合并状态', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		// 目标分支停在公共基础、工作分支在其之上：git 会直接快进。
 		git('branch', 'target-branch');
@@ -143,7 +157,7 @@ test('合并到选中分支：默认方式允许快进，不留待合并状态',
 });
 
 test('合并到选中分支：压缩方式只进暂存区，不建立合并关系', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		git('branch', 'target-branch');
 		git('checkout', '-q', '-b', 'work-branch');
@@ -173,7 +187,7 @@ test('合并到选中分支：压缩方式只进暂存区，不建立合并关�
 });
 
 test('合并到选中分支：冲突仍保持待合并并给出信息', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		writeFileSync(join(repo, 'conflict.txt'), 'base');
 		git('add', '-A');
@@ -205,7 +219,7 @@ test('合并到选中分支：冲突仍保持待合并并给出信息', async ()
 });
 
 test('合并到选中分支：非尖端与不存在的分支被拒绝且不检出', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		git('branch', 'target-branch');
 		git('checkout', '-q', '-b', 'work-branch');
@@ -237,7 +251,7 @@ test('合并到选中分支：空合并可用空提交信息结束，沿用 git 
 	 * 无冲突合并停下后索引与 HEAD 可能没有差异：两个分支加了同样的内容时，合并结果与任一侧一致。
 	 * 此时提交仍然必须成立 —— 它是结束合并的唯一动作，信息留空表示沿用 MERGE_MSG。
 	 */
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		writeFileSync(join(repo, 'base.txt'), 'base\n');
 		git('add', '-A');

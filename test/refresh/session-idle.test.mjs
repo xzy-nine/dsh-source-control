@@ -17,13 +17,16 @@ const {
 const { registerWorkspace } = await importHostModule('source-control/repo-watch-registry.js');
 
 /** 回合静默时长（毫秒）。 */
-const IDLE_MS = 150;
+const IDLE_MS = 30;
 
 /** 持续工作保底间隔（毫秒）。 */
-const WORK_IDLE_MS = 600;
+const WORK_IDLE_MS = 150;
 
 /** 等待定时器到期的余量。 */
-const SLACK_MS = 120;
+const SLACK_MS = 40;
+
+/** 截止时刻之前的等待时长：取静默时长的三分之一，保证为正且落在静默窗口内。 */
+const BEFORE_IDLE_MS = Math.floor(IDLE_MS / 3);
 
 /** 让测试进程活到定时器到期。 */
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -74,9 +77,9 @@ serial('重复排空闲判定会重置回合截止时刻', async () => {
 	try {
 		registerWorkspace(join('root', 'ws'));
 		noteSessionIdleSoon();
-		await sleep(IDLE_MS - 40);
+		await sleep(BEFORE_IDLE_MS);
 		noteSessionIdleSoon();
-		await sleep(IDLE_MS - 40);
+		await sleep(BEFORE_IDLE_MS);
 		assert.equal(calls.length, 0, '重置后从新的静默起点计时');
 		await sleep(SLACK_MS);
 		assert.equal(calls.length, 1, '第二次静默到期才扫描');
@@ -90,7 +93,7 @@ serial('持续工作中的工具调用不推迟回合截止时刻', async () => 
 	try {
 		registerWorkspace(join('root', 'ws'));
 		noteSessionIdleSoon();
-		await sleep(IDLE_MS - 40);
+		await sleep(BEFORE_IDLE_MS);
 		// 两次工具调用都落在回合静默期内；旧实现会把截止时刻推后，新实现不会。
 		noteToolActivity();
 		await sleep(20);
@@ -108,7 +111,7 @@ serial('持续工作没有回合结束事件时按保底间隔刷新', async () 
 		registerWorkspace(join('root', 'ws'));
 		for (let index = 0; index < 10; index += 1) {
 			noteToolActivity();
-			await sleep(20);
+			await sleep(5);
 		}
 		assert.equal(calls.length, 0, '保底间隔未到时不扫描');
 		await sleep(WORK_IDLE_MS + SLACK_MS);

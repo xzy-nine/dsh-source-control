@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,12 +36,24 @@ process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
 const { makeTemp, makeRepoAt } = createRepoFixture(temps, statePath);
 
+/** 仓库模板：一次建好已提交仓库，用例按下标克隆到原位，断言与目录布局不变。 */
+const repoTemplate = makeTemp('gg-disc-tmpl-');
+makeRepoAt(repoTemplate, 'repo');
+const templateRepo = join(repoTemplate, 'repo');
+
+function cloneRepoAt(parent, name) {
+	const repo = join(parent, name);
+	mkdirSync(repo, { recursive: true });
+	cpSync(templateRepo, repo, { recursive: true });
+	return repo;
+}
+
 test('discoverRepositories：同层目录多时结果与串行语义一致', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	const wide = makeTemp('gg-disc-wide-');
 	const expected = [];
 	for (let i = 0; i < 30; i++) {
-		const repo = makeRepoAt(wide, `r${String(i).padStart(2, '0')}`);
+		const repo = cloneRepoAt(wide, `r${String(i).padStart(2, '0')}`);
 		expected.push(repo);
 	}
 

@@ -50,7 +50,7 @@ const SESSION_WORK_IDLE_MS = 30_000;
 const FULL_SCAN_INTERVAL_MS = 600_000;
 
 /** 单个仓库内容变化通知的合并窗口（毫秒）：一次写操作会连续标记同一仓库多次。 */
-const REPO_COALESCE_MS = 250;
+let repoCoalesceMs = 250;
 
 /** 定时器句柄。 */
 type Timer = ReturnType<typeof setTimeout>;
@@ -250,7 +250,7 @@ function repoOwningOrNull(path: string, use: (repo: string) => void): void {
  * @returns 无。
  */
 function scheduleRepo(key: string, repo: string): void {
-	repoPending.set(key, rearm(repoPending.get(key) ?? null, REPO_COALESCE_MS, () => {
+	repoPending.set(key, rearm(repoPending.get(key) ?? null, repoCoalesceMs, () => {
 		repoPending.delete(key);
 		dispatch(worktreeListeners, repo);
 	}));
@@ -606,7 +606,7 @@ export function resetToolScanBackoff(): void {
  * 记一次文件写入：该仓库可能已变，立即扫描并复位退避。
  *
  * 写入事件本身就证明内容变了，因此不等节流窗口；{@link touchedRepos} 让扫描知道该通知哪个仓库。
- * 同一仓库的连续写入按 {@link REPO_COALESCE_MS} 合并，避免一次多文件写入排出多轮扫描。
+ * 同一仓库的连续写入按 {@link repoCoalesceMs} 合并，避免一次多文件写入排出多轮扫描。
  *
  * @param path - 被写入、编辑或删除的路径。
  * @returns 无。
@@ -648,7 +648,7 @@ export function noteToolSettled(): void {
  * @returns 无。
  */
 function scheduleSettleMarks(): void {
-	rearm(null, REPO_COALESCE_MS * 2, () => {
+	rearm(null, repoCoalesceMs * 2, () => {
 		for (const [id, mark] of touchedRepos) {
 			if (mark.settled && mark.epoch < touchEpoch) touchedRepos.delete(id);
 		}
@@ -662,7 +662,7 @@ function scheduleSettleMarks(): void {
  */
 function scheduleImmediateScan(): void {
 	if (immediateScanTimer !== null) return;
-	immediateScanTimer = rearm(null, REPO_COALESCE_MS, () => {
+	immediateScanTimer = rearm(null, repoCoalesceMs, () => {
 		immediateScanTimer = null;
 		void scanRepositoriesNow();
 	});
@@ -769,6 +769,16 @@ export function setRepositoryScan(scan: WorkspaceScanner | null): void {
 export function setToolScanThrottleForTest(ms: number): void {
 	toolScanThrottleMs = ms;
 	toolScanDelayMs = ms;
+}
+
+/**
+ * 设置仓库内容变化的合并窗口。
+ *
+ * @param ms - 合并窗口毫秒数。
+ * @returns 无。
+ */
+export function setRepoCoalesceForTest(ms: number): void {
+	repoCoalesceMs = ms;
 }
 
 /**

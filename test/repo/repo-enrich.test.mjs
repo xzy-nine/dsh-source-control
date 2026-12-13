@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,11 +38,23 @@ process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
 const { makeTemp, makeBareRepoAt } = createRepoFixture(temps, statePath);
 
+/** 仓库模板：一次建好仓库，用例按下标克隆到原位，断言与目录布局不变。 */
+const repoTemplate = makeTemp('gg-enrich-tmpl-');
+makeBareRepoAt(repoTemplate, 'repo');
+const templateRepo = join(repoTemplate, 'repo');
+
+function cloneBareRepoAt(parent, name) {
+	const repo = join(parent, name);
+	mkdirSync(repo, { recursive: true });
+	cpSync(templateRepo, repo, { recursive: true });
+	return repo;
+}
+
 test('loadReposSync：大量仓库一次全部返回，顺序与入参一致', async () => {
 	const { loadReposSync } = await import(pathToFileURL(discoveryPath).href);
 	const rootDir = makeTemp('gg-sync-many-');
 	const paths = [];
-	for (let i = 0; i < 40; i++) paths.push(makeBareRepoAt(rootDir, `r${String(i).padStart(2, '0')}`));
+	for (let i = 0; i < 40; i++) paths.push(cloneBareRepoAt(rootDir, `r${String(i).padStart(2, '0')}`));
 
 	const results = await loadReposSync(paths);
 	assert.equal(results.length, 40, '全部仓库一次返回');
@@ -55,7 +67,7 @@ test('enrichRepositories：大量仓库一次全部补齐，顺序与入参一�
 	clearDiscoveryCache();
 	const rootDir = makeTemp('gg-enrich-many-');
 	const paths = [];
-	for (let i = 0; i < 40; i++) paths.push(makeBareRepoAt(rootDir, `r${String(i).padStart(2, '0')}`));
+	for (let i = 0; i < 40; i++) paths.push(cloneBareRepoAt(rootDir, `r${String(i).padStart(2, '0')}`));
 
 	const enriched = await enrichRepositories(paths);
 	assert.equal(enriched.length, 40, '全部仓库一次补齐');
@@ -69,8 +81,8 @@ test('loadReposSync：空数组返回空、path 原样回显、重复入参去�
 	assert.deepEqual(await loadReposSync([]), []);
 
 	const rootDir = makeTemp('gg-sync-');
-	const repoA = makeBareRepoAt(rootDir, 'Alpha-Repo');
-	const repoB = makeBareRepoAt(rootDir, 'beta');
+	const repoA = cloneBareRepoAt(rootDir, 'Alpha-Repo');
+	const repoB = cloneBareRepoAt(rootDir, 'beta');
 	// 非规范写法：追加平台分隔符。该写法必须逐字回显，且仍能读到仓库。
 	const spelled = repoA + sep;
 	assert.notEqual(spelled, repoA, '入参多一个尾分隔符，验证逐字回显');
@@ -99,7 +111,7 @@ test('loadReposSync：空数组返回空、path 原样回显、重复入参去�
 test('loadReposSync：单个仓库失败以空值兜底', async () => {
 	const { loadReposSync } = await import(pathToFileURL(discoveryPath).href);
 	const rootDir = makeTemp('gg-sync-miss-');
-	const repo = makeBareRepoAt(rootDir, 'real');
+	const repo = cloneBareRepoAt(rootDir, 'real');
 	const absent = join(rootDir, 'no-such-repo');
 
 	const results = await loadReposSync([repo, absent]);
@@ -142,8 +154,8 @@ test('loadReposSync 命令：经真实路由 handler 的空列表与多仓库', 
 	});
 
 	const rootDir = makeTemp('gg-sync-cmd-');
-	const repoA = makeBareRepoAt(rootDir, 'Alpha-Repo');
-	const repoB = makeBareRepoAt(rootDir, 'beta');
+	const repoA = cloneBareRepoAt(rootDir, 'Alpha-Repo');
+	const repoB = cloneBareRepoAt(rootDir, 'beta');
 
 	const empty = await call({ repo: rootDir, command: 'loadReposSync', repos: [] });
 	assert.deepEqual(empty, { command: 'loadReposSync', repo: rootDir, results: [], error: null });

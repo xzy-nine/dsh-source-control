@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -65,6 +65,17 @@ function makeRepo() {
 	return { repo, git, write };
 }
 
+const repoTemplate = makeRepo().repo;
+test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
+function freshRepo() {
+	const repo = mkdtempSync(join(tmpdir(), 'gg-tmpl-'));
+	rmSync(repo, { recursive: true, force: true });
+	cpSync(repoTemplate, repo, { recursive: true });
+	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const write = (name, content) => writeFileSync(join(repo, name), content);
+	return { repo, git, write };
+}
+
 /** 取一条经真实路由 handler 发请求的调用函数。 */
 async function makeCaller(repo) {
 	const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
@@ -118,7 +129,7 @@ function gitLines(git, args) {
 }
 
 test('快照条目与 git status 的独立推导逐条一致', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		write('中文旧.md', 'cn\n');
@@ -169,7 +180,7 @@ function deriveEntries(git) {
 }
 
 test('提交集合与顺序由 git log 独立推导，标记与伪提交符合契约', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	const remote = mkdtempSync(join(tmpdir(), 'gg-refresh-remote-'));
 	try {
 		write('a.txt', 'one\n');
@@ -248,7 +259,7 @@ test('提交集合与顺序由 git log 独立推导，标记与伪提交符合�
 });
 
 test('无提交的仓库：提交图为空且无伪提交', async () => {
-	const { repo } = makeRepo();
+	const { repo } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		const data = await call(COMMITS_MESSAGE);
