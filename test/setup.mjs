@@ -78,6 +78,21 @@ try {
 
 process.env.DSH_SOURCE_CONTROL_HOME = home;
 
+/*
+ * git 配置隔离：系统配置一律忽略，全局配置指到隔离目录内的空文件。
+ * 被测代码与各夹具都把 user 身份、push.default 等所需的配置写到仓库局部，
+ * 因此屏蔽用户真实配置不改变行为，只消除机器差异带来的噪音。
+ */
+const emptyConfig = join(home, '.gitconfig-empty');
+try {
+	writeFileSync(emptyConfig, '');
+} catch {
+	/* 写失败时交给 git 的默认行为，不影响结论 */
+}
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+process.env.GIT_CONFIG_GLOBAL = emptyConfig;
+process.env.GIT_CONFIG_SYSTEM = emptyConfig;
+
 /* ── 接管退出钩子，保证清理排在最后 ───────────────────────── */
 
 /** 收集到的退出钩子，按登记顺序执行。 */

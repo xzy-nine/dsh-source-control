@@ -31,20 +31,37 @@ const stateOf = (background = [], lastRefreshAt = 0) => ({
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */
 parallel('刷新状态与提示', (t) => {
-	t.test('登记后台刷新：同一作用面只保留一份', () => {
+	t.test('登记后台刷新：同一作用面只保留最新发起者的那一份', () => {
 		const once = beginBackground(stateOf(), 'graph', 1000);
-		assert.deepEqual(once.background, [{ scope: 'graph', at: 1000 }]);
-		// 已在刷新时原样返回：并发刷新共用一条指示。
-		assert.equal(beginBackground(once, 'graph', 2000), once);
+		assert.equal(once.background.length, 1);
+		assert.equal(once.background[0].scope, 'graph');
+		assert.equal(once.background[0].at, 1000);
+		// 同一作用面再登记一次：仍只有一份，且换成新发起者持有。
+		const replaced = beginBackground(once, 'graph', 2000);
+		assert.equal(replaced.background.length, 1);
+		assert.equal(replaced.background[0].at, 2000);
+		assert.notEqual(replaced.background[0].owner, once.background[0].owner, '新一轮持有登记');
 		// 不同作用面各记一份。
-		const both = beginBackground(once, 'entries', 3000);
+		const both = beginBackground(replaced, 'entries', 3000);
 		assert.equal(both.background.length, 2);
+	});
+
+	t.test('收尾只释放自己持有的登记：被取代的取数摘不掉新一轮的', () => {
+		const state = beginBackground(stateOf(), 'entries', 1000);
+		const first = state.background[0].owner;
+		const replaced = beginBackground(state, 'entries', 2000);
+		const second = replaced.background[0].owner;
+		assert.notEqual(first, second);
+		// 旧那一路回来收尾：界面必须继续显示刷新中。
+		assert.equal(endBackground(replaced, 'entries', 3000, first), replaced);
+		// 新那一路收尾才摘掉。
+		assert.deepEqual(endBackground(replaced, 'entries', 4000, second).background, []);
 	});
 
 	t.test('移除后台刷新：按作用面移除并写入完成时刻', () => {
 		const state = beginBackground(beginBackground(stateOf(), 'graph', 1000), 'entries', 1000);
 		const settled = endBackground(state, 'graph', 5000);
-		assert.deepEqual(settled.background, [{ scope: 'entries', at: 1000 }]);
+		assert.deepEqual(settled.background.map((entry) => entry.scope), ['entries']);
 		assert.equal(settled.lastRefreshAt, 5000);
 		// 完成时刻不回退：乱序完成时保留较晚的一个。
 		const later = endBackground(settled, 'entries', 4000);
@@ -59,9 +76,9 @@ parallel('刷新状态与提示', (t) => {
 
 	t.test('进行中标志：按作用面分别给出', () => {
 		assert.deepEqual(backgroundFlagsOf([]), { graph: false, entries: false });
-		assert.deepEqual(backgroundFlagsOf([{ scope: 'graph', at: 1 }]), { graph: true, entries: false });
+		assert.deepEqual(backgroundFlagsOf([{ scope: 'graph', at: 1, owner: 1 }]), { graph: true, entries: false });
 		assert.deepEqual(
-			backgroundFlagsOf([{ scope: 'graph', at: 1 }, { scope: 'entries', at: 2 }]),
+			backgroundFlagsOf([{ scope: 'graph', at: 1, owner: 1 }, { scope: 'entries', at: 2, owner: 2 }]),
 			{ graph: true, entries: true },
 		);
 	});

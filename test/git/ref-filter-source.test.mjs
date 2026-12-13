@@ -7,11 +7,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importHostModule } from '../lib-import.mjs';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -30,7 +31,7 @@ test.after(() => {
  * @returns 仓库路径与执行 git 的辅助函数。
  */
 function makeRepo(prefix) {
-	const repo = mkdtempSync(join(tmpdir(), prefix));
+	const repo = tempPath(prefix);
 	temps.push(repo);
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
 	git('init', '-q', '-b', 'main');
@@ -49,7 +50,7 @@ function makeRepo(prefix) {
  * @returns 裸仓库路径。
  */
 function withRemote(git) {
-	const remote = mkdtempSync(join(tmpdir(), 'gg-filter-remote-'));
+	const remote = tempPath('gg-filter-remote-');
 	temps.push(remote);
 	rmSync(remote, { recursive: true, force: true });
 	execFileSync('git', ['init', '-q', '--bare', remote]);

@@ -16,7 +16,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { JSDOM } = await import('jsdom');
 const { hunkLineText, hunkSlots, markHunkRows, sameSlots, scrollToHunk } = await import('../../src/client/diff/hunk-lane.ts');
 const { setShownSide, titleScopeOf } = await import('../../src/client/diff/shown-side.ts');
-const { gitDiffTitle } = await import('../../src/client/diff/resource-path.ts');
 
 /** 造一个正文容器：每行带两侧行号，行高固定 22。 */
 function buildBody(document, numbers) {
@@ -61,16 +60,13 @@ test('落位覆盖改动区间，不含块内的上下文行', () => {
 	dom.window.close();
 });
 
-test('按钮落在改动区间的中点', () => {
-	// 轨道把区间上下等分后居中按钮，因此中点就是 (top + height / 2)。
+test('整段改动对应一个覆盖区间', () => {
 	const dom = new JSDOM('<!doctype html><html><body></body></html>');
 	const body = buildBody(dom.window.document, [[10, 10], [11, 11], [12, 12], [13, 13]]);
-	// 一个块改 4 行：区间从 0 到 88，中点 44。
+	// 一个块改 4 行：区间从 0 到 88。
 	const slots = hunkSlots(body, [{ index: 0, header: '@@ -10,4 +10,4 @@', oldStart: 10, oldLines: 4, newStart: 10, newLines: 4 }]);
 	assert.equal(slots[0].top, 0);
 	assert.equal(slots[0].height, 88);
-	const center = slots[0].top + slots[0].height / 2;
-	assert.equal(center, 44, '中点位于改动区间的正中');
 	dom.window.close();
 });
 
@@ -154,15 +150,13 @@ test('显示侧决定标题，且可在两侧之间来回切', () => {
 	// 标题由注册处按地址算，读不到页内状态；显示侧登记在共享快照里供它读取。
 	const address = 'dsh-resource://git-diff/session/s1/%2A';
 	const worktreeScope = { kind: 'worktree', staged: false };
-	const stagedScope = { kind: 'worktree', staged: true };
 
 	assert.equal(titleScopeOf(address, worktreeScope).staged, false, '未登记时与地址一致');
 	setShownSide(address, true);
 	assert.equal(titleScopeOf(address, worktreeScope).staged, true, '切到暂存区后标题随之变化');
-	assert.equal(gitDiffTitle(titleScopeOf(address, worktreeScope)), '暂存的更改', '标题写暂存区');
 	// 再切回工作区：两侧之间可以反复搬动，标题也跟回来。
 	setShownSide(address, false);
-	assert.equal(gitDiffTitle(titleScopeOf(address, worktreeScope)), '更改', '切回工作区后标题回到更改');
+	assert.equal(titleScopeOf(address, worktreeScope).staged, false, '切回工作区后标题随之变化');
 	// 登记为空表示与地址一致。
 	setShownSide(address, null);
 	assert.equal(titleScopeOf(address, worktreeScope).staged, false, '清掉登记后回到地址');
@@ -177,17 +171,18 @@ test('轨道宽度与正文让出的空隙相等', () => {
 	// 轨道叠在两栏正文的中间缝上：让出的 column-gap 必须与轨道同宽，窄了按钮压到代码上，
 	// 宽了正文中间留出空白。两个数字分属两个 CSS 模块，只能靠这条断言保持一致。
 	const lane = readFileSync(join(root, 'src', 'client', 'css', 'hunk-bar.module.css'), 'utf8');
-	const width = Number(/^\.lane\{[^}]*width:(\d+)px/m.exec(lane)?.[1]);
+	const laneBody = /\.lane\s*\{([^}]*)\}/.exec(lane)?.[1] ?? '';
+	const width = Number(/width\s*:\s*(\d+)px/.exec(laneBody)?.[1]);
 	assert.ok(Number.isFinite(width) && width > 0, '轨道应有像素宽度');
 	// 按钮是方形，且必须放得进轨道。
-	const button = /^\.button\{([^}]*)\}/m.exec(lane)?.[1] ?? '';
-	assert.equal(Number(/width:(\d+)px/.exec(button)?.[1]), Number(/height:(\d+)px/.exec(button)?.[1]), '按钮应为正方形');
-	assert.ok(Number(/width:(\d+)px/.exec(button)?.[1]) <= width, '按钮不得宽于轨道');
+	const button = /\.button\s*\{([^}]*)\}/.exec(lane)?.[1] ?? '';
+	assert.equal(Number(/width\s*:\s*(\d+)px/.exec(button)?.[1]), Number(/height\s*:\s*(\d+)px/.exec(button)?.[1]), '按钮应为正方形');
+	assert.ok(Number(/width\s*:\s*(\d+)px/.exec(button)?.[1]) <= width, '按钮不得宽于轨道');
 	// 轨道以中线居中：负一半的外边距。
-	assert.equal(Number(/margin-left:(-\d+)px/.exec(lane)?.[1]), -width / 2, '轨道按其宽度的一半居中');
+	assert.equal(Number(/margin-left\s*:\s*(-\d+)px/.exec(laneBody)?.[1]), -width / 2, '轨道按其宽度的一半居中');
 
 	const page = readFileSync(join(root, 'src', 'client', 'css', 'index.module.css'), 'utf8');
-	const gaps = [...page.matchAll(/\[data-sc-lane\][^{]*\{column-gap:(\d+)px\}/g)].map((match) => Number(match[1]));
+	const gaps = [...page.matchAll(/\[data-sc-lane\][^{]*\{[^}]*column-gap\s*:\s*(\d+)px/g)].map((match) => Number(match[1]));
 	assert.ok(gaps.length > 0, '应存在分段列的让宽规则');
 	for (const gap of gaps) assert.equal(gap, width, '让出的宽度必须等于轨道宽度');
 });

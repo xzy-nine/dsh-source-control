@@ -3,19 +3,14 @@
  *
  * `repo-discovery.ts` 有内部 `.js` 相对导入，无法由 `src/` 直连 `.ts`，因此一律从 `lib/` 产物导入；
  * `pretest` 会先重建产物。
- *
- * 另覆盖浅层发现（`shallow` 不产生 children）、`enrichRepositories` 按路径补齐、`discoverWorkspace`
- * 的持久化位置命中、`findEnclosingRepoDir` 的三档判定，以及无链接工作树时 `branchesOfOtherWorktrees`
- * 不启动 git 子进程。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import cp from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 import { createRepoFixture } from '../helpers/repo-fixture.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
@@ -30,8 +25,6 @@ const temps = [];
 
 test.after(() => {
 	for (const dir of temps) rmSync(dir, { recursive: true, force: true });
-	// 还原模块级桩：本文件覆写了 spawn 与隔离根，不还原会让同进程后续用例看到本文件的桩。
-	restoreModuleStubs();
 	if (ISOLATED_HOME === undefined) delete process.env.DSH_SOURCE_CONTROL_HOME;
 	else process.env.DSH_SOURCE_CONTROL_HOME = ISOLATED_HOME;
 });
@@ -40,33 +33,29 @@ test.after(() => {
 const ISOLATED_HOME = process.env.DSH_SOURCE_CONTROL_HOME;
 
 /* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到隔离目录，避免动到真实 state.json。 */
-const stateHome = mkdtempSync(join(tmpdir(), 'gg-disc-home-'));
+const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-/* git 子进程计数：替换 child_process.spawn 并同步给 ESM 具名绑定，用于断言「不启动 git」。 */
-let gitSpawns = 0;
-const originalSpawn = cp.spawn;
-cp.spawn = (...args) => {
-	gitSpawns += 1;
-	return originalSpawn(...args);
-};
-syncBuiltinESMExports();
+const { makeTemp, makeBareRepoAt } = createRepoFixture(temps, statePath);
 
-/** 还原 spawn 桩；供文件级 after 调用。 */
-function restoreModuleStubs() {
-	cp.spawn = originalSpawn;
-	syncBuiltinESMExports();
+/** 仓库模板：一次建好仓库，用例按下标克隆到原位，断言与目录布局不变。 */
+const repoTemplate = makeTemp('gg-enrich-tmpl-');
+makeBareRepoAt(repoTemplate, 'repo');
+const templateRepo = join(repoTemplate, 'repo');
+
+function cloneBareRepoAt(parent, name) {
+	const repo = join(parent, name);
+	mkdirSync(repo, { recursive: true });
+	cpSync(templateRepo, repo, { recursive: true });
+	return repo;
 }
-
-
-const { makeTemp, gitIn, makeRepoAt, makeBareRepoAt, makeTree, normalizePath, submodulesOf, worktreesOf, shapeOf, resetState, makeMixedTree } = createRepoFixture(temps, statePath);
 
 test('loadReposSync：大量仓库一次全部返回，顺序与入参一致', async () => {
 	const { loadReposSync } = await import(pathToFileURL(discoveryPath).href);
 	const rootDir = makeTemp('gg-sync-many-');
 	const paths = [];
-	for (let i = 0; i < 40; i++) paths.push(makeBareRepoAt(rootDir, `r${String(i).padStart(2, '0')}`));
+	for (let i = 0; i < 40; i++) paths.push(cloneBareRepoAt(rootDir, `r${String(i).padStart(2, '0')}`));
 
 	const results = await loadReposSync(paths);
 	assert.equal(results.length, 40, '全部仓库一次返回');
@@ -79,7 +68,7 @@ test('enrichRepositories：大量仓库一次全部补齐，顺序与入参一�
 	clearDiscoveryCache();
 	const rootDir = makeTemp('gg-enrich-many-');
 	const paths = [];
-	for (let i = 0; i < 40; i++) paths.push(makeBareRepoAt(rootDir, `r${String(i).padStart(2, '0')}`));
+	for (let i = 0; i < 40; i++) paths.push(cloneBareRepoAt(rootDir, `r${String(i).padStart(2, '0')}`));
 
 	const enriched = await enrichRepositories(paths);
 	assert.equal(enriched.length, 40, '全部仓库一次补齐');
@@ -93,8 +82,8 @@ test('loadReposSync：空数组返回空、path 原样回显、重复入参去�
 	assert.deepEqual(await loadReposSync([]), []);
 
 	const rootDir = makeTemp('gg-sync-');
-	const repoA = makeBareRepoAt(rootDir, 'Alpha-Repo');
-	const repoB = makeBareRepoAt(rootDir, 'beta');
+	const repoA = cloneBareRepoAt(rootDir, 'Alpha-Repo');
+	const repoB = cloneBareRepoAt(rootDir, 'beta');
 	// 非规范写法：追加平台分隔符。该写法必须逐字回显，且仍能读到仓库。
 	const spelled = repoA + sep;
 	assert.notEqual(spelled, repoA, '入参多一个尾分隔符，验证逐字回显');
@@ -123,7 +112,7 @@ test('loadReposSync：空数组返回空、path 原样回显、重复入参去�
 test('loadReposSync：单个仓库失败以空值兜底', async () => {
 	const { loadReposSync } = await import(pathToFileURL(discoveryPath).href);
 	const rootDir = makeTemp('gg-sync-miss-');
-	const repo = makeBareRepoAt(rootDir, 'real');
+	const repo = cloneBareRepoAt(rootDir, 'real');
 	const absent = join(rootDir, 'no-such-repo');
 
 	const results = await loadReposSync([repo, absent]);
@@ -166,8 +155,8 @@ test('loadReposSync 命令：经真实路由 handler 的空列表与多仓库', 
 	});
 
 	const rootDir = makeTemp('gg-sync-cmd-');
-	const repoA = makeBareRepoAt(rootDir, 'Alpha-Repo');
-	const repoB = makeBareRepoAt(rootDir, 'beta');
+	const repoA = cloneBareRepoAt(rootDir, 'Alpha-Repo');
+	const repoB = cloneBareRepoAt(rootDir, 'beta');
 
 	const empty = await call({ repo: rootDir, command: 'loadReposSync', repos: [] });
 	assert.deepEqual(empty, { command: 'loadReposSync', repo: rootDir, results: [], error: null });

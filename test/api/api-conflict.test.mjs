@@ -9,10 +9,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库 */
 
@@ -25,7 +26,7 @@ const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
  * @returns 仓库路径与 git 辅助函数。
  */
 function makeRepo(prefix) {
-	const repo = mkdtempSync(join(tmpdir(), prefix));
+	const repo = tempPath(prefix);
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 	const read = (name) => readFileSync(join(repo, name), 'utf8');
@@ -79,8 +80,94 @@ function bothModifiedRepo() {
 	return { repo, git, write, read };
 }
 
+/** 造我方删除（DU）冲突。 */
+function buildDU() {
+	const { repo, git, write, read } = makeRepo('gg-conflict-du-');
+	write('d.txt', 'base\n');
+	write('e.txt', 'base\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'base');
+	git('checkout', '-q', '-b', 'side');
+	write('d.txt', 'theirs\n');
+	write('e.txt', 'theirs\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'theirs');
+	git('checkout', '-q', 'main');
+	git('rm', '-q', 'd.txt', 'e.txt');
+	git('commit', '-q', '-m', 'ours delete');
+	try { git('merge', 'side'); } catch { /* 冲突是预期结果 */ }
+	return { repo, git, write, read };
+}
+
+/** 造对方删除（UD）冲突。 */
+function buildUD() {
+	const { repo, git, write, read } = makeRepo('gg-conflict-ud-');
+	write('u.txt', 'base\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'base');
+	git('checkout', '-q', '-b', 'side');
+	git('rm', '-q', 'u.txt');
+	git('commit', '-q', '-m', 'theirs delete');
+	git('checkout', '-q', 'main');
+	write('u.txt', 'ours\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'ours modify');
+	try { git('merge', 'side'); } catch { /* 冲突是预期结果 */ }
+	return { repo, git, write, read };
+}
+
+/** 造双方新增（AA）冲突。 */
+function buildAA() {
+	const { repo, git, write, read } = makeRepo('gg-conflict-aa-');
+	write('seed.txt', 'x\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'base');
+	git('checkout', '-q', '-b', 'side');
+	write('n.txt', 'theirs\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'theirs add');
+	git('checkout', '-q', 'main');
+	write('n.txt', 'ours\n');
+	git('add', '-A');
+	git('commit', '-q', '-m', 'ours add');
+	try { git('merge', 'side'); } catch { /* 冲突是预期结果 */ }
+	return { repo, git, write, read };
+}
+
+/* 四种冲突态各建一个模板，用例从对应模板复制独立副本；模板只作数据源，不参与断言。 */
+const tmplUU = bothModifiedRepo().repo;
+const tmplDU = buildDU().repo;
+const tmplUD = buildUD().repo;
+const tmplAA = buildAA().repo;
+test.after(() => {
+	for (const tmpl of [tmplUU, tmplDU, tmplUD, tmplAA]) rmSync(tmpl, { recursive: true, force: true });
+});
+
+/** 从指定冲突态模板复制出隔离仓库，返回与 makeRepo 同形的句柄。 */
+function fromTemplate(tmpl, prefix) {
+	const repo = tempPath(prefix);
+	rmSync(repo, { recursive: true, force: true });
+	cpSync(tmpl, repo, { recursive: true });
+	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const write = (name, content) => writeFileSync(join(repo, name), content);
+	const read = (name) => readFileSync(join(repo, name), 'utf8');
+	return { repo, git, write, read };
+}
+
+/** 复制 UU 冲突模板。 */
+function freshUU() { return fromTemplate(tmplUU, 'gg-conflict-uu-'); }
+
+/** 复制 DU 冲突模板。 */
+function freshDU() { return fromTemplate(tmplDU, 'gg-conflict-du-'); }
+
+/** 复制 UD 冲突模板。 */
+function freshUD() { return fromTemplate(tmplUD, 'gg-conflict-ud-'); }
+
+/** 复制 AA 冲突模板。 */
+function freshAA() { return fromTemplate(tmplAA, 'gg-conflict-aa-'); }
+
 test('双方修改：差异给 hunk 与冲突种类，正文含标记', async () => {
-	const { repo } = bothModifiedRepo();
+	const { repo } = freshUU();
 	try {
 		const call = await makeCaller(repo);
 		const result = await call({ command: 'fileDiffContent', commitHash: '*', filePath: 'a.txt', staged: false, baseHash: '' });
@@ -96,7 +183,7 @@ test('双方修改：差异给 hunk 与冲突种类，正文含标记', async ()
 });
 
 test('冲突未解决时 git restore 与 show :path 都会失败，因此解决动作不能复用丢弃', async () => {
-	const { repo, git } = bothModifiedRepo();
+	const { repo, git } = freshUU();
 	try {
 		assert.throws(() => git('restore', '--', 'a.txt'), /unmerged/, '丢弃对未合并路径不成立');
 		assert.throws(() => git('show', ':a.txt'), /not at stage 0/, '未合并路径没有 stage 0，取内容必须指到阶段');
@@ -106,7 +193,7 @@ test('冲突未解决时 git restore 与 show :path 都会失败，因此解决�
 });
 
 test('冲突阶段查询：只回未合并条目', async () => {
-	const { repo, write, git } = bothModifiedRepo();
+	const { repo, write, git } = freshUU();
 	try {
 		write('plain.txt', 'x');
 		git('add', 'plain.txt');
@@ -124,7 +211,7 @@ test('冲突阶段查询：只回未合并条目', async () => {
 });
 
 test('采用我方：写回我方内容并解除未合并', async () => {
-	const { repo, git, read } = bothModifiedRepo();
+	const { repo, git, read } = freshUU();
 	try {
 		const call = await makeCaller(repo);
 		const result = await call({ command: 'resolveConflict', paths: ['a.txt'], action: 'ours' });
@@ -139,7 +226,7 @@ test('采用我方：写回我方内容并解除未合并', async () => {
 });
 
 test('采用对方：写回对方内容', async () => {
-	const { repo, read } = bothModifiedRepo();
+	const { repo, read } = freshUU();
 	try {
 		const call = await makeCaller(repo);
 		const result = await call({ command: 'resolveConflict', paths: ['a.txt'], action: 'theirs' });
@@ -151,22 +238,8 @@ test('采用对方：写回对方内容', async () => {
 });
 
 test('我方删除（DU）：采用对方写回对方内容，删除则移除文件', async () => {
-	const { repo, git, write } = makeRepo('gg-conflict-du-');
+	const { repo, git, write } = freshDU();
 	try {
-		write('d.txt', 'base\n');
-		write('e.txt', 'base\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'base');
-		git('checkout', '-q', '-b', 'side');
-		write('d.txt', 'theirs\n');
-		write('e.txt', 'theirs\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'theirs');
-		git('checkout', '-q', 'main');
-		git('rm', '-q', 'd.txt', 'e.txt');
-		git('commit', '-q', '-m', 'ours delete');
-		try { git('merge', 'side'); } catch { /* 冲突是预期结果 */ }
-
 		const call = await makeCaller(repo);
 		const kinds = await call({ command: 'fileDiffContent', commitHash: '*', filePath: 'd.txt', staged: false, baseHash: '' });
 		assert.equal(kinds.conflictKind, 'deleted-by-us', '我方删除的类型');
@@ -185,20 +258,8 @@ test('我方删除（DU）：采用对方写回对方内容，删除则移除文
 });
 
 test('对方删除（UD）：采用我方保留我方内容', async () => {
-	const { repo, git, write } = makeRepo('gg-conflict-ud-');
+	const { repo, git, write } = freshUD();
 	try {
-		write('u.txt', 'base\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'base');
-		git('checkout', '-q', '-b', 'side');
-		git('rm', '-q', 'u.txt');
-		git('commit', '-q', '-m', 'theirs delete');
-		git('checkout', '-q', 'main');
-		write('u.txt', 'ours\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'ours modify');
-		try { git('merge', 'side'); } catch { /* 冲突是预期结果 */ }
-
 		const call = await makeCaller(repo);
 		const kinds = await call({ command: 'fileDiffContent', commitHash: '*', filePath: 'u.txt', staged: false, baseHash: '' });
 		assert.equal(kinds.conflictKind, 'deleted-by-them');
@@ -212,21 +273,8 @@ test('对方删除（UD）：采用我方保留我方内容', async () => {
 });
 
 test('双方新增（AA）：没有基线阶段，仍给出差异与采用动作', async () => {
-	const { repo, git, write } = makeRepo('gg-conflict-aa-');
+	const { repo, git, write } = freshAA();
 	try {
-		write('seed.txt', 'x\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'base');
-		git('checkout', '-q', '-b', 'side');
-		write('n.txt', 'theirs\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'theirs add');
-		git('checkout', '-q', 'main');
-		write('n.txt', 'ours\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'ours add');
-		try { git('merge', 'side'); } catch { /* 冲突是预期结果 */ }
-
 		const call = await makeCaller(repo);
 		const kinds = await call({ command: 'fileDiffContent', commitHash: '*', filePath: 'n.txt', staged: false, baseHash: '' });
 		assert.equal(kinds.conflictKind, 'both-added');
@@ -238,7 +286,7 @@ test('双方新增（AA）：没有基线阶段，仍给出差异与采用动作
 });
 
 test('已解决的路径再解决时报错而不是静默成功', async () => {
-	const { repo } = bothModifiedRepo();
+	const { repo } = freshUU();
 	try {
 		const call = await makeCaller(repo);
 		await call({ command: 'resolveConflict', paths: ['a.txt'], action: 'ours' });
@@ -252,7 +300,7 @@ test('已解决的路径再解决时报错而不是静默成功', async () => {
 });
 
 test('单条失败不影响同批其它路径', async () => {
-	const { repo } = bothModifiedRepo();
+	const { repo } = freshUU();
 	try {
 		const call = await makeCaller(repo);
 		const result = await call({ command: 'resolveConflict', paths: ['a.txt', 'nope.txt'], action: 'ours' });
@@ -265,7 +313,7 @@ test('单条失败不影响同批其它路径', async () => {
 });
 
 test('未知解决方式与空路径被拒绝', async () => {
-	const { repo } = bothModifiedRepo();
+	const { repo } = freshUU();
 	try {
 		const call = await makeCaller(repo);
 		const bad = await call({ command: 'resolveConflict', paths: ['a.txt'], action: 'nonsense' });

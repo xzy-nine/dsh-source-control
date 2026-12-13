@@ -5,10 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
+
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -26,7 +27,7 @@ const {
  * @returns 仓库路径与执行 git 的辅助函数。
  */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-parse-'));
+	const repo = tempPath('gg-parse-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 	git('init', '-q', '-b', 'main');
@@ -288,7 +289,6 @@ test('贮藏 reflog 解析出基提交与选择器', () => {
 		rmSync(repo, { recursive: true, force: true });
 	}
 });
-
 
 test('改动列表把状态信息与增删数合并到同一路径', () => {
 	const changes = generateFileChanges(

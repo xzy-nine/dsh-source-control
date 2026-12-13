@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -33,7 +33,7 @@ test.after(() => { for (const dir of temps) rmSync(dir, { recursive: true, force
  * @returns 目录绝对路径。
  */
 function makeTemp(prefix) {
-	const dir = mkdtempSync(join(tmpdir(), prefix));
+	const dir = tempPath(prefix);
 	temps.push(dir);
 	return dir;
 }

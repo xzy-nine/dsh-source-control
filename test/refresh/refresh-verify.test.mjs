@@ -8,8 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
@@ -56,12 +56,23 @@ function removeTemp(dir) {
 
 /** 建一个已配置身份的隔离仓库。 */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-refresh-'));
+	const repo = tempPath('gg-refresh-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, text) => writeFileSync(join(repo, name), text);
 	git('init', '-q', '-b', 'main');
 	git('config', 'user.email', 'refresh@example.com');
 	git('config', 'user.name', 'Refresh');
+	return { repo, git, write };
+}
+
+const repoTemplate = makeRepo().repo;
+test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
+function freshRepo() {
+	const repo = tempPath('gg-tmpl-');
+	rmSync(repo, { recursive: true, force: true });
+	cpSync(repoTemplate, repo, { recursive: true });
+	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const write = (name, content) => writeFileSync(join(repo, name), content);
 	return { repo, git, write };
 }
 
@@ -118,7 +129,7 @@ function gitLines(git, args) {
 }
 
 test('快照条目与 git status 的独立推导逐条一致', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		write('中文旧.md', 'cn\n');
@@ -169,8 +180,8 @@ function deriveEntries(git) {
 }
 
 test('提交集合与顺序由 git log 独立推导，标记与伪提交符合契约', async () => {
-	const { repo, git, write } = makeRepo();
-	const remote = mkdtempSync(join(tmpdir(), 'gg-refresh-remote-'));
+	const { repo, git, write } = freshRepo();
+	const remote = tempPath('gg-refresh-remote-');
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -248,7 +259,7 @@ test('提交集合与顺序由 git log 独立推导，标记与伪提交符合�
 });
 
 test('无提交的仓库：提交图为空且无伪提交', async () => {
-	const { repo } = makeRepo();
+	const { repo } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		const data = await call(COMMITS_MESSAGE);

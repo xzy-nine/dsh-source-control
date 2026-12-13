@@ -1,16 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+
 import { join, resolve } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
+import { tempPath } from '../harness.mjs';
 
 const mod = await importHostModule('source-control/worktree-branches.js');
-const {
-	parseCoreConfig, worktreeRootOf, readWorktrees, foreignWorktreeBranches,
-	parseHeadRef, readHeadRef, resolveGitDir, resolveGitCommonDir,
-} = mod;
+const { readWorktrees, readHeadRef, resolveGitDir, resolveGitCommonDir } = mod;
 
 /**
  * 路径规范化：宿主 nodeId 的替身，统一分隔符并小写。
@@ -30,7 +28,7 @@ const RECORDS = [
 
 /** 建一个隔离目录树并执行 git。 */
 function makeGitFixture() {
-	const root = mkdtempSync(join(tmpdir(), 'gg-gitdir-'));
+	const root = tempPath('gg-gitdir-');
 	const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
 	const init = (dir) => {
 		mkdirSync(dir, { recursive: true });
@@ -211,7 +209,7 @@ test('裸仓库没有 .git，按 HEAD + objects + refs 判定', async () => {
 });
 
 test('不是仓库的目录向上找不到 git 目录', async () => {
-	const root = mkdtempSync(join(tmpdir(), 'gg-notrepo-'));
+	const root = tempPath('gg-notrepo-');
 	try {
 		assert.equal(await resolveGitDir(join(root, 'nothing')), null);
 	} finally {

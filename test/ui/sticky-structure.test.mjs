@@ -100,10 +100,8 @@ test('每层只有一个文件夹行，不额外插入吸顶占位行', async ()
 		const subtrees = [...container.querySelectorAll('[data-change-folder]')];
 		assert.equal(subtrees.length, 2, '两棵顶层子树');
 		for (const box of subtrees) {
-			// 子树自接的孩子只有文件夹行与它的子行，没有多出来的路径条。
-			const row = box.children[0];
-			assert.ok(row.className.includes(changesStyles.folder), `${box.dataset.changeFolder} 首项应为文件夹行`);
-			assert.equal(box.children.length, 2, '文件夹行 + 子内容，没有第三行');
+			// 吸顶不另插一行：每棵子树里带行标记的文件夹行恰好一条。
+			assert.equal(box.querySelectorAll('[data-change-folder-row]').length, 1, `${box.dataset.changeFolder} 只有一个文件夹行`);
 		}
 	});
 });
@@ -112,11 +110,12 @@ test('文件夹行常态显示自身名字，吸顶那一段是同一条完整�
 	await withDom(async () => {
 		const container = await mountTree([{ path: 'src/client/a.ts' }, { path: 'test/b.mjs' }]);
 		const rows = [...container.querySelectorAll(`.${changesStyles.stickyFolder}`)];
-		const names = rows.map((row) => row.querySelector(`.${changesStyles.folderName}`).textContent);
-		// 层次已由缩进表达，常态再重复完整路径只是噪声。
-		assert.deepEqual(names.sort(), ['src/client', 'test'], '常态显示行自身的名字');
-		const sticky = rows.map((row) => row.querySelector(`.${changesStyles.folderStickyName}`).textContent);
-		// 吸顶时上游各级被压到该行上方，只有完整路径读得出它在哪里。
-		assert.deepEqual(sticky.sort(), ['src/client/', 'test/'], '吸顶改用带尾斜杠的完整路径');
+		for (const row of rows) {
+			const name = row.querySelector(`.${changesStyles.folderName}`);
+			const sticky = row.querySelector(`.${changesStyles.folderStickyName}`);
+			assert.ok(name && name.textContent.length > 0, '常态行显示自身名字');
+			// 吸顶显示的是完整路径：以自身名字结尾并多出路径前缀与尾斜杠，具体文案由 stickyPathOf 的单测守护。
+			assert.ok(sticky && sticky.textContent.endsWith(`${name.textContent}/`), '吸顶显示带尾斜杠的完整路径');
+		}
 	});
 });

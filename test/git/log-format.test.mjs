@@ -1,11 +1,5 @@
-/**
- * 文本日志：logcat 格式（每行带时间戳）、目录与文件命名、按启动先后排序、
- * 按体积淘汰与按天保留的判据。
- */
+/** 文本日志的 logcat 行格式：时间戳与多行消息的逐行时间戳。 */
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { formatLogLines, formatLogTimestamp } from '../../lib/src/source-control/log-format.js';
 import { parallel } from '../harness.mjs';
 

@@ -5,7 +5,7 @@
  * 与状态文档路径，清理与隔离归属仍在调用方。
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,9 +25,17 @@ export function createRepoFixture(temps, statePath) {
 		return dir;
 	}
 
-	/** 在指定目录执行一次 git。 */
+	/** 在指定目录执行一次 git；身份与环境由本夹具固定，不依赖用户机器配置。 */
 	function gitIn(cwd, ...args) {
-		return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+		// 临时仓库的 commit 不依赖机器全局身份：统一注入局部身份。
+		const identity = args.includes('commit') && !args.some((arg) => typeof arg === 'string' && arg.startsWith('user.email='))
+			? ['-c', 'user.email=fixture@example.com', '-c', 'user.name=Fixture'] : [];
+		return execFileSync('git', [...identity, ...args], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } });
+	}
+
+	/** 直接写仓库的局部 user 配置：一次文件写替代两条 git config 子进程。 */
+	function setLocalIdentity(repo, email, name) {
+		appendFileSync(join(repo, '.git', 'config'), `\n[user]\n\temail = ${email}\n\tname = ${name}\n`);
 	}
 
 	/** 在一个目录下建一个已提交的仓库。 */
@@ -35,8 +43,7 @@ export function createRepoFixture(temps, statePath) {
 		const repo = join(parent, name);
 		mkdirSync(repo, { recursive: true });
 		gitIn(repo, 'init', '-q', '-b', 'main');
-		gitIn(repo, 'config', 'user.email', 'disc@example.com');
-		gitIn(repo, 'config', 'user.name', 'Disc');
+		setLocalIdentity(repo, 'disc@example.com', 'Disc');
 		writeFileSync(join(repo, 'a.txt'), 'one\n');
 		gitIn(repo, 'add', '-A');
 		gitIn(repo, 'commit', '-q', '-m', 'base');
@@ -74,8 +81,7 @@ export function createRepoFixture(temps, statePath) {
 
 		const subSource = makeTemp('gg-disc-subsrc-');
 		gitIn(subSource, 'init', '-q', '-b', 'main');
-		gitIn(subSource, 'config', 'user.email', 'sub@example.com');
-		gitIn(subSource, 'config', 'user.name', 'Sub');
+		setLocalIdentity(subSource, 'sub@example.com', 'Sub');
 		writeFileSync(join(subSource, 's.txt'), 's\n');
 		gitIn(subSource, 'add', '-A');
 		gitIn(subSource, 'commit', '-q', '-m', 'sub');
@@ -137,8 +143,7 @@ export function createRepoFixture(temps, statePath) {
 
 		const subSource = makeTemp('gg-disc-mixed-subsrc-');
 		gitIn(subSource, 'init', '-q', '-b', 'main');
-		gitIn(subSource, 'config', 'user.email', 'sub@example.com');
-		gitIn(subSource, 'config', 'user.name', 'Sub');
+		setLocalIdentity(subSource, 'sub@example.com', 'Sub');
 		writeFileSync(join(subSource, 's.txt'), 's\n');
 		gitIn(subSource, 'add', '-A');
 		gitIn(subSource, 'commit', '-q', '-m', 'sub');

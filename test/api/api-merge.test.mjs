@@ -7,9 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { cpSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
 
@@ -18,24 +18,9 @@ import { tempPath } from '../harness.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
-/**
- * 写入一个可执行的 git 钩子文件。
- *
- * 钩子必须带执行位才会被 git 运行；umask 会影响创建时的权限，写入后再显式补一次。
- *
- * @param {string} directory - 钩子目录。
- * @param {string} name - 钩子文件名。
- * @param {string} content - 文件内容。
- */
-function writeHook(directory, name, content) {
-	const path = join(directory, name);
-	writeFileSync(path, content, { mode: 0o755 });
-	chmodSync(path, 0o755);
-}
-
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-api-'));
+	const repo = tempPath('gg-api-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 
@@ -62,6 +47,20 @@ function makeRepo() {
 	git('stash', 'push', '-u', '-m', 'work in progress');
 
 	write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
+	return { repo, git, write };
+}
+
+/** 建一个模板仓库，各用例从它复制独立副本，省去重复的建仓子进程。 */
+const repoTemplate = makeRepo().repo;
+test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
+
+/** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
+function freshRepo() {
+	const repo = tempPath('gg-api-merge-tmpl-');
+	rmSync(repo, { recursive: true, force: true });
+	cpSync(repoTemplate, repo, { recursive: true });
+	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const write = (name, content) => writeFileSync(join(repo, name), content);
 	return { repo, git, write };
 }
 
@@ -102,7 +101,7 @@ async function makeCaller(repo) {
 }
 
 test('合并到选中分支：检出、待合并、初始提交信息', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		/* 旧分支停在公共基础，新分支在其上多出提交：这是「合并到选中分支」的典型场景。 */
 		git('branch', 'target-branch');
@@ -136,7 +135,7 @@ test('合并到选中分支：检出、待合并、初始提交信息', async ()
 });
 
 test('合并到选中分支：默认方式允许快进，不留待合并状态', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		// 目标分支停在公共基础、工作分支在其之上：git 会直接快进。
 		git('branch', 'target-branch');
@@ -159,7 +158,7 @@ test('合并到选中分支：默认方式允许快进，不留待合并状态',
 });
 
 test('合并到选中分支：压缩方式只进暂存区，不建立合并关系', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		git('branch', 'target-branch');
 		git('checkout', '-q', '-b', 'work-branch');
@@ -189,7 +188,7 @@ test('合并到选中分支：压缩方式只进暂存区，不建立合并关�
 });
 
 test('合并到选中分支：冲突仍保持待合并并给出信息', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		writeFileSync(join(repo, 'conflict.txt'), 'base');
 		git('add', '-A');
@@ -221,7 +220,7 @@ test('合并到选中分支：冲突仍保持待合并并给出信息', async ()
 });
 
 test('合并到选中分支：非尖端与不存在的分支被拒绝且不检出', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		git('branch', 'target-branch');
 		git('checkout', '-q', '-b', 'work-branch');
@@ -253,7 +252,7 @@ test('合并到选中分支：空合并可用空提交信息结束，沿用 git 
 	 * 无冲突合并停下后索引与 HEAD 可能没有差异：两个分支加了同样的内容时，合并结果与任一侧一致。
 	 * 此时提交仍然必须成立 —— 它是结束合并的唯一动作，信息留空表示沿用 MERGE_MSG。
 	 */
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		writeFileSync(join(repo, 'base.txt'), 'base\n');
 		git('add', '-A');

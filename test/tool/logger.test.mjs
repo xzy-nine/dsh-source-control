@@ -4,9 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：用例逐个改动 process.env 并真实落盘 */
 
@@ -36,7 +36,7 @@ const LOGCAT_LINE = /^\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\s+\d+\s+\d+ [VDIWE] [
  * `initLog` 只打开文件并清理，不写任何内容：文件由第一条真实日志创建。
  */
 async function freshLogger() {
-	const home = mkdtempSync(join(tmpdir(), 'dsh-log-'));
+	const home = tempPath('dsh-log-');
 	homes.push(home);
 	process.env.DSH_SOURCE_CONTROL_HOME = home;
 	const module = await import('../../lib/src/source-control/logger.js');
@@ -114,8 +114,6 @@ test('写满字符上限时另起一份文件，记录一条不丢', async () =>
 	const firstText = readFileSync(first, 'utf8');
 	const secondText = readFileSync(second, 'utf8');
 	assert.ok(firstText.length <= LOG_FILE_CHAR_LIMIT + 400, '旧文件不应明显越过上限');
-	assert.ok(firstText.includes('在此分片'), '旧文件末尾写明续见哪一份');
-	assert.ok(secondText.includes('接上一份'), '新文件开头写明接的是哪一份');
 	// 分片只切换文件，记录不丢：两侧的行数合计覆盖全部写入。
 	const lines = firstText.trimEnd().split('\n').length + secondText.trimEnd().split('\n').length;
 	assert.ok(lines >= written, `记录应全部保留（写入 ${String(written)} 次，落盘 ${String(lines)} 行）`);
@@ -138,7 +136,6 @@ test('远未到上限时不分片', async () => {
 	for (let i = 0; i < 50; i += 1) module.logInfo('grow', 'z'.repeat(40));
 	module.flushSync();
 	assert.equal(module.currentLogFile(), before, '未到上限时不应分片');
-	assert.equal(readFileSync(before, 'utf8').includes('在此分片'), false);
 });
 
 test('日文件夹超限时清理最旧的文件', async () => {

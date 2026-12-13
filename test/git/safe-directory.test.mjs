@@ -7,10 +7,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { unsafeRepositoryOf } from '../../src/shared/safe-directory.ts';
+import { tempPath } from '../harness.mjs';
 import { importHostModule } from '../lib-import.mjs';
 
 /* 本文件的用例必须串行执行：写入全局配置与起真实 git 子进程都按进程隔离 */
@@ -22,7 +23,7 @@ const originalConfigGlobal = process.env.GIT_CONFIG_GLOBAL;
  * 隔离的全局配置文件：执行层的子进程环境按「语言取值」缓存一次，因此必须在第一个 git
  * 子进程之前设定，且全文件共用一个路径，否则后一次写入会落到缓存里的旧路径上。
  */
-const configHome = mkdtempSync(join(tmpdir(), 'gg-safe-home-'));
+const configHome = tempPath('gg-safe-home-');
 const configPath = join(configHome, 'gitconfig');
 writeFileSync(configPath, '');
 process.env.GIT_CONFIG_GLOBAL = configPath;
@@ -117,7 +118,7 @@ test('addSafeDirectory 写入全局 safe.directory', async () => {
 });
 
 test('addSafeDirectory 命令经路由可用', async () => {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-safe-repo-'));
+	const repo = tempPath('gg-safe-repo-');
 	temps.push(repo);
 	const { registerGgRoutes } = await importHostModule('source-control/routes.js');
 	const routes = new Map();
@@ -160,7 +161,7 @@ test('用户主目录本身被登记为拒绝时，全局授权命令仍然执�
 });
 
 test('登记过的仓库不再起子进程，解除后照常执行', async () => {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-unsafe-repo-'));
+	const repo = tempPath('gg-unsafe-repo-');
 	temps.push(repo);
 	writeFileSync(join(repo, 'a.txt'), 'a\n');
 	execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });

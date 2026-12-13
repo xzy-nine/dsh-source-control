@@ -98,7 +98,7 @@ parallel('JSON 数据源形状', (t) => {
 			}
 		}
 
-		// 三个目标都应有暂存与丢弃：曾因各自手写菜单而漏掉文件夹行的丢弃。
+		// 三个目标都应有暂存与丢弃。
 		for (const target of targets) {
 			const applicable = actions.filter((action) => action.targets.includes(target)).map((action) => action.id);
 			assert.ok(applicable.includes('stage'), `${target} 菜单应有暂存`);
