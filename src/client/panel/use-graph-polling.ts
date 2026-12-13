@@ -11,7 +11,7 @@ import { loadWorkingTreeSnapshot, type WorkingTreeSnapshot } from '../api/index.
 import { entriesSignature } from './optimistic.ts';
 import { fallbackPollMs, shouldFallbackRefresh } from './change-events.ts';
 import { isReadBlocked } from './busy.ts';
-import { beginBackground, endBackground } from './refresh-status.ts';
+import { beginOwnedBackground, endBackground } from './refresh-status.ts';
 import { mergeSnapshot } from './graph-state.ts';
 import { nextRefreshId } from './graph-window-cache.ts';
 import type { BusyEntry, PanelState, Settings } from '../shared/types.ts';
@@ -72,8 +72,13 @@ export function useGraphPolling({
 			// 联网操作不算阻塞：推送与抓取期间轮询照常读，读到的是本地一致状态。
 			if (cancelled.current || polling || document.visibilityState !== 'visible' || isReadBlocked(busyRef.current, workingTreePath)) return;
 			polling = true;
-			// 轮询读的也是工作区快照：与其它后台刷新同一套指示，取数期间给出反馈。
-			setState((previous) => beginBackground(previous, 'entries'));
+			/*
+			 * 轮询读的也是工作区快照：与其它后台刷新同一套指示，取数期间给出反馈。
+			 *
+			 * 登记带发起者令牌：面板隐藏又显示会清掉旧 effect 并启动一轮 reconcile，旧快照回来时
+			 * 已不持有登记，收尾因此不能摘掉新一轮的。
+			 */
+			const owner = beginOwnedBackground(setState, 'entries');
 			void (async () => {
 				try {
 					// 轮询必须读当前值：命中宿主快照缓存会让签名永远不变，外部改动再也发现不了。
@@ -102,9 +107,9 @@ export function useGraphPolling({
 						await reloadGraphOnly(workingTreePath, snapshot);
 						return;
 					}
-					setState((state) => mergeSnapshot(endBackground(state, 'entries'), snapshot));
+					setState((state) => mergeSnapshot(endBackground(state, 'entries', Date.now(), owner), snapshot));
 				} catch { /* 忽略兜底轮询失败 */ } finally {
-					setState((state) => endBackground(state, 'entries'));
+					setState((state) => endBackground(state, 'entries', Date.now(), owner));
 					polling = false;
 				}
 			})();

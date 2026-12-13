@@ -31,30 +31,69 @@ export const REFRESH_TEXT = {
 	commitsUnit: '个提交',
 } as const;
 
+let nextBackgroundOwner = 0;
+
+/**
+ * 取一个新的后台刷新发起者令牌。
+ *
+ * @returns 单调递增的令牌。
+ */
+export function newBackgroundOwner(): number {
+	nextBackgroundOwner += 1;
+	return nextBackgroundOwner;
+}
+
+/**
+ * 登记一次后台刷新开始，并返回该次取数的发起者令牌。
+ *
+ * 登记与取令牌是同一件事：分开写时两处调用点各要两行，且容易漏传令牌。
+ *
+ * @param setState - 状态写入函数。
+ * @param scope - 作用面。
+ * @returns 该次取数的发起者令牌，收尾时按它判定是否仍持有登记。
+ */
+export function beginOwnedBackground(
+	setState: (update: (previous: PanelState) => PanelState) => void,
+	scope: BackgroundScope,
+): number {
+	const owner = newBackgroundOwner();
+	const at = Date.now();
+	setState((previous) => beginBackground(previous, scope, at, owner));
+	return owner;
+}
+
 /**
  * 登记一次后台刷新开始。
  *
- * 同一作用面只保留一份登记：并发刷新共用一条指示，结束按份移除。
+ * 同一作用面只保留一份登记，由最新发起者持有：并发刷新共用一条指示，先前那一路的登记随之
+ * 被取代。
  *
  * @param state - 当前面板状态。
  * @param scope - 作用面。
  * @param at - 开始时刻；省略取当前时间。
- * @returns 新面板状态；该作用面已在刷新时原样返回。
+ * @param owner - 发起者令牌；省略时沿用已有登记的令牌或取一个新令牌。
+ * @returns 新面板状态。
  */
-export function beginBackground(state: PanelState, scope: BackgroundScope, at = Date.now()): PanelState {
-	if (state.background.some((entry) => entry.scope === scope)) return state;
-	return { ...state, background: [...state.background, { scope, at }] };
+export function beginBackground(state: PanelState, scope: BackgroundScope, at = Date.now(), owner = newBackgroundOwner()): PanelState {
+	const remaining = state.background.filter((entry) => entry.scope !== scope);
+	return { ...state, background: [...remaining, { scope, at, owner }] };
 }
 
 /**
  * 登记一次后台刷新结束。
  *
+ * 只有仍持有该作用面登记的那一路能摘掉它：被取代或已取消的取数在收尾时不该改变界面，
+ * 否则新一轮还在跑，界面已经显示空闲。
+ *
  * @param state - 当前面板状态。
  * @param scope - 作用面。
  * @param at - 完成时刻；写入 `lastRefreshAt`，供「上次刷新」文案使用。
+ * @param owner - 发起者令牌；省略时无条件摘掉该作用面的登记。
  * @returns 新面板状态。
  */
-export function endBackground(state: PanelState, scope: BackgroundScope, at = Date.now()): PanelState {
+export function endBackground(state: PanelState, scope: BackgroundScope, at = Date.now(), owner?: number): PanelState {
+	const held = state.background.find((entry) => entry.scope === scope);
+	if (owner !== undefined && held !== undefined && held.owner !== owner) return state;
 	const remaining = state.background.filter((entry) => entry.scope !== scope);
 	const cleared = remaining.length === state.background.length;
 	if (cleared && at <= state.lastRefreshAt) return state;
