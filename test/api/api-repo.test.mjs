@@ -7,9 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
 
@@ -17,21 +17,6 @@ import { tempPath } from '../harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-
-/**
- * 写入一个可执行的 git 钩子文件。
- *
- * 钩子必须带执行位才会被 git 运行；umask 会影响创建时的权限，写入后再显式补一次。
- *
- * @param {string} directory - 钩子目录。
- * @param {string} name - 钩子文件名。
- * @param {string} content - 文件内容。
- */
-function writeHook(directory, name, content) {
-	const path = join(directory, name);
-	writeFileSync(path, content, { mode: 0o755 });
-	chmodSync(path, 0o755);
-}
 
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
 function makeRepo() {

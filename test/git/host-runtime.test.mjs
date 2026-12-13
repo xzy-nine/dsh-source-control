@@ -20,8 +20,6 @@ const {
 	runCollect, terminateAllChildren, readTextAt, statAt, listDirAt, probePathAt, watchDirAt,
 } = runtime;
 
-/* 本文件的用例必须串行执行：宿主能力是模块级单例 */
-
 /**
  * 造一个假的 `ctx.subprocess`。
  *

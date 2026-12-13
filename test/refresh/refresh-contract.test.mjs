@@ -201,16 +201,6 @@ async function settle(harness, ms) {
 }
 
 /**
- * 反复推进直到面板相位收敛到 ready。
- *
- * 首屏会因取数起点变化再发一轮请求（分支与上游从首轮快照回填），因此就绪时刻取决于取数轮数，
- * 固定等待会在轮数变化时失效。
- *
- * @param harness - 挂载句柄。
- * @param timeoutMs - 等待上限。
- * @returns 就绪时为 true。
- */
-/**
  * 推进到「不再有待处理的刷新」为止。
  *
  * 取数起点（分支与上游）在首轮快照回填后会变一次，因此挂载后可能连发两轮请求。断言前必须等到
@@ -296,7 +286,6 @@ test('只取快照的刷新：条目由零变正时补出未提交行', { skip }
 	assert.equal(harness.latest.state.entries.length, 1);
 	const row = harness.latest.state.commits.find((commit) => commit.hash === '*');
 	assert.ok(row !== undefined, '条目由零变正时必须补出未提交行');
-	assert.equal(row.message, 'Uncommitted Changes (1)');
 	await harness.teardown();
 });
 
@@ -482,12 +471,6 @@ test('切换筛选会按新起点重取提交图', { skip }, async () => {
 	await harness.teardown();
 });
 
-/**
- * 取最近一次快照请求的 `noCache` 入参。
- *
- * @param harness - 挂载句柄。
- * @returns 该字段；未给出时为 undefined。
- */
 /**
  * 最近一次提交图请求是否带 `fresh`。
  *

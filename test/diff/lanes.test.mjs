@@ -2,7 +2,7 @@
  * 泳道布局的纯函数测试：用 `node --test` 运行。
  *
  * 重点覆盖「贯穿线」——一条泳道在等待下游提交期间，每一行都必须有连线，
- * 否则分支线会在行与行之间断开（初版正是漏了这一点）。
+ * 否则分支线会在行与行之间断开。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -239,7 +239,7 @@ parallel('泳道布局', (t) => {
 	});
 
 	t.test('曲线入线从行顶起画', () => {
-		// 分支汇入本行节点：上半行必须有线，否则与上一行断开（初版正是从这里断的）。
+		// 分支汇入本行节点：上半行必须有线，否则与上一行断开。
 		const geometry = segmentGeometry({ lane: 1, toLane: 0, fromTop: true, toBottom: false });
 		assert.equal(geometry.kind, 'path');
 		assert.match(geometry.d, new RegExp(`^M [\\d.]+ ${-ROW_OVERLAP} V 0 `), '起点应越界重叠');

@@ -67,24 +67,6 @@ async function makeCaller(repo) {
 	});
 }
 
-/** 请求一次工作区快照。 */
-async function snapshot(call) {
-	return call({ command: 'loadWorkingTreeSnapshot' });
-}
-
-/**
- * 作废宿主缓存后请求一次快照。
- *
- * 快照结果在宿主有短暂 TTL，测试里两次快照之间仓库已变化，必须先作废才能读到新状态。
- *
- * @param call - 发送命令的函数。
- * @returns 快照响应。
- */
-async function freshSnapshot(call) {
-	await call({ command: 'invalidateCache' });
-	return snapshot(call);
-}
-
 test('贮藏契约：无贮藏时 loadRepoInfo 返回空列表且无错误', async () => {
 	const { repo, git, write } = makeRepo();
 	try {

@@ -8,6 +8,7 @@ import { importHostModule } from '../lib-import.mjs';
 import { parallel } from '../harness.mjs';
 
 const { buildCommitRequest, droppedNotice, DROPPED_LIST_MAX } = await importHostModule('source-control/ai-commit-request.js');
+const { AI_COMMIT_PROMPTS, fillPrompt } = await importHostModule('source-control/ai-commit-prompts.js');
 
 /** 一份只有 diff 的收集结果。 */
 const base = { diff: 'diff --git a/a.ts b/a.ts\n+1\n', binary: [], merged: [], dropped: [] };
@@ -16,9 +17,7 @@ const base = { diff: 'diff --git a/a.ts b/a.ts\n+1\n', binary: [], merged: [], d
 parallel('AI 提交请求组装', (t) => {
 	t.test('普通提交只含 diff 段', () => {
 		const text = buildCommitRequest(base, false);
-		assert.ok(text.includes('diff --git a/a.ts b/a.ts'), '应含 diff');
-		assert.ok(!text.includes('被合并入的提交'), '非合并提交不应有合并段');
-		assert.ok(!text.includes('二进制文件'), '无二进制时不应有清单段');
+		assert.equal(text, fillPrompt(AI_COMMIT_PROMPTS.request, { diff: base.diff }));
 	});
 
 	t.test('合并提交：被合并入的提交排在 diff 之前', () => {
@@ -53,7 +52,7 @@ parallel('AI 提交请求组装', (t) => {
 
 	t.test('修补上一次提交用修补模板', () => {
 		const text = buildCommitRequest(base, true);
-		assert.ok(text.includes('修补上一次提交'), '应使用 requestAmend 模板');
+		assert.equal(text, fillPrompt(AI_COMMIT_PROMPTS.requestAmend, { diff: base.diff }));
 	});
 
 	t.test('丢弃说明列出被丢弃的文件', () => {

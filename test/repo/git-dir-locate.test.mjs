@@ -7,10 +7,7 @@ import { join, resolve } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
 
 const mod = await importHostModule('source-control/worktree-branches.js');
-const {
-	parseCoreConfig, worktreeRootOf, readWorktrees, foreignWorktreeBranches,
-	parseHeadRef, readHeadRef, resolveGitDir, resolveGitCommonDir,
-} = mod;
+const { readWorktrees, readHeadRef, resolveGitDir, resolveGitCommonDir } = mod;
 
 /**
  * 路径规范化：宿主 nodeId 的替身，统一分隔符并小写。

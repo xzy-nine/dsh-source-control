@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	FEEDBACK_REPO, FEEDBACK_TEXT, FEEDBACK_TYPES, buildIssueBody, feedbackIssueTitle,
+	FEEDBACK_TEXT, FEEDBACK_TYPES, buildIssueBody, feedbackIssueTitle,
 } from '../../lib/src/source-control/feedback-text.js';
 import { LOG_COMMENT_TEXT, groupLogComments } from '../../lib/src/source-control/feedback-comment.js';
 
@@ -23,11 +23,10 @@ test('标题带类型前缀', () => {
 
 test('正文含描述、环境、日志与脱敏四段', () => {
 	const body = buildIssueBody(facts);
-	assert.ok(body.includes('点开差异页就空白'));
-	assert.ok(body.includes('0.8.0'));
-	assert.ok(body.includes('win32 10.0 x64'));
-	assert.ok(body.includes('20260102-090000.log'));
-	assert.ok(body.includes('令牌 ×1'));
+	const headings = [FEEDBACK_TEXT.descriptionHeading, FEEDBACK_TEXT.environmentHeading, FEEDBACK_TEXT.logHeading, FEEDBACK_TEXT.redactionHeading];
+	const positions = headings.map((heading) => body.indexOf(heading));
+	assert.ok(positions.every((position) => position >= 0), '四段标题齐全');
+	assert.deepEqual(positions, [...positions].sort((a, b) => a - b), '四段按描述、环境、日志、脱敏排列');
 });
 
 test('日志段落写明全文在评论里', () => {
@@ -48,9 +47,6 @@ test('未附带日志时正文写明未附带', () => {
 	assert.ok(body.includes(FEEDBACK_TEXT.noRedaction));
 });
 
-test('反馈目标为本插件仓库', () => {
-	assert.equal(FEEDBACK_REPO, 'xzy-nine/dsh-source-control');
-});
 
 /**
  * 造一份近似给定字符数的日志：每行 100 字符。

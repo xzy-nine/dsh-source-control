@@ -5,23 +5,14 @@
  * 带进图形区、渲染成右侧标签，并进入「删除分支」候选；而 git 拒绝删除它们
  * （`cannot delete branch ... used by worktree at ...`）。规则是排除「别的工作树」
  * 占用的分支，保留当前查看工作树自己的分支。
- *
- * 工作树登记直接读公共目录下的 `worktrees/<名>/{gitdir,HEAD}`，因此这里既验证解析纯函数，
- * 也在真实仓库上验证读取结果与 `git worktree list --porcelain` 一致。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
 
 const mod = await importHostModule('source-control/worktree-branches.js');
-const {
-	parseCoreConfig, worktreeRootOf, readWorktrees, foreignWorktreeBranches,
-	parseHeadRef, readHeadRef, resolveGitDir, resolveGitCommonDir,
-} = mod;
+const { parseCoreConfig, worktreeRootOf, foreignWorktreeBranches, parseHeadRef } = mod;
 
 /**
  * 路径规范化：宿主 nodeId 的替身，统一分隔符并小写。

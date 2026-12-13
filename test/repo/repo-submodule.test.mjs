@@ -22,7 +22,6 @@ import { createRepoFixture } from '../helpers/repo-fixture.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const statePath = join(root, 'lib', 'src', 'source-control', 'state-store.js');
 
 /** 隔离目录登记表；文件级 after 统一删除。 */
@@ -59,7 +58,7 @@ function restoreModuleStubs() {
 }
 
 
-const { makeTemp, gitIn, makeRepoAt, makeBareRepoAt, makeTree, normalizePath, submodulesOf, worktreesOf, shapeOf, resetState, makeMixedTree } = createRepoFixture(temps, statePath);
+const { makeTemp, gitIn, makeRepoAt, makeTree, submodulesOf, worktreesOf, shapeOf, makeMixedTree } = createRepoFixture(temps, statePath);
 
 test('enrichRepositories：按顶层路径补齐的结构与完整扫描一致', async () => {
 	const { discoverRepositories, enrichRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);

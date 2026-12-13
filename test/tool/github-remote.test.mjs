@@ -16,7 +16,7 @@ const remote = (name, url) => ({ name, url });
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */
 parallel('GitHub 远端识别', (t) => {
-	t.test('识别三种 GitHub 地址形态', () => {
+	t.test('识别 GitHub 地址形态（含无 .git 形式）', () => {
 		assert.equal(hasGitHubRemote([remote('origin', 'https://github.com/owner/repo.git')]), true);
 		assert.equal(hasGitHubRemote([remote('origin', 'git@github.com:owner/repo.git')]), true);
 		assert.equal(hasGitHubRemote([remote('origin', 'ssh://git@github.com/owner/repo.git')]), true);
