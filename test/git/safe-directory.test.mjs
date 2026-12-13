@@ -86,6 +86,13 @@ test('路径含单引号时完整读出，建议命令里的 shell 转义被还�
 	assert.deepEqual(unsafeRepositoryOf(text), { root: "/tmp/o'brien repo", directory: "/tmp/o'brien repo" });
 });
 
+test('登记后回投的失败文本能被同一解析器还原成同一个目录', async () => {
+	const { unsafeRepositoryFailure } = await importHostModule('source-control/unsafe-repos.js');
+	const root = "/tmp/o'brien repo";
+	const parsed = unsafeRepositoryOf(unsafeRepositoryFailure(root, root));
+	assert.deepEqual(parsed, { root, directory: root }, '回投文本里的单引号不丢');
+});
+
 test('目录名首尾的空白属于路径本身，不修剪', () => {
 	// POSIX 目录名可以以空格结尾：git 用引号保留它，修剪会把授权写到另一个目录。
 	const text = [

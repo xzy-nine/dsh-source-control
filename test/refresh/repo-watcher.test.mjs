@@ -23,7 +23,7 @@ const {
 	toolScanDelayForTest,
 } = module;
 const {
-	registerRepositories, registerWorkspace, repositoryOwningPath,
+	registerRepositories, registerWorkspace, repositoryOwningPath, setActiveWorkspaces,
 } = await importHostModule('source-control/repo-watch-registry.js');
 
 /**
@@ -161,16 +161,14 @@ serial('切走的工作区保留比较基线，回到前台时删除能上报', 
 		const hiddenRepo = join(hidden, 'repo');
 		setRepos(harness, hidden, [hiddenRepo]);
 		registerWorkspace(hidden);
-		const { setActiveWorkspaces } = await importHostModule('source-control/repo-watch-registry.js');
-
 		// 首轮建立基线，随后切走该工作区。
 		await scanRepositoriesNow();
-		setActiveWorkspaces([visible], 1);
+		setActiveWorkspaces([visible], { owner: 'page-a', sequence: 11 });
 		await scanRepositoriesNow();
 
 		// 离开期间仓库消失：回到前台后那一轮必须认出这一变化并发结构通知。
 		setRepos(harness, hidden, []);
-		setActiveWorkspaces([visible, hidden], 2);
+		setActiveWorkspaces([visible, hidden], { owner: 'page-a', sequence: 12 });
 		const trees = [];
 		const off = onRepositoryTreeChange((path) => { trees.push(path); });
 		try {
@@ -179,6 +177,51 @@ serial('切走的工作区保留比较基线，回到前台时删除能上报', 
 		} finally {
 			off();
 		}
+	} finally {
+		reset();
+	}
+});
+
+serial('浏览器重载后新实例的声明仍然生效', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const visible = join('root', 'visible');
+		const reloaded = join('root', 'reloaded');
+		setRepos(harness, reloaded, [join(reloaded, 'repo')]);
+		registerWorkspace(reloaded);
+		// 旧页面实例连续声明到较大序号。
+		setActiveWorkspaces([visible], { owner: 'page-a', sequence: 7 });
+		// 浏览器重载：新实例的序号从 1 重新计数，声明必须照常生效。
+		setActiveWorkspaces([reloaded], { owner: 'page-b', sequence: 1 });
+
+		harness.calls.length = 0;
+		await scanRepositoriesNow();
+		assert.ok(harness.calls.some((call) => call.root === reloaded), '新实例声明的工作区必须参与后台扫描');
+		assert.ok(!harness.calls.some((call) => call.root === visible), '旧实例声明的集合必须让位');
+	} finally {
+		reset();
+	}
+});
+
+serial('同一实例内后到的旧声明不覆盖已应用值', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const first = join('root', 'first');
+		const second = join('root', 'second');
+		setRepos(harness, first, [join(first, 'repo')]);
+		setRepos(harness, second, [join(second, 'repo')]);
+		registerWorkspace(first);
+		registerWorkspace(second);
+		setActiveWorkspaces([first], { owner: 'page-a', sequence: 2 });
+		// 早发的第 1 版后到：同一实例内序号更小，必须丢弃。
+		const removed = setActiveWorkspaces([second], { owner: 'page-a', sequence: 1 });
+		assert.deepEqual(removed, [], '被取代的声明不生效');
+		harness.calls.length = 0;
+		await scanRepositoriesNow();
+		assert.ok(harness.calls.some((call) => call.root === first), '仍按已应用的集合扫描');
+		assert.ok(!harness.calls.some((call) => call.root === second), '被丢弃的声明不改变集合');
 	} finally {
 		reset();
 	}
@@ -194,15 +237,13 @@ serial('只有被会话显示的工作区参与后台扫描', async () => {
 		setRepos(harness, hidden, [join(hidden, 'repo')]);
 		registerWorkspace(visible);
 		registerWorkspace(hidden);
-		const { setActiveWorkspaces } = await importHostModule('source-control/repo-watch-registry.js');
-
-		setActiveWorkspaces([visible]);
+		setActiveWorkspaces([visible], { owner: 'page-c', sequence: 1 });
 		await scanRepositoriesNow();
 		assert.deepEqual(harness.calls.map((call) => call.root), [visible], '切走的工作区不参与扫描');
 
 		// 回到前台：重新声明后按首轮扫描一次。
 		harness.calls.length = 0;
-		setActiveWorkspaces([visible, hidden]);
+		setActiveWorkspaces([visible, hidden], { owner: 'page-c', sequence: 2 });
 		await scanRepositoriesNow();
 		assert.ok(harness.calls.some((call) => call.root === hidden), '回到前台的工作区重新参与扫描');
 	} finally {

@@ -10,9 +10,25 @@
  */
 
 /**
+ * 按 shell 引号写法给出一个参数。
+ *
+ * 只含安全字符时原样返回；否则整段用单引号包住，其中的单引号写成 `'\\''`，与 git 自身的写法
+ * 一致。回投的错误文本因此能被同一解析器还原成同一个目录 —— 不加引号会让解析器把路径里的单引号
+ * 当引用符吃掉。
+ *
+ * @param value - 原始参数。
+ * @returns 可直接粘进命令行的写法。
+ */
+function quoteShellArgument(value: string): string {
+	if (value !== '' && !/[\s'"\\$`*?\[\]{}()<>|&;!#~]/.test(value)) return value;
+	return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+/**
  * git 对所有权不放行时给出的失败文本。
  *
- * 每次调用都重新构造：调用方拿到的错误文本与 git 自身输出同形，只是不起子进程。
+ * 每次调用都重新构造：调用方拿到的错误文本与 git 自身输出同形，只是不起子进程。建议参数按
+ * shell 引号写法给出，因此重新解析回投文本得到的是同一个目录。
  *
  * @param root - 仓库根路径。
  * @param directory - 建议加入 \`safe.directory\` 的路径。
@@ -23,7 +39,7 @@ export function unsafeRepositoryFailure(root: string, directory: string): string
 		"fatal: detected dubious ownership in repository at '" + root + "'",
 		'To add an exception for this directory, call:',
 		'',
-		'\tgit config --global --add safe.directory ' + directory,
+		'\tgit config --global --add safe.directory ' + quoteShellArgument(directory),
 		'',
 	].join('\n');
 }

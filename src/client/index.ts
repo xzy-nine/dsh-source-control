@@ -36,6 +36,7 @@ import { MergeView } from './diff/merge-view.ts';
 import { DiffRenderGuard } from './diff/render-guard.ts';
 import { formatMergeComment } from './diff/comment-reference.ts';
 import { setShownSide, subscribeShownSide, titleScopeOf } from './diff/shown-side.ts';
+import { isCurrentDiffRequest, nextDiffRequest, type DiffPageKey, type DiffRequest } from './diff/request-identity.ts';
 import type { LineRange } from './diff/line-range.ts';
 import { HunkLane } from './diff/hunk-bar.ts';
 import { hunkSlots, sameSlots, scrollToHunk, type HunkSlot } from './diff/hunk-lane.ts';
@@ -257,14 +258,19 @@ function GitDiffTab(props) {
 	const commitHash = request?.commitHash ?? '*';
 	const stagedScope = request?.staged === true;
 	const baseHash = request?.baseHash ?? '';
+	// 作用域身份：同一地址里的文件可以在提交、对比与工作区之间切换，取数结果只在同域内可用。
+	const scopeKey = `${parsed?.sessionId ?? ''}|${commitHash}|${baseHash}`;
 	/**
-	 * 当前实际显示哪一侧。
+	 * 当前实际显示哪一侧，以及它属于哪个文件。
 	 *
 	 * 通常就是地址所指的那一侧；一侧被搬空后页面会就地切到对侧，此时这里是切过去之后
 	 * 的那一侧。暂存、取消暂存与分段取块按它决定动作方向。
+	 *
+	 * 切换文件时这一侧与文件同时失效：重置发生在提交后的副作用里，而这一轮渲染已经把侧别写进
+	 * `stagedRef` 并发了取数，只重置状态会让新文件先按旧文件的那一侧取一次。归属对不上就当作
+	 * 没有切换过。
 	 */
-	const [followedSide, setFollowedSide] = React.useState<boolean | null>(null);
-	const staged = followedSide ?? stagedScope;
+	const [followed, setFollowed] = React.useState<{ path: string; side: boolean } | null>(null);
 	const files = React.useMemo<readonly string[]>(
 		() => stringsOf(navParams?.files),
 		[navParams],
@@ -272,6 +278,8 @@ function GitDiffTab(props) {
 	const currentPath = typeof navParams?.path === 'string' && navParams.path !== ''
 		? navParams.path
 		: (parsed?.legacyPath ?? '');
+	const followedSide = followed !== null && followed.path === currentPath ? followed.side : null;
+	const staged = followedSide ?? stagedScope;
 	const repoRoot = typeof navParams?.repoRoot === 'string' ? navParams.repoRoot : null;
 	const cwd = hook((sessions) => {
 		if (parsed === null) return null;
@@ -293,7 +301,7 @@ function GitDiffTab(props) {
 	// 换文件时重置该文件的展开状态与已展开区段，避免把上一个文件的下标带过来。
 	React.useEffect(() => {
 		setFileState({ expanded: true, revealed: false, open: new Map() });
-		setFollowedSide(null);
+		setFollowed(null);
 		// 换文件后重新与地址对齐，标题回到地址对应的一侧。
 		setShownSide(address, null);
 	}, [currentPath, commitHash, stagedScope, baseHash, address]);
@@ -318,19 +326,34 @@ function GitDiffTab(props) {
 	const stagedRef = React.useRef(staged);
 	stagedRef.current = staged;
 	/**
-	 * 最近一次差异取数的序号。
+	 * 最近一次差异取数的身份。
 	 *
 	 * 同一页切换文件会连发两条请求且都不取消；较早那条晚回时其结果属于另一个文件，装进来会让
-	 * 分段暂存按当前文件的补丁去算旧文件的块号。只有最后发出的那一条可以写进页面状态。
+	 * 分段暂存按当前文件的补丁去算旧文件的块号。
 	 */
-	const diffRequestRef = React.useRef(0);
-	/** 取一条新序号。 */
-	const beginDiffRequest = (): number => {
-		diffRequestRef.current += 1;
+	const diffRequestRef = React.useRef<DiffRequest | null>(null);
+	/** 页面当前的内容坐标。 */
+	const pageKey: DiffPageKey = { path: currentPath, scope: scopeKey };
+	/**
+	 * 取一条新身份。
+	 *
+	 * @param side - 该次取数读的是哪一侧。
+	 * @returns 本次请求的身份。
+	 */
+	const beginDiffRequest = (side: boolean): DiffRequest => {
+		diffRequestRef.current = nextDiffRequest(diffRequestRef.current, pageKey, side);
 		return diffRequestRef.current;
 	};
-	/** 该序号是否仍是最后发出的那条。 */
-	const isLatestDiffRequest = (seq: number): boolean => diffRequestRef.current === seq;
+	/**
+	 * 该身份是否仍对得上当前页面。
+	 *
+	 * @param request - 发起时的身份。
+	 * @returns 仍是最后发出的那条且页面内容未变时为 true。
+	 */
+	const isLatestDiffRequest = (request: DiffRequest): boolean => {
+		const latest = diffRequestRef.current;
+		return latest !== null && isCurrentDiffRequest(latest, request, pageKey);
+	};
 	/**
 	 * 按当前实际显示的一侧重取本页。
 	 *
@@ -339,20 +362,20 @@ function GitDiffTab(props) {
 	const load = React.useCallback(() => {
 		if (parsed === null || currentPath === '' || typeof gitCwd !== 'string') return;
 		const side = stagedRef.current;
-		const seq = beginDiffRequest();
+		const request = beginDiffRequest(side);
 		setLoading(true);
 		setDiffData(null);
 		fileDiffContent(gitCwd, commitHash, currentPath, side, baseHash)
 			.then((data) => {
-				if (!isLatestDiffRequest(seq)) return;
+				if (!isLatestDiffRequest(request)) return;
 				setDiffData(data);
 				setLoading(false);
 			})
 			.catch((error: unknown) => {
-				if (!isLatestDiffRequest(seq)) return;
+				if (!isLatestDiffRequest(request)) return;
 				setDiffData(null);
 				setLoading(false);
-				logClient('E', 'diff', `打开差异页失败，文件 ${currentPath}（${side ? '暂存区' : '工作区'}）：${errorText(error)}`);
+				logClient('E', 'diff', `打开差异页失败，文件 ${request.path}（${side ? '暂存区' : '工作区'}）：${errorText(error)}`);
 			});
 	}, [parsed, commitHash, currentPath, gitCwd, baseHash]);
 	/**
@@ -360,19 +383,21 @@ function GitDiffTab(props) {
 	 *
 	 * 用于切到另一侧的同一文件：工作区与暂存区互为对侧，提交与对比作用域没有对侧。
 	 *
+	 * 过期与取数失败分开回报：过期说明已有更新的请求接管本页，调用方不该再改任何页面状态；
+	 * 失败则是这一条自己没拿到内容。
+	 *
 	 * @param toStaged - 对侧是否取暂存区。
-	 * @returns 对侧的差异内容；不适用或取数失败时为 null。
+	 * @returns 取数结果。
 	 */
 	const loadOtherSide = React.useCallback(
-		async (toStaged: boolean): Promise<FileDiffContent | null> => {
-			if (typeof gitCwd !== 'string') return null;
-			const seq = beginDiffRequest();
+		async (toStaged: boolean): Promise<{ kind: 'stale' } | { kind: 'failed' } | { kind: 'ok'; data: FileDiffContent }> => {
+			if (typeof gitCwd !== 'string') return { kind: 'failed' };
+			const request = beginDiffRequest(toStaged);
 			try {
-				const data = await fileDiffContent(gitCwd, commitHash, currentPath, toStaged, baseHash);
-				// 期间又发起了别的取数：这一条已过期，交给最后那条写状态。
-				return isLatestDiffRequest(seq) ? data : null;
+				const data = await fileDiffContent(gitCwd, commitHash, request.path, toStaged, baseHash);
+				return isLatestDiffRequest(request) ? { kind: 'ok', data } : { kind: 'stale' };
 			} catch {
-				return null;
+				return isLatestDiffRequest(request) ? { kind: 'failed' } : { kind: 'stale' };
 			}
 		},
 		[gitCwd, commitHash, currentPath, baseHash],
@@ -504,13 +529,20 @@ function GitDiffTab(props) {
 		if (scope === null || scope.kind !== 'worktree') return;
 		const toStaged = !staged;
 		setLoading(true);
-		void loadOtherSide(toStaged).then((data) => {
-			// 对侧也没有补丁块：两侧都空，留在原地说明没有改动。
-			if (data === null || data.binary || data.hunks.length === 0) {
+		void loadOtherSide(toStaged).then((result) => {
+			// 已过期：新一轮取数接管本页的加载态与数据，这里不碰。
+			if (result.kind === 'stale') return;
+			if (result.kind === 'failed') {
 				setLoading(false);
 				return;
 			}
-			setFollowedSide(toStaged);
+			const data = result.data;
+			// 对侧也没有补丁块：两侧都空，留在原地说明没有改动。
+			if (data.binary || data.hunks.length === 0) {
+				setLoading(false);
+				return;
+			}
+			setFollowed({ path: currentPath, side: toStaged });
 			// 标题按地址算、读不到页内状态，因此把实际显示侧登记到共享快照里。
 			setShownSide(address, toStaged === stagedScope ? null : toStaged);
 			setDiffData(data);
@@ -909,6 +941,13 @@ function startWorkspacePreload(ctx) {
 	let declaredRoots = null;
 	/** 声明序号：每次真正发出递增，宿主据此丢弃后到的旧声明。 */
 	let declarationSeq = 0;
+	/**
+	 * 本页面实例的标识。
+	 *
+	 * 序号只在同一实例内可比：浏览器重载后序号从 1 重新计数，宿主若只比序号，新实例的首版声明
+	 * 会被旧实例留下的值挡掉，活动集合再也回不到它，后台扫描随之停摆。
+	 */
+	const declarationOwner = `${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`;
 	let disposed = false;
 
 	/** 读一个会话的保留信息快照。 */
@@ -994,7 +1033,7 @@ function startWorkspacePreload(ctx) {
 		if (declaredRoots === signature) return;
 		declaredRoots = signature;
 		declarationSeq += 1;
-		void setActiveWorkspaces(roots[0] ?? '', roots, declarationSeq).catch(() => {
+		void setActiveWorkspaces(roots[0] ?? '', roots, declarationSeq, declarationOwner).catch(() => {
 			// 声明失败按未声明处理：下一轮会话变动时重发。
 			declaredRoots = null;
 		});

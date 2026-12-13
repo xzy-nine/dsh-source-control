@@ -13,9 +13,9 @@ Status: implemented
 - **提交详情**：`git log -1 -z --format=<DETAILS_FORMAT> --raw --numstat --find-renames --diff-filter=AMDR --root -m --first-parent`。前 12 个 NUL 字段是详情字段，其后是 `--raw` 与 `--numstat` 交错记录（raw 段给状态字符与新旧路径，numstat 段给增删数）。解析在 `git-parse.ts` 的 `parseLogWithChanges`。合并提交取第一个父提交一侧，根提交取 `--root` 自身的全量新增，两者与原先的 `diff <hash>^ <hash>`、`diff-tree --root` 逐条相等。
 - **仓库配置**：`git config --list -z --includes --show-scope`。输出按 `-z` 切成 NUL 字段，作用域自成一个字段、其后是 `键\n值`；git 按优先级从低到高输出，合并表顺序覆盖即以更近的作用域为准。解析在 `parseScopedConfigList`。
 - **提交所属分支**：`git for-each-ref --contains <提交> --format=%(refname)%00%(refname:short)%00%(symref) refs/heads refs/remotes refs/tags`。本地取 `refs/heads/`，远程取 `refs/remotes/` 且符号引用为空（远程 HEAD 指向分支）。解析在 `parseContainingRefs`。
-- **单文件两侧内容**：一次 `git cat-file --batch`，标准输入逐行给 `<引用>:<路径>`；对象不存在时 git 回答 `<查询> missing`，该侧按空处理。父提交的有无从同一次输入里的裸提交对象解析 `parent` 行得出（`parentCountOf`），不再先跑一条 `rev-parse`。合并视图的三个阶段、冲突两侧文本同样并进这一批（`batchContents`）。含换行或 NUL 的路径逐条改走 `cat-file -p`。
+- **单文件两侧内容**：一次 `git cat-file --batch`，标准输入逐行给 `<引用>:<路径>`；对象不存在时 git 回答 `<查询> missing`，该侧按空处理。父提交的有无从同一次输入里的裸提交对象解析 `parent` 行得出（`parentCountOf`），不再先跑一条 `rev-parse`。合并视图的三个阶段、冲突两侧文本同样并进这一批（`batchContents`）。含换行或 NUL 的路径逐条改走 `cat-file -p`；该侧确实不存在时（路径不在该提交或索引里、索引阶段缺失、根提交上解析不出的父提交）按 `null`，其余失败抛错。
 
-- **上游的完整引用**：`status --porcelain=v2 --branch` 只给短名，且 git 只在撞名时补 `heads/` 或 `remotes/` 前缀。本地分支本身可以叫 `remotes/origin/main`，因此前缀不能当种类用：`git-query.ts` 的 `upstreamCandidatesOf` 按前缀展开候选完整引用，`refHashesOf` 判存在性（松散引用与打包引用都读），只剩一个命中就直接用它，多个或零个命中时才退回一次 `for-each-ref --format=%(upstream)`。快照命令因此不再为上游引用各起一个子进程。
+- **上游的完整引用**：`status --porcelain=v2 --branch` 只给短名，且 git 只在撞名时补 `heads/` 或 `remotes/` 前缀。本地分支本身可以叫 `heads/foo` 或 `remotes/origin/main`，因此前缀只用来多加候选、「整串就是分支名」这一种可能始终保留：`git-query.ts` 的 `upstreamCandidatesOf` 展开候选完整引用，`refHashesOf` 判存在性（松散引用与打包引用都读），恰好一个命中就直接用它；零个或多个命中说明短名判不出身份，退回一次 `for-each-ref --format=%(upstream)`。快照命令因此不再为上游引用各起一个子进程。
 
 `runGit` 因此新增 `input` 选项；带标准输入的调用不进结果缓存、不与在途调用复用，因为缓存键只含参数。
 

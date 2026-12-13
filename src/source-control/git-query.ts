@@ -503,28 +503,33 @@ async function operationInProgress(repo: string): Promise<RepoOperation | null> 
  * 由 `status` 给出的上游短名推出可能的完整引用。
  *
  * git 打印短名时会在撞名处补前缀：本地分支上游写成 `heads/<名>`，远程跟踪引用写成
- * `remotes/<名>`。前缀只用来生成候选：本地分支本身也可以叫 `remotes/origin/main`，种类按
- * 候选引用是否存在判定。
+ * `remotes/<名>`。前缀只用来多加候选，不能当种类：本地分支本身也可以叫 `heads/foo` 或
+ * `remotes/origin/main`，因此「整串就是分支名」这一种可能始终保留。
  *
  * @param upstream - `status` 给出的上游短名。
- * @returns 候选完整引用，按 git 自身的解析次序排列。
+ * @returns 去重后的候选完整引用。
  */
 function upstreamCandidatesOf(upstream: string): string[] {
-	if (upstream.startsWith('heads/')) return [`refs/heads/${upstream.slice('heads/'.length)}`];
-	if (upstream.startsWith('remotes/')) {
-		// 带 `remotes/` 的名字同样可能是本地分支名，两者按存在性判定。
-		return [`refs/remotes/${upstream.slice('remotes/'.length)}`, `refs/heads/${upstream}`];
+	/*
+	 * 前缀只用来收窄候选，不能当成种类：本地分支本身就可以叫 `heads/foo` 或 `remotes/origin/main`，
+	 * 因此每个带前缀的名字都要保留「整串就是分支名」这一种可能。
+	 */
+	const candidates = [`refs/remotes/${upstream}`, `refs/heads/${upstream}`, `refs/tags/${upstream}`];
+	for (const [prefix, namespace] of [['heads/', 'refs/heads/'], ['remotes/', 'refs/remotes/'], ['tags/', 'refs/tags/']] as const) {
+		if (!upstream.startsWith(prefix)) continue;
+		candidates.push(`${namespace}${upstream.slice(prefix.length)}`);
+		// `remotes/` 前缀同样可能指本地分支，两种命名空间都要留。
+		if (prefix === 'remotes/') candidates.push(`refs/heads/${upstream}`);
 	}
-	if (upstream.startsWith('tags/')) return [`refs/tags/${upstream.slice('tags/'.length)}`];
-	return [`refs/remotes/${upstream}`, `refs/heads/${upstream}`, `refs/tags/${upstream}`];
+	return [...new Set(candidates)];
 }
 
 /**
  * 读取一个分支上游的完整引用。
  *
  * `git status` 的 `branch.upstream` 只有短名，而短名同时可能是远程跟踪引用与本地分支名
- * （本地分支上游时同样只是分支名）。候选里只有一个引用存在时直接用它，因此不必起子进程；
- * 多个候选同时存在时短名有歧义，交由 `%(upstream)` 给出权威值。
+ * （本地分支上游时同样只是分支名）。候选里恰好一个引用存在时直接用它，因此不必起子进程；
+ * 零个或多个命中说明短名判不出身份，交由 `%(upstream)` 给出权威值。
  *
  * @param repo - 仓库路径。
  * @param branch - 当前分支名；分离头指针或不分支时为 null。
@@ -537,7 +542,10 @@ async function upstreamRefOf(repo: string, branch: string | null, upstreamRaw: s
 	const existing = await refHashesOf(repo, candidates);
 	const found = candidates.filter((name) => existing.has(name));
 	if (found.length === 1) return found[0] ?? null;
-	if (found.length === 0) return null;
+	/*
+	 * 零个或多个命中都退回权威查询：零个说明短名与任何候选都对不上（引用被删、名字带本层没料到的
+	 * 前缀），此时按 `null` 返回会让自动筛选丢掉上游起点。
+	 */
 	const result = await runGit([
 		'for-each-ref', '--format=%(upstream)', `refs/heads/${branch}`,
 	], repo);

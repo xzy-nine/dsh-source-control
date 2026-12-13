@@ -322,6 +322,24 @@ test('上游引用被删除但 branch.<name>.remote 仍在：upstream 为 null�
 	}
 });
 
+test('上游是名字形如 `heads/x` 的本地分支时，引用仍是那个本地分支', async () => {
+	const { repo, git, write } = makeRepo();
+	try {
+		write('a.txt', 'one\n')
+		git('add', '-A')
+		git('commit', '-q', '-m', 'base')
+		git('branch', 'heads/foo')
+		git('branch', '--set-upstream-to=heads/foo', 'main')
+		// git 打印的短名是 `heads/foo`：不能只试 `refs/heads/foo`。
+		assert.equal(git('for-each-ref', '--format=%(upstream)', 'refs/heads/main').trim(), 'refs/heads/heads/foo')
+		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git)
+		assert.equal(snap.error, null)
+		assert.equal(snap.upstreamRef, 'refs/heads/heads/foo', '完整引用是那个本地分支')
+	} finally {
+		rmSync(repo, { recursive: true, force: true })
+	}
+})
+
 test('上游是名字形如 `remotes/x` 的本地分支时，引用仍按本地分支给出', async () => {
 	const { repo, git, write } = makeRepo();
 	try {

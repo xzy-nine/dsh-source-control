@@ -306,12 +306,17 @@ export async function addSafeDirectory(cwd: string, directory: string): Promise<
  *
  * 宿主据此只对被会话显示的工作区做后台扫描；回到前台的工作区由面板重载一次。
  *
+ * `owner` 标识发声明的那个页面实例：宿主只在实例相同时比较 `declaration` 序号。浏览器重载后
+ * 序号从 1 重新计数，只比序号会让新实例的首版声明被旧实例留下的值挡掉。
+ *
  * @param cwd - 任一会话工作区路径，宿主不据此取数。
  * @param roots - 被会话显示的工作区根。
+ * @param declaration - 本实例内的递增序号。
+ * @param owner - 本页面实例的标识，同一实例内保持不变。
  * @returns 无。
  */
-export async function setActiveWorkspaces(cwd: string, roots: readonly string[], declaration: number): Promise<void> {
-	await callApi(cwd, { command: 'setActiveWorkspaces', roots, declaration });
+export async function setActiveWorkspaces(cwd: string, roots: readonly string[], declaration: number, owner: string): Promise<void> {
+	await callApi(cwd, { command: 'setActiveWorkspaces', roots, declaration, owner });
 }
 
 /**

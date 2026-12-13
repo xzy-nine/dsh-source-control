@@ -529,6 +529,17 @@ test('主动刷新：作废随取数一并下发，不再单独发一趟', { ski
 	await harness.teardown();
 });
 
+test('上屏补齐带 fresh，但不复位扫描退避、不改 mode', { skip }, async () => {
+	const harness = await mount();
+	await settleQuiescent(harness);
+	harness.bodies.length = 0;
+	await harness.act(async () => { await harness.latest.refresh('reconcile', { fresh: true }); });
+	assert.equal(lastFresh(harness), true, '补取要读当前值');
+	assert.equal(lastGraphBody(harness)?.resetScanBackoff, undefined, '补取不改动扫描节拍');
+	assert.equal(harness.latest.state.phase, 'ready', '补取仍走对账模式');
+	await harness.teardown();
+});
+
 test('主动刷新带扫描退避复位意图，后台刷新不带', { skip }, async () => {
 	const harness = await mount();
 	await settleQuiescent(harness);

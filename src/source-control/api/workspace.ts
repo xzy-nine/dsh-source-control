@@ -166,7 +166,7 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 		case 'setActiveWorkspaces': {
 			// 会话显示集合由客户端声明：宿主据此只对看得见的工作区做后台扫描。
 			const roots = arr<string>('roots').filter((root) => typeof root === 'string');
-			const inactive = setActiveWorkspaces(roots, num('declaration'));
+			const inactive = setActiveWorkspaces(roots, { owner: str('owner'), sequence: num('declaration') });
 			logDebug('watcher', `会话显示的工作区：${String(roots.length)} 个；退出后台扫描：${String(inactive.length)} 个`);
 			respond({ command: 'setActiveWorkspaces', repo, removed: inactive, error: null });
 			break;

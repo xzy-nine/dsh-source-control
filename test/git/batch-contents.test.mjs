@@ -73,6 +73,34 @@ test('命令整体失败时抛错，不冒充「对象都不存在」', async ()
 	}
 })
 
+test('索引阶段缺失按 null 返回，不当作异常', async () => {
+	const { repo, git } = makeRepo()
+	try {
+		writeFileSync(join(repo, 'a.txt'), 'one\n')
+		git('add', '-A')
+		git('commit', '-q', '-m', 'base')
+		// 非冲突仓库里索引没有该路径，`cat-file -p :1:a.txt` 报 "is in the index, but not at stage 1"。
+		const contents = await contentsAt(repo, [{ ref: ':1:', path: 'a.txt' }])
+		assert.deepEqual(contents, [null], '缺失的索引阶段是正常答案')
+	} finally {
+		rmSync(repo, { recursive: true, force: true })
+	}
+})
+
+test('根提交没有父提交时父侧按 null 返回，不当作异常', async () => {
+	const { repo, git } = makeRepo()
+	try {
+		writeFileSync(join(repo, 'a.txt'), 'one\n')
+		git('add', '-A')
+		git('commit', '-q', '-m', 'root')
+		const contents = await batchContents(repo, ['HEAD:a.txt', 'HEAD~1:a.txt'])
+		assert.equal(contents[0], 'one\n')
+		assert.equal(contents[1], null, '根提交上解析不出的父提交是正常答案')
+	} finally {
+		rmSync(repo, { recursive: true, force: true })
+	}
+})
+
 test('contentsAt 按引用前缀取内容，缺失的一侧为 null', async () => {
 	const { repo, git } = makeRepo()
 	try {

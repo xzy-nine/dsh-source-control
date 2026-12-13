@@ -303,7 +303,8 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			 */
 			if (workingTreePath !== null) dropGraphWindows(workingTreePath);
 			refreshTree();
-			void refresh('reconcile');
+			// 宿主缓存可能停在离开时的图与仓库信息，这一轮要读当前值，但不复位扫描退避。
+			void refresh('reconcile', { fresh: true });
 		}
 		wasOnScreen.current = onScreen;
 	}, [onScreen, refresh, refreshTree, workingTreePath]);

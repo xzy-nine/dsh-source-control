@@ -65,7 +65,13 @@ export interface UseGraphDataOptions {
 /** 提交图数据 hook 的返回值。 */
 export interface UseGraphDataResult extends PanelStateAccess {
 	/** 重新加载选中仓库的提交图与工作区。 */
-	readonly refresh: (mode?: 'full' | 'reconcile') => Promise<void>;
+	/**
+	 * 重载选中仓库的提交图与工作区。
+	 *
+	 * `fresh` 表示这一轮要读当前值而不是宿主缓存里的旧值；它与 `mode` 正交，不改变渲染态处置，
+	 * 也不改动后台扫描节拍。
+	 */
+	readonly refresh: (mode?: 'full' | 'reconcile', options?: { fresh?: boolean }) => Promise<void>;
 	/** 只重取工作区快照；供不改动引用与提交历史的工作区操作使用。 */
 	readonly refreshEntries: () => Promise<void>;
 	/** 追加下一个提交窗口。 */
@@ -342,7 +348,18 @@ export function useGraphData({
 	 * @param mode - 刷新模式。
 	 * @returns 无。
 	 */
-	const refresh = React.useCallback(async (mode: 'full' | 'reconcile' = 'reconcile') => {
+	/**
+	 * 重新加载选中仓库的提交图与工作区。
+	 *
+	 * `mode` 决定数据与渲染态怎么处置，`options.fresh` 只决定要不要请宿主先作废缓存：上屏补齐要
+	 * 读当前值（宿主可能在这段时间里命中旧图与旧仓库信息），但不该把界面收回占位，也不该改动
+	 * 后台扫描的节拍。
+	 *
+	 * @param mode - 刷新模式。
+	 * @param options - 见上；省略时按 `mode` 决定。
+	 * @returns 无。
+	 */
+	const refresh = React.useCallback(async (mode: 'full' | 'reconcile' = 'reconcile', options: { fresh?: boolean } = {}) => {
 		if (workingTreePath === null) {
 			setState((previous) => ({
 				...previous, phase: hasWorkspace ? 'loading' : 'no-workspace', entriesPhase: hasWorkspace ? 'loading' : 'ready', error: null,
@@ -443,10 +460,10 @@ export function useGraphData({
 		 * 钩子路径 60s、布局 10s、子进程结果 200ms）。
 		 */
 		/*
-		 * 主动刷新与后台刷新都读当前值（`fresh`），但只有前者恢复扫描节拍：工具调用扫描退避到
-		 * 上限后，用户点一次刷新就该按初始间隔重算，而轮询与对账不该顺带改动后台节奏。
+		 * 主动刷新和上屏补齐都要读当前值（`fresh`），但只有前者恢复扫描节拍：工具调用扫描退避到
+		 * 上限后，用户点一次刷新就该按初始间隔重算，而轮询、对账与上屏补齐不该顺带改动后台节奏。
 		 */
-		const fresh = mode === 'full';
+		const fresh = mode === 'full' || options.fresh === true;
 		const resetScanBackoff = mode === 'full';
 		try {
 			/*

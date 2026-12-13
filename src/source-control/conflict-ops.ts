@@ -203,8 +203,13 @@ export async function batchContents(repo: string, specs: readonly string[]): Pro
 	return results;
 }
 
-/** git 报告对象确实不存在时的措辞。对象缺失是正常答案，其余失败仍上报。 */
-const MISSING_OBJECT = /does not exist|exists on disk, but not in|Not a valid object name|bad object|unknown revision/i;
+/**
+ * git 报告「这一侧本来就不存在」时的措辞。
+ *
+ * 三种都属正常答案，其余失败仍上报：路径不在该提交或索引里、索引阶段缺失、以及 `HEAD~1` 这类
+ * 在根提交上解析不出的父提交引用（`--batch` 对它们同样回答 missing）。
+ */
+const MISSING_OBJECT = /does not exist|exists on disk, but not in|is in the index, but not at stage|Not a valid object name|invalid object name|bad object|unknown revision/i;
 
 /**
  * 逐条取一份对象内容。
