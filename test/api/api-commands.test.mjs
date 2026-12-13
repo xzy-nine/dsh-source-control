@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,6 +17,23 @@ import { tempPath } from '../harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
+const { runningCancellableKeys } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'git-exec.js')).href);
+
+/**
+ * 建一个已配置好初始状态的模板仓库；各用例从它复制出独立副本，省去重复的建仓子进程。
+ */
+const repoTemplate = makeRepo().repo;
+test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
+
+/** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
+function freshRepo() {
+	const repo = mkdtempSync(join(tmpdir(), 'gg-api-'));
+	rmSync(repo, { recursive: true, force: true });
+	cpSync(repoTemplate, repo, { recursive: true });
+	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const write = (name, content) => writeFileSync(join(repo, name), content);
+	return { repo, git, write };
+}
 
 /**
  * 写入一个可执行的 git 钩子文件。
@@ -124,7 +141,7 @@ test('初始化仓库：在空工作区根建仓库，重复执行是无改动�
 });
 
 test('暂存与取消暂存：空路径表示全部，走集合命令', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		writeFileSync(join(repo, 'bulk-a.txt'), 'a');
@@ -157,7 +174,7 @@ test('暂存与取消暂存：空路径表示全部，走集合命令', async ()
 });
 
 test('仓库信息、提交图与配置', async () => {
-	const { repo } = makeRepo();
+	const { repo } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
@@ -187,7 +204,7 @@ test('仓库信息、提交图与配置', async () => {
 });
 
 test('提交详情：普通、根、重命名、工作区与贮藏', async () => {
-	const { repo } = makeRepo();
+	const { repo } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
@@ -224,7 +241,7 @@ test('提交详情：普通、根、重命名、工作区与贮藏', async () =>
 
 
 test('分支、标签、贮藏与远程的写操作', async () => {
-	const { repo } = makeRepo();
+	const { repo } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 		const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
@@ -250,7 +267,7 @@ test('分支、标签、贮藏与远程的写操作', async () => {
 });
 
 test('检出远程分支：本地同名分支的归属决定检出还是报告冲突', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	const bare = tempPath('gg-api-remote-');
 	try {
 		execFileSync('git', ['init', '-q', '--bare', bare], { encoding: 'utf8' });
@@ -283,7 +300,7 @@ test('检出远程分支：本地同名分支的归属决定检出还是报告�
 });
 
 test('按分支抓取：只取指定远程的指定分支，其他远程与分支不动', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	const kept = tempPath('gg-api-keep-');
 	const skipped = tempPath('gg-api-skip-');
 	try {
@@ -319,7 +336,7 @@ test('按分支抓取：只取指定远程的指定分支，其他远程与分�
 });
 
 test('停止操作：按停止键终止在跑的 git 子进程', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	const bare = tempPath('gg-api-cancel-remote-');
 	try {
 		execFileSync('git', ['init', '-q', '--bare', bare], { encoding: 'utf8' });
@@ -334,7 +351,7 @@ test('停止操作：按停止键终止在跑的 git 子进程', async () => {
 		writeFileSync(join(repo, 'pending.txt'), 'pending\n');
 		git('add', '-A');
 		git('commit', '-q', '-m', 'pending push');
-		writeHook(join(repo, '.git', 'hooks'), 'pre-push', '#!/bin/sh\nsleep 8\n');
+		writeHook(join(repo, '.git', 'hooks'), 'pre-push', '#!/bin/sh\nsleep 3\n');
 
 		const call = await makeCaller(repo);
 
@@ -345,9 +362,13 @@ test('停止操作：按停止键终止在跑的 git 子进程', async () => {
 		const empty = await call({ command: 'cancelOperation', key: '' });
 		assert.equal(empty.stopped, 0);
 
-		// 起一次真实推送：它会被钩子挡住，等到子进程登记完成再停止。
+		// 起一次真实推送：它会被钩子挡住。轮询到停止键登记再取消，比固定空等更确定。
 		const pending = call({ command: 'pushUpstream', skipHooks: false, cancelKey: 'cancel-test-key' });
-		await new Promise((resolve) => setTimeout(resolve, 2500));
+		const deadline = Date.now() + 2000;
+		while (!runningCancellableKeys().includes('cancel-test-key')) {
+			assert.ok(Date.now() < deadline, '推送子进程应在超时前登记停止键');
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
 		const stopped = await call({ command: 'cancelOperation', key: 'cancel-test-key' });
 		assert.ok(stopped.stopped >= 1, '应终止在跑的 git 子进程，实际 ' + String(stopped.stopped));
 
@@ -364,7 +385,7 @@ test('停止操作：按停止键终止在跑的 git 子进程', async () => {
 });
 
 test('钩子探测：默认钩子目录与 core.hooksPath 都识别，未激活时为 false', async () => {
-	const { repo } = makeRepo();
+	const { repo } = freshRepo();
 	try {
 		const call = await makeCaller(repo);
 
@@ -399,7 +420,7 @@ test('钩子探测：默认钩子目录与 core.hooksPath 都识别，未激活�
 });
 
 test('推送：上游分支名与本地不同名时按显式目标推送', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	const remote = mkdtempSync(join(tmpdir(), 'gg-push-target-'));
 	try {
 		execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
@@ -434,7 +455,7 @@ test('推送：上游分支名与本地不同名时按显式目标推送', async
 });
 
 test('提交与推送：skipHooks 传 --no-verify，未传时照常运行钩子', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = freshRepo();
 	const hooksDir = join(repo, '.git', 'hooks');
 	try {
 		const call = await makeCaller(repo);

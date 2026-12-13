@@ -36,6 +36,9 @@ process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
 const { makeTree, shapeOf } = createRepoFixture(temps, statePath);
 
+// 只读用例共享同一棵树；各用例调用前都清空发现缓存，缓存不跨用例串扰。写操作用例各自建树。
+const sharedTree = makeTree();
+
 test('invalidateDiscoveryCacheFor：只作废受影响的工作区，别的目录保留', async () => {
 	const { discoverRepositories, clearDiscoveryCache, invalidateDiscoveryCacheFor } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
@@ -59,7 +62,7 @@ test('invalidateDiscoveryCacheFor：只作废受影响的工作区，别的目�
 test('invalidateDiscoveryCacheFor：工作区根位于目标仓库之内时同样作废', async () => {
 	const { discoverRepositories, clearDiscoveryCache, invalidateDiscoveryCacheFor } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
-	const tree = makeTree();
+	const tree = sharedTree;
 	const first = await discoverRepositories(tree.root);
 
 	// 目标取工作区根的祖先：工作区根落在该目标之内。
@@ -71,7 +74,7 @@ test('invalidateDiscoveryCacheFor：工作区根位于目标仓库之内时同�
 test('discoverRepositories：knownRepos 快路径与全部失效时回退完整扫描', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
-	const tree = makeTree();
+	const tree = sharedTree;
 	const found = await discoverRepositories(tree.root);
 	const repoPaths = found.nodes.filter((node) => node.kind === 'repo').map((node) => node.path);
 
@@ -101,7 +104,7 @@ test('discoverRepositories：knownRepos 快路径与全部失效时回退完整�
 test('discoverRepositories：快路径与完整扫描的节点字段一致', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
-	const tree = makeTree();
+	const tree = sharedTree;
 
 	const found = await discoverRepositories(tree.root);
 	const kindByPath = new Map(found.nodes.map((node) => [node.path, node.kind]));
