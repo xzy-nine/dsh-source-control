@@ -159,7 +159,7 @@ export async function handleGraphCommand(ctx: ApiContext): Promise<boolean> {
 			if (bool('fresh')) {
 				// 显式刷新重探一次：清掉所有权登记，让这一轮真的读一次当前值。
 				clearUnsafeRepositories(repo);
-				invalidateAllCaches(repo, { resetScanBackoff: false });
+				invalidateAllCaches(repo, { resetScanBackoff: bool('resetScanBackoff') });
 			}
 			/*
 			 * 非仓库路径直接回空窗口：对工作区根取提交图必然失败，且每次要起 git log、

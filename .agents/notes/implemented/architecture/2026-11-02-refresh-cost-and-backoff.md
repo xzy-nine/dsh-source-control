@@ -37,7 +37,7 @@ Status: implemented
 
 ### 差异旧侧不产生注定失败的子进程
 
-`api/misc.ts` 的提交差异分支把两侧内容与提交对象并进同一次 `cat-file --batch`：无父提交（根提交）或父提交里没有该路径时，git 对该条查询回答 missing，`oldText` 为 `null`，`diffHunksOf` 随之以提交自身为旧侧（与 `git-query.ts` 的 `getCommitDetails` 一致）。判定与内容同批返回，不另起探针。
+`api/misc.ts` 的提交差异分支把两侧内容与提交对象并进同一次 `cat-file` 取数：父提交的有无从同批取回的提交对象用 `parentCountOf` 判定。两种情况都以 `oldText` 为 `null`，但差异基准不同：根提交没有父提交，`diffHunksOf` 以提交自身为旧侧给出全量新增；父提交存在而其中没有该路径时 `hasParent` 仍为 `true`，旧侧仍是父提交，差异按该路径新增呈现（与 `git-query.ts` 的 `getCommitDetails` 一致）。判定与内容同批返回，不另起探针。
 
 ## Alternatives considered
 

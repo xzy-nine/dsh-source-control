@@ -318,6 +318,20 @@ function GitDiffTab(props) {
 	const stagedRef = React.useRef(staged);
 	stagedRef.current = staged;
 	/**
+	 * 最近一次差异取数的序号。
+	 *
+	 * 同一页切换文件会连发两条请求且都不取消；较早那条晚回时其结果属于另一个文件，装进来会让
+	 * 分段暂存按当前文件的补丁去算旧文件的块号。只有最后发出的那一条可以写进页面状态。
+	 */
+	const diffRequestRef = React.useRef(0);
+	/** 取一条新序号。 */
+	const beginDiffRequest = (): number => {
+		diffRequestRef.current += 1;
+		return diffRequestRef.current;
+	};
+	/** 该序号是否仍是最后发出的那条。 */
+	const isLatestDiffRequest = (seq: number): boolean => diffRequestRef.current === seq;
+	/**
 	 * 按当前实际显示的一侧重取本页。
 	 *
 	 * 读 {@link stagedRef}：正文与分段块取同一侧。
@@ -325,11 +339,17 @@ function GitDiffTab(props) {
 	const load = React.useCallback(() => {
 		if (parsed === null || currentPath === '' || typeof gitCwd !== 'string') return;
 		const side = stagedRef.current;
+		const seq = beginDiffRequest();
 		setLoading(true);
 		setDiffData(null);
 		fileDiffContent(gitCwd, commitHash, currentPath, side, baseHash)
-			.then((data) => { setDiffData(data); setLoading(false); })
+			.then((data) => {
+				if (!isLatestDiffRequest(seq)) return;
+				setDiffData(data);
+				setLoading(false);
+			})
 			.catch((error: unknown) => {
+				if (!isLatestDiffRequest(seq)) return;
 				setDiffData(null);
 				setLoading(false);
 				logClient('E', 'diff', `打开差异页失败，文件 ${currentPath}（${side ? '暂存区' : '工作区'}）：${errorText(error)}`);
@@ -346,8 +366,11 @@ function GitDiffTab(props) {
 	const loadOtherSide = React.useCallback(
 		async (toStaged: boolean): Promise<FileDiffContent | null> => {
 			if (typeof gitCwd !== 'string') return null;
+			const seq = beginDiffRequest();
 			try {
-				return await fileDiffContent(gitCwd, commitHash, currentPath, toStaged, baseHash);
+				const data = await fileDiffContent(gitCwd, commitHash, currentPath, toStaged, baseHash);
+				// 期间又发起了别的取数：这一条已过期，交给最后那条写状态。
+				return isLatestDiffRequest(seq) ? data : null;
 			} catch {
 				return null;
 			}
@@ -884,6 +907,8 @@ function startWorkspacePreload(ctx) {
 	let retainedIds = new Set();
 	/** 最近一次声明给宿主的工作区集合；按内容去重，避免每次会话变动都发一条命令。 */
 	let declaredRoots = null;
+	/** 声明序号：每次真正发出递增，宿主据此丢弃后到的旧声明。 */
+	let declarationSeq = 0;
 	let disposed = false;
 
 	/** 读一个会话的保留信息快照。 */
@@ -952,6 +977,9 @@ function startWorkspacePreload(ctx) {
 	 * 宿主据此只对这些工作区做后台扫描；切走的会话因此停止被轮询，回到前台由面板重载一次。
 	 * 声明按内容去重，并发的会话变动只发一条命令；失败时清掉记录，下一轮重发。
 	 *
+	 * 每条声明带递增序号且不等待完成：两次声明各自成请求，早发的可能后到，宿主按序号丢弃
+	 * 已被取代的那一条，最后生效的集合因此总是客户端最后发出的那一版。
+	 *
 	 * @param infos - 当前会话信息。
 	 * @returns 无。
 	 */
@@ -965,7 +993,8 @@ function startWorkspacePreload(ctx) {
 		const signature = JSON.stringify(roots);
 		if (declaredRoots === signature) return;
 		declaredRoots = signature;
-		void setActiveWorkspaces(roots[0] ?? '', roots).catch(() => {
+		declarationSeq += 1;
+		void setActiveWorkspaces(roots[0] ?? '', roots, declarationSeq).catch(() => {
 			// 声明失败按未声明处理：下一轮会话变动时重发。
 			declaredRoots = null;
 		});

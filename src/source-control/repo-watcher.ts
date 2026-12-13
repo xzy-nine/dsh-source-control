@@ -402,11 +402,13 @@ async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
 	const live = new Set<string>();
 	for (const [key, root] of registeredWorkspaces()) {
 		/*
-		 * 只扫当前被会话显示的工作区：切走的会话不参与后台扫描，它的快照随之淘汰，
-		 * 回到前台时按首轮重新取一次。
+		 * 只扫当前被会话显示的工作区：切走的会话不参与后台扫描。
+		 *
+		 * 快照与比较基线必须留着：删掉它会让回到前台的那一轮按首轮处理，首轮不发结构通知，
+		 * 离开期间被删掉的仓库因此会一直留在树上。
 		 */
-		if (!isWorkspaceActive(root)) continue;
 		live.add(key);
+		if (!isWorkspaceActive(root)) continue;
 		const result = await scanWorkspace(key, root, fullScan);
 		if (result === null) {
 			scanFailed = true;

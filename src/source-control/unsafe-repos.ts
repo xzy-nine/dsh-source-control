@@ -31,13 +31,15 @@ export function unsafeRepositoryFailure(root: string, directory: string): string
 /**
  * 规范化路径，与执行层的仓库键同形。
  *
- * 大小写与结尾分隔符在 Windows 上等价，不归一会被当成两个仓库。
+ * 结尾分隔符在所有平台上都不参与比较；大小写只在 Windows 上等价，Linux 上
+ * `/tmp/Repo` 与 `/tmp/repo` 可以是两个仓库，合一会让后者被前者的登记挡住。
  *
  * @param path - 原始路径。
  * @returns 规范化后的路径。
  */
 function keyOf(path: string): string {
-	return path.replace(/[\\/]+$/, '').toLowerCase();
+	const trimmed = path.replace(/[\\/]+$/, '');
+	return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
 }
 
 /** 已登记为「目录属于其他用户」的仓库：规范化仓库路径到建议加入 safe.directory 的路径。 */

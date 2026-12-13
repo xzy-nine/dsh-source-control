@@ -456,7 +456,7 @@ export interface WorkingTreeSnapshotData extends WorkingTreeSnapshot {
  */
 export function emptySnapshot(error: ErrorInfo): WorkingTreeSnapshotData {
 	return {
-		entries: [], head: null, branch: null, upstream: null, upstreamRef: null, ahead: 0, behind: 0,
+		entries: [], head: null, branch: null, upstream: null, upstreamRaw: null, upstreamRef: null, ahead: 0, behind: 0,
 		operation: null, truncated: false, error,
 	};
 }
@@ -500,30 +500,44 @@ async function operationInProgress(repo: string): Promise<RepoOperation | null> 
 }
 
 /**
+ * 由 `status` 给出的上游短名推出可能的完整引用。
+ *
+ * git 打印短名时会在撞名处补前缀：本地分支上游写成 `heads/<名>`，远程跟踪引用写成
+ * `remotes/<名>`。前缀只用来生成候选：本地分支本身也可以叫 `remotes/origin/main`，种类按
+ * 候选引用是否存在判定。
+ *
+ * @param upstream - `status` 给出的上游短名。
+ * @returns 候选完整引用，按 git 自身的解析次序排列。
+ */
+function upstreamCandidatesOf(upstream: string): string[] {
+	if (upstream.startsWith('heads/')) return [`refs/heads/${upstream.slice('heads/'.length)}`];
+	if (upstream.startsWith('remotes/')) {
+		// 带 `remotes/` 的名字同样可能是本地分支名，两者按存在性判定。
+		return [`refs/remotes/${upstream.slice('remotes/'.length)}`, `refs/heads/${upstream}`];
+	}
+	if (upstream.startsWith('tags/')) return [`refs/tags/${upstream.slice('tags/'.length)}`];
+	return [`refs/remotes/${upstream}`, `refs/heads/${upstream}`, `refs/tags/${upstream}`];
+}
+
+/**
  * 读取一个分支上游的完整引用。
  *
  * `git status` 的 `branch.upstream` 只有短名，而短名同时可能是远程跟踪引用与本地分支名
- * （本地分支上游时同样只是分支名）。两者只会存在一个，因此按引用的文件存在性判定种类；
- * 同名两者都在时短名有歧义，交由 `%(upstream)` 给出权威值。
+ * （本地分支上游时同样只是分支名）。候选里只有一个引用存在时直接用它，因此不必起子进程；
+ * 多个候选同时存在时短名有歧义，交由 `%(upstream)` 给出权威值。
  *
  * @param repo - 仓库路径。
  * @param branch - 当前分支名；分离头指针或不分支时为 null。
- * @param upstream - `status` 给出的上游短名；无上游时为 null。
+ * @param upstreamRaw - `status` 给出的上游短名原文；无上游时为 null。
  * @returns 完整上游引用；无上游或读不到时为 null。
  */
-async function upstreamRefOf(repo: string, branch: string | null, upstream: string | null): Promise<string | null> {
-	if (branch === null || branch === '' || upstream === null) return null;
-	/*
-	 * 先按引用是否存在判定种类：远程跟踪引用与同名本地分支只会命中一个，因此不必起子进程。
-	 * 两者同时存在时短名本身有歧义，退回 `%(upstream)` 由 git 给出权威值。
-	 */
-	const remoteRef = `refs/remotes/${upstream}`;
-	const localRef = `refs/heads/${upstream}`;
-	const existing = await refHashesOf(repo, [remoteRef, localRef]);
-	const remote = existing.has(remoteRef);
-	const local = existing.has(localRef);
-	if (remote && !local) return remoteRef;
-	if (local && !remote) return localRef;
+async function upstreamRefOf(repo: string, branch: string | null, upstreamRaw: string | null): Promise<string | null> {
+	if (branch === null || branch === '' || upstreamRaw === null) return null;
+	const candidates = upstreamCandidatesOf(upstreamRaw);
+	const existing = await refHashesOf(repo, candidates);
+	const found = candidates.filter((name) => existing.has(name));
+	if (found.length === 1) return found[0] ?? null;
+	if (found.length === 0) return null;
 	const result = await runGit([
 		'for-each-ref', '--format=%(upstream)', `refs/heads/${branch}`,
 	], repo);
@@ -552,12 +566,13 @@ export async function getWorkingTreeSnapshot(repo: string): Promise<WorkingTreeS
 		]);
 		const snapshot = parseStatusSnapshot(stdout);
 		// 完整引用另起一次权威查询：status 只给短名，判定不出上游是本地还是远程分支。
-		const upstreamRef = await upstreamRefOf(repo, snapshot.branch, snapshot.upstream);
+		const upstreamRef = await upstreamRefOf(repo, snapshot.branch, snapshot.upstreamRaw);
 		return {
 			entries: snapshot.entries.sort((left, right) => left.path.localeCompare(right.path)),
 			head: snapshot.head,
 			branch: snapshot.branch,
 			upstream: snapshot.upstream,
+			upstreamRaw: snapshot.upstreamRaw,
 			upstreamRef,
 			ahead: snapshot.ahead,
 			behind: snapshot.behind,

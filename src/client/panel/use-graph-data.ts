@@ -442,7 +442,12 @@ export function useGraphData({
 		 * 主动刷新要求宿主在取数前作废该仓库的缓存（缓存有效期按后台节奏定：图窗口 30s、
 		 * 钩子路径 60s、布局 10s、子进程结果 200ms）。
 		 */
+		/*
+		 * 主动刷新与后台刷新都读当前值（`fresh`），但只有前者恢复扫描节拍：工具调用扫描退避到
+		 * 上限后，用户点一次刷新就该按初始间隔重算，而轮询与对账不该顺带改动后台节奏。
+		 */
 		const fresh = mode === 'full';
+		const resetScanBackoff = mode === 'full';
 		try {
 			/*
 			 * 提交图与工作区快照互不依赖，两路并行：串行要等两组请求依次结束，并行只等最慢的一组。
@@ -462,7 +467,7 @@ export function useGraphData({
 			const known = rememberedRepoInfo(workingTreePath);
 			const graphSource = loadGraph(workingTreePath, {
 				...graphRequest(workingTreePath, requestMax, settings, undefined, requestBranches),
-				refreshId, fresh,
+				refreshId, fresh, resetScanBackoff,
 				signal: controller.signal,
 			});
 			const snapshotSource = loadWorkingTreeSnapshot(workingTreePath, controller.signal, fresh, refreshId, fresh).then((snapshot) => {

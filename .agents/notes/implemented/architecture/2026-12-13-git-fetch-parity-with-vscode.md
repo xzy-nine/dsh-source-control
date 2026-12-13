@@ -13,9 +13,9 @@ Status: implemented
 - **提交详情**：`git log -1 -z --format=<DETAILS_FORMAT> --raw --numstat --find-renames --diff-filter=AMDR --root -m --first-parent`。前 12 个 NUL 字段是详情字段，其后是 `--raw` 与 `--numstat` 交错记录（raw 段给状态字符与新旧路径，numstat 段给增删数）。解析在 `git-parse.ts` 的 `parseLogWithChanges`。合并提交取第一个父提交一侧，根提交取 `--root` 自身的全量新增，两者与原先的 `diff <hash>^ <hash>`、`diff-tree --root` 逐条相等。
 - **仓库配置**：`git config --list -z --includes --show-scope`。输出按 `-z` 切成 NUL 字段，作用域自成一个字段、其后是 `键\n值`；git 按优先级从低到高输出，合并表顺序覆盖即以更近的作用域为准。解析在 `parseScopedConfigList`。
 - **提交所属分支**：`git for-each-ref --contains <提交> --format=%(refname)%00%(refname:short)%00%(symref) refs/heads refs/remotes refs/tags`。本地取 `refs/heads/`，远程取 `refs/remotes/` 且符号引用为空（远程 HEAD 指向分支）。解析在 `parseContainingRefs`。
-- **单文件两侧内容**：一次 `git cat-file --batch`，标准输入逐行给 `<引用>:<路径>`；对象不存在时 git 回答 `<查询> missing`，该侧按空处理。父提交的有无从同一次输入里的裸提交对象解析 `parent` 行得出（`parentCountOf`），不再先跑一条 `rev-parse`。合并视图的三个阶段、冲突两侧文本同样并进这一批（`batchContents`）。
+- **单文件两侧内容**：一次 `git cat-file --batch`，标准输入逐行给 `<引用>:<路径>`；对象不存在时 git 回答 `<查询> missing`，该侧按空处理。父提交的有无从同一次输入里的裸提交对象解析 `parent` 行得出（`parentCountOf`），不再先跑一条 `rev-parse`。合并视图的三个阶段、冲突两侧文本同样并进这一批（`batchContents`）。含换行或 NUL 的路径逐条改走 `cat-file -p`。
 
-- **上游的完整引用**：`status --porcelain=v2 --branch` 只给短名。短名同时可能是远程跟踪引用与本地分支名，但两者只会存在一个，因此按 `refs/remotes/<短名>` 与 `refs/heads/<短名>` 的文件存在性判定（`repo-facts.ts` 的 `refHashesOf`，松散引用与打包引用都读）；两者都在时才退回一次 `for-each-ref --format=%(upstream)`。快照命令因此不再为上游引用各起一个子进程。
+- **上游的完整引用**：`status --porcelain=v2 --branch` 只给短名，且 git 只在撞名时补 `heads/` 或 `remotes/` 前缀。本地分支本身可以叫 `remotes/origin/main`，因此前缀不能当种类用：`git-query.ts` 的 `upstreamCandidatesOf` 按前缀展开候选完整引用，`refHashesOf` 判存在性（松散引用与打包引用都读），只剩一个命中就直接用它，多个或零个命中时才退回一次 `for-each-ref --format=%(upstream)`。快照命令因此不再为上游引用各起一个子进程。
 
 `runGit` 因此新增 `input` 选项；带标准输入的调用不进结果缓存、不与在途调用复用，因为缓存键只含参数。
 
@@ -25,7 +25,7 @@ Status: implemented
 
 ### 作废与取数同一趟往返
 
-`loadCommits` 与 `loadWorkingTreeSnapshot` 增 `fresh` 参数：宿主在取数前作废该仓库的四层缓存（`invalidate.ts` 的 `invalidateAllCaches`）。主动刷新与兜底轮询里单独的 `invalidateCache` 请求因此消失。
+`loadCommits` 与 `loadWorkingTreeSnapshot` 增 `fresh` 参数。两者合同不同：`loadCommits` 的 `fresh` 让宿主在取数前作废该仓库的四层缓存（`invalidate.ts` 的 `invalidateAllCaches`），并接受 `resetScanBackoff` 决定是否顺带复位工具调用扫描的退避；`loadWorkingTreeSnapshot` 的 `fresh` 只清掉该仓库的不安全仓库登记，跳过快照缓存要另传 `noCache`。主动刷新与兜底轮询里单独的 `invalidateCache` 请求因此消失。
 
 ### 死路径清理
 
@@ -34,7 +34,7 @@ Status: implemented
 ## Choices made along the way
 
 - `--diff-merges=first-parent` 需要 git ≥ 2.31，而 `-m --first-parent` 更早即已可用且输出一致，因此取后者。
-- `cat-file --batch` 的字节数按 UTF-8 字节计，解析前把整份输出还原成字节再按偏移切片，多字节字符不会错位（`parseBatchContents`）。
+- `cat-file --batch` 的字节数按 UTF-8 字节计，解析前把整份输出还原成字节再按偏移切片，多字节字符不会错位（`parseBatchContents`）。含换行或 NUL 的路径无法与其余查询同批，逐条用 `cat-file -p` 取；成批输出里出现 U+FFFD 时（原始字节不是合法 UTF-8，替换字符占三个字节）同样退回逐条读取。命令整体失败抛错，只有 git 明确回答目标缺失才按 `null`。
 - 引用包含关系不取标签：提交所属分支只关心分支。远程 HEAD 以符号引用为空过滤，不另跑 `git remote` 比对远程名。
 
 ## Alternatives considered
@@ -55,19 +55,20 @@ Status: implemented
 
 **代价**：
 
-- 组合输出的解析耦合了 git 的输出形状：`--raw` 与 `--numstat` 的交错顺序、正文之后的换行前缀都要按实测形状处理，git 改版时首当其冲。已用四种提交形态（普通、根、合并、贮藏）的用例锁住。
+- 组合输出的解析耦合了 git 的输出形状：`--raw` 与 `--numstat` 的交错顺序、正文之后的换行前缀都要按实测形状处理，git 改版时首当其冲。锁住它的是 `test/api/api-commands.test.mjs` 与 `test/git/fetch-path.test.mjs` 里的 `commitDetails` 用例：普通提交、根提交、重命名、工作区与贮藏五种形态各取一次，断言详情字段与改动列表的形状和文件数；`parseLogWithChanges` 本身没有独立的对照测试。
 - `cat-file --batch` 的字节切片不能靠字符串长度，二进制文件的内容同样走这条路径（差异页在此之前已按 `binary` 标记跳过渲染）。
 - `fresh` 让取数命令带上写语义（作废），命令分类上仍按只读处理：作废只影响本进程的缓存。
 - `loadWorkingTree` 删除后，客户端只有一条读工作区的路径，快照解析成为唯一实现，其对照只能靠 `git status` 的原始输出。
 
 ## Testing
 
-- `test/git/git-parse.test.mjs`：`parseScopedConfigList` 的作用域分流与覆盖顺序；`parseLogWithChanges` 经四种提交形态与独立 `git diff` 逐步对照（`test/git/fetch-path.test.mjs` 另有进程数断言）。
+- `test/git/git-parse.test.mjs`：`parseScopedConfigList` 的作用域分流与覆盖顺序（`local` 只收 `local`，`worktree` 只进合并表）。
+- `test/api/api-commands.test.mjs` 与 `test/git/fetch-path.test.mjs`：`commitDetails` 在普通、根、重命名、工作区与贮藏五种形态下返回详情字段与改动列表；后者另有进程数断言。`parseLogWithChanges` 没有独立的对照测试。
 - `test/git/fetch-path.test.mjs`：提交详情 1 进程、仓库配置 1 进程、所属分支 1 进程、单文件差异 3 进程（含未合并探测）；把任一实现改回逐条命令即变红。
 - `test/api/file-diff-content.test.mjs`：根提交不再起 `show`，旧侧空、hunk 仍在。
 - `test/refresh/refresh-contract.test.mjs`：主动刷新不再发 `invalidateCache`，`loadCommits` 带 `fresh`；对账刷新两者都不带。
 - `test/snapshot/snapshot.test.mjs`、`snapshot-stash.test.mjs`、`test/refresh/refresh-verify.test.mjs`：快照条目与 `git status --porcelain -z` 的独立推导逐条相等。
-- `test/snapshot/snapshot.test.mjs` 的上游断言覆盖远程跟踪引用与本地分支上游两种情形，前者不起 `for-each-ref`。
+- `test/snapshot/snapshot.test.mjs` 与 `test/state/status-snapshot.test.mjs` 覆盖远程跟踪引用与本地分支上游两种情形：候选只剩一个命中时不起 `for-each-ref`；`remotes/` 前缀既可能是远程跟踪引用也可能是本地分支名，两种都按存在性判定。
 - `scripts/bench-git-info.mjs` 增提交详情、仓库配置、单文件差异三个场景。
 
 ## Related

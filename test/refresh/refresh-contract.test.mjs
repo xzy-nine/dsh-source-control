@@ -494,6 +494,16 @@ test('切换筛选会按新起点重取提交图', { skip }, async () => {
  * @param harness - 挂载后的状态读取器。
  * @returns 带 fresh 时为 true。
  */
+/**
+ * 取最近一次提交图请求体。
+ *
+ * @param harness - 挂载句柄。
+ * @returns 该请求体；没有提交图请求时为 undefined。
+ */
+function lastGraphBody(harness) {
+	return [...harness.bodies].reverse().find((body) => body.command === 'loadCommits');
+}
+
 function lastFresh(harness) {
 	const last = [...harness.bodies].reverse().find((body) => body.command === 'loadCommits');
 	return last === undefined ? undefined : last.fresh;
@@ -516,6 +526,18 @@ test('主动刷新：作废随取数一并下发，不再单独发一趟', { ski
 	assert.equal(harness.calls.includes('invalidateCache'), false, '作废并进取数请求，不再单独发一条命令');
 	assert.equal(lastFresh(harness), true, '主动刷新的提交图请求带 fresh');
 	assert.equal(lastSnapshotNoCache(harness), true, '主动刷新的快照跳过宿主结果缓存');
+	await harness.teardown();
+});
+
+test('主动刷新带扫描退避复位意图，后台刷新不带', { skip }, async () => {
+	const harness = await mount();
+	await settleQuiescent(harness);
+	harness.bodies.length = 0;
+	await harness.act(async () => { await harness.latest.refresh('full'); });
+	assert.equal(lastGraphBody(harness)?.resetScanBackoff, true, '用户主动刷新要求复位工具扫描退避');
+	harness.bodies.length = 0;
+	await harness.act(async () => { await harness.latest.refresh('reconcile'); });
+	assert.equal(lastGraphBody(harness)?.resetScanBackoff, undefined, '后台对账不该改动扫描节拍');
 	await harness.teardown();
 });
 

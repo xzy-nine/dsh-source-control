@@ -239,7 +239,7 @@ test('带作用域的配置按来源分流，合并表以更近的作用域为�
 	const scoped = parseScopedConfigList(stdout);
 	assert.equal(scoped.global['user.name'], 'global-user');
 	assert.equal(scoped.local['user.name'], 'local-user');
-	assert.equal(scoped.local['core.bare'], 'false');
+	assert.equal(scoped.local['core.bare'], undefined, 'worktree 作用域不进可编辑的本地视图');
 	assert.equal(scoped.merged['user.name'], 'local-user', '合并表以更近的作用域覆盖');
 	assert.equal(scoped.merged['core.bare'], 'true', 'command 作用域优先级最高');
 	assert.equal(scoped.merged['core.autocrlf'], 'true');

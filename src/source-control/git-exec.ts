@@ -53,6 +53,13 @@ export interface GitOptions {
 	 * 会互相顶替（`cat-file --batch` 的输入就是查询本身）。
 	 */
 	readonly input?: string | undefined;
+	/**
+	 * 跳过「目录属于其他用户」的登记短路。
+	 *
+	 * 只有写全局配置的那条命令用它：该命令不读写目标仓库，登记所代表的仓库级拒绝对它不成立。
+	 * 其余调用一律保留短路。
+	 */
+	readonly globalConfigWrite?: boolean;
 }
 
 /**
@@ -684,7 +691,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	 * 反复调用只会让后台扫描与轮询白白起进程。解除见 `unsafe-repos.ts`。
 	 */
 	const unsafeFailure = unsafeFailureOf(cwd);
-	if (unsafeFailure !== null) return { code: -1, stdout: '', stderr: unsafeFailure };
+	if (unsafeFailure !== null && options.globalConfigWrite !== true) return { code: -1, stdout: '', stderr: unsafeFailure };
 	// 参数用 JSON 序列化：join(' ') 会让 ['a b'] 与 ['a','b'] 撞成同一个键。
 	const key = `${repo}\u0000${JSON.stringify(args)}`;
 	// 输出随工作区或索引当前内容变化的只读命令，以及自带标准输入的调用，都不进缓存。

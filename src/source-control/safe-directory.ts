@@ -18,8 +18,12 @@ export async function addSafeDirectory(directory: string): Promise<void> {
 	const result = await runGit(
 		['config', '--global', '--add', 'safe.directory', directory],
 		homedir(),
-		// 全局配置不属于任何仓库：不广播仓库写事件，缓存由调用方按目标仓库作废。
-		{ quietWrite: true },
+		/*
+		 * 全局配置不属于任何仓库：不广播仓库写事件，缓存由调用方按目标仓库作废。
+		 * 用户主目录本身也可能是被拒绝的仓库，此时执行层的短路会让这条命令根本没跑；它是全局
+		 * 配置写入，不依赖目标仓库的所有权，因此跳过短路。
+		 */
+		{ quietWrite: true, globalConfigWrite: true },
 	);
 	if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || 'git config 执行失败');
 }

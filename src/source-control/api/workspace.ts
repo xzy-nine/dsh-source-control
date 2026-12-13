@@ -62,7 +62,7 @@ async function obtainSnapshot(repo: string): Promise<WorkingTreeSnapshot> {
  * @returns 是否已处理；未识别的命令返回 false。
  */
 export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> {
-	const { msg, repo, str, bool, arr, isRepoPath, respond, respondResult, sendBadRequest } = ctx;
+	const { msg, repo, str, bool, num, arr, isRepoPath, respond, respondResult, sendBadRequest } = ctx;
 	void msg; void sendBadRequest;
 	switch (ctx.command) {
 		case 'loadWorkingTreeSnapshot': {
@@ -166,7 +166,7 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 		case 'setActiveWorkspaces': {
 			// 会话显示集合由客户端声明：宿主据此只对看得见的工作区做后台扫描。
 			const roots = arr<string>('roots').filter((root) => typeof root === 'string');
-			const inactive = setActiveWorkspaces(roots);
+			const inactive = setActiveWorkspaces(roots, num('declaration'));
 			logDebug('watcher', `会话显示的工作区：${String(roots.length)} 个；退出后台扫描：${String(inactive.length)} 个`);
 			respond({ command: 'setActiveWorkspaces', repo, removed: inactive, error: null });
 			break;

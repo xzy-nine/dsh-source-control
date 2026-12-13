@@ -152,6 +152,38 @@ serial('上下文事件按所属仓库发一次内容变化通知', async () => 
 	}
 });
 
+serial('切走的工作区保留比较基线，回到前台时删除能上报', async () => {
+	const harness = fakeScanner();
+	try {
+		setRepositoryScanForTest(harness.scan);
+		const visible = join('root', 'visible');
+		const hidden = join('root', 'hidden');
+		const hiddenRepo = join(hidden, 'repo');
+		setRepos(harness, hidden, [hiddenRepo]);
+		registerWorkspace(hidden);
+		const { setActiveWorkspaces } = await importHostModule('source-control/repo-watch-registry.js');
+
+		// 首轮建立基线，随后切走该工作区。
+		await scanRepositoriesNow();
+		setActiveWorkspaces([visible], 1);
+		await scanRepositoriesNow();
+
+		// 离开期间仓库消失：回到前台后那一轮必须认出这一变化并发结构通知。
+		setRepos(harness, hidden, []);
+		setActiveWorkspaces([visible, hidden], 2);
+		const trees = [];
+		const off = onRepositoryTreeChange((path) => { trees.push(path); });
+		try {
+			await scanRepositoriesNow();
+			assert.ok(trees.length > 0, '离开期间的删除必须在回到前台的那一轮上报');
+		} finally {
+			off();
+		}
+	} finally {
+		reset();
+	}
+});
+
 serial('只有被会话显示的工作区参与后台扫描', async () => {
 	const harness = fakeScanner();
 	try {
@@ -710,6 +742,35 @@ serial('手动刷新把退避复位到初值', async () => {
 		reset();
 	}
 });
+serial('用户主动刷新经 loadCommits 的 fresh 复位退避，轮询的 fresh 不复位', async () => {
+	const harness = fakeScanner();
+	const disposers = [];
+	try {
+		setRepositoryScanForTest(harness.scan);
+		setToolScanThrottleForTest(40);
+		const root = join('root', 'ws');
+		const repo = join(root, 'alpha');
+		setRepos(harness, root, [repo]);
+		registerRepositories([repo]);
+		registerWorkspace(root);
+		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
+		const routes = new Map();
+		disposers.push(...registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } }));
+		const handler = routes.get('/dsh-source-control/gg/api');
+		await scanRepositoriesNow();
+		noteToolActivity();
+		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '前提：已进入退避');
+		// 后台刷新只带 fresh：它要读当前值，不改动扫描节拍。
+		await postCommand(handler, { command: 'loadCommits', repo, branches: null, limit: 10, skip: 0, fresh: true });
+		assert.equal(toolScanDelayForTest() > 40, true, '轮询与对账刷新不复位退避');
+		await postCommand(handler, { command: 'loadCommits', repo, branches: null, limit: 10, skip: 0, fresh: true, resetScanBackoff: true });
+		assert.equal(toolScanDelayForTest(), 40, '用户主动刷新复位退避');
+	} finally {
+		for (const dispose of disposers) dispose();
+		reset();
+	}
+});
+
 serial('扫描期间新到的写入标记留给下一轮', async () => {
 	const harness = fakeScanner();
 	let release = () => {};

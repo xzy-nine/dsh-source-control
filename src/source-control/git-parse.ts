@@ -679,8 +679,10 @@ export interface ScopedConfigs {
  *
  * 输出按 `-z` 切成 NUL 字段：作用域自成一个字段（system / global / local / worktree /
  * command），紧随其后的字段是 `<键>\n<值>`，两者交替出现。git 按优先级从低到高输出，
- * 因此合并表顺序覆盖即以作用域更近的一侧为准；本地表收 local 与 worktree 两类，全局表只收
- * global。
+ * 因此合并表顺序覆盖即以作用域更近的一侧为准；全局表只收 global，本地表只收 local。
+ *
+ * 本地表是「可编辑的仓库级取值」：启用 `extensions.worktreeConfig` 时 worktree 作用域的值同样
+ * 覆盖仓库级值，但写入与清除走的是另一个作用域，把它并进本地表会让界面显示一个清不掉的覆盖。
  *
  * @param stdout - git 的标准输出。
  * @returns 合并表、本地表与全局表。
@@ -699,7 +701,7 @@ export function parseScopedConfigList(stdout: string): ScopedConfigs {
 		const value = valueStart === -1 ? '' : record.slice(valueStart + 1);
 		if (key === '') continue;
 		merged[key] = value;
-		if (scope === 'local' || scope === 'worktree') local[key] = value;
+		if (scope === 'local') local[key] = value;
 		else if (scope === 'global') global[key] = value;
 	}
 	return { merged, local, global };

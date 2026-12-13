@@ -294,9 +294,19 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 */
 	const wasOnScreen = React.useRef(onScreen);
 	React.useEffect(() => {
-		if (onScreen && !wasOnScreen.current) void refresh('reconcile');
+		if (onScreen && !wasOnScreen.current) {
+			/*
+			 * 离开期间取消的两类订阅都要在这里补：
+			 * - 写事件订阅被取消，订阅者原本做的 `dropGraphWindows` 因此没有执行，已知的远程与
+			 *   贮藏会原样回传，宿主据此跳过枚举，新增的贮藏看不到；
+			 * - 结构事件订阅被取消，期间新增或删除的工作树不会重放，仓库树停在离开时的结构。
+			 */
+			if (workingTreePath !== null) dropGraphWindows(workingTreePath);
+			refreshTree();
+			void refresh('reconcile');
+		}
 		wasOnScreen.current = onScreen;
-	}, [onScreen, refresh]);
+	}, [onScreen, refresh, refreshTree, workingTreePath]);
 	/** 选中仓库的忙碌分级；分区按控件用途取用，慢操作不会禁用无关按钮。 */
 	const busyFlags = React.useMemo(() => busyFlagsOf(state.busy, workingTreePath), [state.busy, workingTreePath]);
 	/** 未解决的冲突条目数：大于零时提交按钮禁用，冲突分组据此显示。 */

@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unsafeRepositoryOf } from '../../src/shared/safe-directory.ts';
 import { importHostModule } from '../lib-import.mjs';
@@ -75,6 +75,28 @@ test('带空格的路径按 git 的引号写法原样读出', () => {
 	assert.equal(parsed?.directory, 'E:/my data/BBSTools');
 });
 
+test('路径含单引号时完整读出，建议命令里的 shell 转义被还原', () => {
+	// git 2.55 原文：根目录那一段不转义，建议命令里的单引号写成 `'\''`。
+	const text = [
+		"fatal: detected dubious ownership in repository at '/tmp/o'brien repo'",
+		'To add an exception for this directory, call:',
+		'',
+		"\tgit config --global --add safe.directory '/tmp/o'\\''brien repo'",
+	].join('\n');
+	assert.deepEqual(unsafeRepositoryOf(text), { root: "/tmp/o'brien repo", directory: "/tmp/o'brien repo" });
+});
+
+test('目录名首尾的空白属于路径本身，不修剪', () => {
+	// POSIX 目录名可以以空格结尾：git 用引号保留它，修剪会把授权写到另一个目录。
+	const text = [
+		"fatal: detected dubious ownership in repository at '/tmp/tail '",
+		'To add an exception for this directory, call:',
+		'',
+		"\tgit config --global --add safe.directory '/tmp/tail '",
+	].join('\n');
+	assert.deepEqual(unsafeRepositoryOf(text), { root: '/tmp/tail ', directory: '/tmp/tail ' });
+});
+
 test('其他失败文本不被当成目录所有权问题', () => {
 	assert.equal(unsafeRepositoryOf('fatal: not a git repository (or any of the parent directories): .git'), null);
 	assert.equal(unsafeRepositoryOf('error: 权限不足'), null);
@@ -111,6 +133,23 @@ test('addSafeDirectory 命令经路由可用', async () => {
 	const result = await call({ command: 'addSafeDirectory', directory });
 	assert.equal(result.error, null);
 	assert.ok(safeDirectories().includes(directory));
+});
+
+test('用户主目录本身被登记为拒绝时，全局授权命令仍然执行', async () => {
+	const home = homedir();
+	const { runGit } = await importHostModule('source-control/git-exec.js');
+	const { noteUnsafeRepository, clearUnsafeRepositories } = await importHostModule('source-control/unsafe-repos.js');
+	const { addSafeDirectory } = await importHostModule('source-control/safe-directory.js');
+	const directory = 'E:/gamedata/AutoGAME/HomeAsRepo';
+	try {
+		noteUnsafeRepository(home, 'E:/gamedata/AutoGAME/HomeAsRepo');
+		const blocked = await runGit(['status', '--porcelain'], home);
+		assert.equal(blocked.code, -1, '前提：普通命令仍被仓库级登记短路');
+		await addSafeDirectory(directory);
+		assert.ok(safeDirectories().includes(directory), '全局配置写入不受仓库级登记影响');
+	} finally {
+		clearUnsafeRepositories(home);
+	}
 });
 
 test('登记过的仓库不再起子进程，解除后照常执行', async () => {

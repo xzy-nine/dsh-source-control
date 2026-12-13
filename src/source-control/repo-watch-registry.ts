@@ -29,6 +29,14 @@ const watchedWorkspaces = new Map<string, string>();
 let activeWorkspaces: Set<string> | null = null;
 
 /**
+ * 已应用的最后一版声明序号。
+ *
+ * 声明是各自独立的 HTTP 请求，早发的可能后到。客户端为每一版声明带递增序号，宿主只接受
+ * 比已应用序号更大的那一版，后到的旧声明因此不会把集合改回旧值。
+ */
+let appliedDeclaration = 0;
+
+/**
  * 按登记顺序淘汰超出上限的最早项。
  *
  * @param registry - 登记表。
@@ -139,10 +147,16 @@ export function workspaceCount(): number {
 /**
  * 声明当前被会话显示的工作区。
  *
+ * 只有序号大于已应用值的那一版生效：声明各自成请求，早发的可能后到，套用旧值会让后台扫描
+ * 停在客户端已经放弃的集合上。序号缺省按 0 处理，等同「不带版本」，一律接受。
+ *
  * @param roots - 工作区根路径；空数组表示当前没有任何会话在屏幕上。
- * @returns 被本次声明排除掉的已登记工作区标识。
+ * @param declaration - 客户端给出的声明序号；缺省时不做版本比较。
+ * @returns 被本次声明排除掉的已登记工作区标识；声明已被更新的版本取代时为空数组。
  */
-export function setActiveWorkspaces(roots: readonly string[]): string[] {
+export function setActiveWorkspaces(roots: readonly string[], declaration = 0): string[] {
+	if (declaration !== 0 && declaration <= appliedDeclaration) return [];
+	if (declaration !== 0) appliedDeclaration = declaration;
 	const next = new Set<string>();
 	for (const root of roots) {
 		if (root !== '') next.add(nodeId(root));

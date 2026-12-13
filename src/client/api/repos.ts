@@ -264,6 +264,12 @@ export interface LoadGraphOptions {
 	readonly refreshId?: number;
 	/** 宿主取数前作废该仓库的缓存；主动刷新用它，省一趟 `invalidateCache` 往返。 */
 	readonly fresh?: boolean;
+ 	/**
+ 	 * 作废时是否复位工具调用扫描的退避。
+ 	 *
+ 	 * 只有用户主动刷新置 true：轮询与对账只要读当前值，不该顺带改变后台扫描的节奏。
+ 	 */
+ 	readonly resetScanBackoff?: boolean;
 	readonly signal?: AbortSignal;
 }
 
@@ -304,8 +310,8 @@ export async function addSafeDirectory(cwd: string, directory: string): Promise<
  * @param roots - 被会话显示的工作区根。
  * @returns 无。
  */
-export async function setActiveWorkspaces(cwd: string, roots: readonly string[]): Promise<void> {
-	await callApi(cwd, { command: 'setActiveWorkspaces', roots });
+export async function setActiveWorkspaces(cwd: string, roots: readonly string[], declaration: number): Promise<void> {
+	await callApi(cwd, { command: 'setActiveWorkspaces', roots, declaration });
 }
 
 /**
@@ -324,7 +330,8 @@ export async function loadGraph(cwd: string, {
 	maxCommits = 200, skip = 0, commitOrdering = 'topo',
 	showStashes = true, showTags = true, showRemoteBranches = true,
 	onlyFollowFirstParent = false, includeCommitsMentionedByReflogs = false,
-	withRepoInfo = false, remotes: givenRemotes, stashes: givenStashes, branch, branches = null, refreshId, fresh = false, signal,
+ 	withRepoInfo = false, remotes: givenRemotes, stashes: givenStashes, branch, branches = null, refreshId, fresh = false,
+ 	resetScanBackoff = false, signal,
 }: LoadGraphOptions = {}): Promise<GraphData> {
 	// 只取要显示的那一段：完整提交集驻留宿主，客户端不持有大数据。
 	const commitsPayload = await callApi(cwd, withRefreshId(withFresh({
@@ -336,7 +343,8 @@ export async function loadGraph(cwd: string, {
 		...(givenRemotes === undefined ? {} : { remotes: givenRemotes }),
 		...(givenStashes === undefined ? {} : { stashes: givenStashes }),
 		hideRemotes: [],
-	}, fresh), refreshId), signal);
+ 		...(resetScanBackoff ? { resetScanBackoff: true } : {}),
+ 	}, fresh), refreshId), signal);
 	const batch = commitsPayload.repoInfo;
 	const fetched = batch !== null && typeof batch === 'object' ? batch as Record<string, unknown> : null;
 	/*

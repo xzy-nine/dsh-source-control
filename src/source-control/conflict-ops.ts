@@ -169,16 +169,58 @@ export async function contentsAt(repo: string, specs: readonly ContentSpec[]): P
  * 每条查询是 `cat-file --batch` 认得的任意对象名：`<引用>:<路径>` 取该引用下的文件，
  * 裸提交哈希取提交对象本身。对象不存在时该条为 null。
  *
+ * 查询以换行分隔，因此含换行的路径不能进这一批，逐条用 `cat-file -p` 取回。
+ *
+ * 命令整体失败时抛出错误：把失败当成「所有对象都不存在」会让调用方用空内容覆盖工作区文件。
+ * 成批输出按 UTF-8 文本交付：非法字节被替换成 U+FFFD，每个替换字符占三个字节，与头部记载的
+ * 字节数不一致。输出里出现替换字符时这一批改按逐条读取，后续条目的内容与偏移因此不会错位。
+ *
  * @param repo - 仓库路径。
  * @param specs - 查询列表，按顺序对应结果。
+ * @throws git 命令失败时抛出携带原文的错误。
  * @returns 与 `specs` 同序的内容；取不到的一项为 null。
  */
 export async function batchContents(repo: string, specs: readonly string[]): Promise<Array<string | null>> {
 	if (specs.length === 0) return [];
-	const input = specs.map((spec) => `${spec}\n`).join('');
+	const results: Array<string | null> = specs.map(() => null);
+	const batchable: Array<{ spec: string; index: number }> = [];
+	for (let index = 0; index < specs.length; index += 1) {
+		const spec = specs[index] ?? '';
+		if (spec.includes('\n') || spec.includes('\0')) results[index] = await singleContent(repo, spec);
+		else batchable.push({ spec, index });
+	}
+	if (batchable.length === 0) return results;
+	const input = batchable.map((entry) => `${entry.spec}\n`).join('');
 	const result = await runGit(['cat-file', '--batch'], repo, { input });
-	if (result.code !== 0) return specs.map(() => null);
-	return parseBatchContents(result.stdout, specs.length);
+	if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || 'git cat-file 执行失败');
+	// 替换字符让字节数失真：切片位置会偏移，这一批不能沿用成批结果。
+	if (result.stdout.includes('\uFFFD')) {
+		for (const entry of batchable) results[entry.index] = await singleContent(repo, entry.spec);
+		return results;
+	}
+	const parsed = parseBatchContents(result.stdout, batchable.length);
+	for (const [at, entry] of batchable.entries()) results[entry.index] = parsed[at] ?? null;
+	return results;
+}
+
+/** git 报告对象确实不存在时的措辞。对象缺失是正常答案，其余失败仍上报。 */
+const MISSING_OBJECT = /does not exist|exists on disk, but not in|Not a valid object name|bad object|unknown revision/i;
+
+/**
+ * 逐条取一份对象内容。
+ *
+ * 查询本身作为单个参数，内容里的换行与分隔符因此不参与边界判定。
+ *
+ * @param repo - 仓库路径。
+ * @param spec - `cat-file` 认得的对象名。
+ * @throws git 命令以「对象不存在」之外的失败退出时抛出错误。
+ * @returns 内容；对象不存在时为 null。
+ */
+async function singleContent(repo: string, spec: string): Promise<string | null> {
+	const result = await runGit(['cat-file', '-p', spec], repo);
+	if (result.code === 0) return result.stdout;
+	if (MISSING_OBJECT.test(result.stderr)) return null;
+	throw new Error(result.stderr.trim() || result.stdout.trim() || `git cat-file 执行失败：${spec}`);
 }
 
 /**
