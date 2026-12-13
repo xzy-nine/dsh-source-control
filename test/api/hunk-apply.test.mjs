@@ -7,10 +7,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -19,7 +20,7 @@ const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
 /** 建一个隔离仓库并给出 git 辅助函数。 */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-hunk-apply-'));
+	const repo = tempPath('gg-hunk-apply-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	git('init', '-q', '-b', 'main');
 	git('config', 'user.email', 'hunk@example.com');

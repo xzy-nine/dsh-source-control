@@ -7,9 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
 
@@ -18,24 +18,9 @@ import { tempPath } from '../harness.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
-/**
- * 写入一个可执行的 git 钩子文件。
- *
- * 钩子必须带执行位才会被 git 运行；umask 会影响创建时的权限，写入后再显式补一次。
- *
- * @param {string} directory - 钩子目录。
- * @param {string} name - 钩子文件名。
- * @param {string} content - 文件内容。
- */
-function writeHook(directory, name, content) {
-	const path = join(directory, name);
-	writeFileSync(path, content, { mode: 0o755 });
-	chmodSync(path, 0o755);
-}
-
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-api-'));
+	const repo = tempPath('gg-api-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 
@@ -102,9 +87,9 @@ async function makeCaller(repo) {
 }
 
 test('初始化未检出的子模块：路径可给相对仓库根，也可给绝对路径', async () => {
-	const parent = mkdtempSync(join(tmpdir(), 'gg-api-sub-'));
-	const source = mkdtempSync(join(tmpdir(), 'gg-api-subsrc-'));
-	const bare = mkdtempSync(join(tmpdir(), 'gg-api-subbare-'));
+	const parent = tempPath('gg-api-sub-');
+	const source = tempPath('gg-api-subsrc-');
+	const bare = tempPath('gg-api-subbare-');
 	const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	try {
 		gitIn(source, 'init', '-q', '-b', 'main');
@@ -142,8 +127,8 @@ test('初始化未检出的子模块：路径可给相对仓库根，也可给�
 });
 
 test('丢弃子模块条目：只移动其指向的提交，不清理内部改动', async () => {
-	const source = mkdtempSync(join(tmpdir(), 'gg-api-subdiscard-src-'));
-	const parent = mkdtempSync(join(tmpdir(), 'gg-api-subdiscard-'));
+	const source = tempPath('gg-api-subdiscard-src-');
+	const parent = tempPath('gg-api-subdiscard-');
 	const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const read = (path) => readFileSync(path, 'utf8');
 	try {

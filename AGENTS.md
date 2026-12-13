@@ -34,9 +34,6 @@ pnpm test           # pretest 跑 build 与重复门禁，再跑单元测试
 | 源码目录职责、数据层与数据形状 | [代码结构](Docs/实现/代码结构.md) |
 | 构建、静态检查、提交钩子与测试 | [构建与测试](Docs/实现/构建与测试.md) |
 
-## 代码检索
-
-本仓库有 CodeGraph 索引（`.codegraph/`，父目录 `E:\GitHubCode\02DSH` 亦有）。改动前先加载 `codegraph-usage` 技能，再用 `codegraph_explore` MCP 检索，不要用 `grep` / `rg` / 逐个 `Read` 重建结构。符号行号与调用关系来自索引，改完代码后查关系需先 `codegraph sync`。
 
 ## 校验
 

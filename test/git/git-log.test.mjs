@@ -30,7 +30,9 @@ parallel('查询型 git 命令判定', (t) => {
 	t.test('日志里的 git 参数屏蔽自由文本取值', () => {
 		const shown = describeGitArgs(['commit', '-m', '很长的提交信息', '--amend']);
 		assert.ok(!shown.includes('很长的提交信息'), '提交信息不应进日志');
-		assert.ok(shown.includes('<已屏蔽>'));
+		const parts = shown.split(' ');
+		assert.equal(parts[0], 'commit', '命令名保留');
+		assert.ok(parts.slice(1).some((part) => part.startsWith('-m=') && !part.includes('很长')), '选项的自由文本取值被替换');
 		assert.equal(describeGitArgs(['status', '--porcelain']), 'status --porcelain', '普通参数原样保留');
 	});
 });

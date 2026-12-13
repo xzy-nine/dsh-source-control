@@ -3,34 +3,26 @@
  *
  * `repo-discovery.ts` 有内部 `.js` 相对导入，无法由 `src/` 直连 `.ts`，因此一律从 `lib/` 产物导入；
  * `pretest` 会先重建产物。
- *
- * 另覆盖浅层发现（`shallow` 不产生 children）、`enrichRepositories` 按路径补齐、`discoverWorkspace`
- * 的持久化位置命中、`findEnclosingRepoDir` 的三档判定，以及无链接工作树时 `branchesOfOtherWorktrees`
- * 不启动 git 子进程。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import cp from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 import { createRepoFixture } from '../helpers/repo-fixture.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const statePath = join(root, 'lib', 'src', 'source-control', 'state-store.js');
 
 /** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];
 test.after(() => {
 	for (const dir of temps) rmSync(dir, { recursive: true, force: true });
-	// 还原模块级桩：本文件覆写了 spawn 与隔离根，不还原会让同进程后续用例看到本文件的桩。
-	restoreModuleStubs();
 	if (ISOLATED_HOME === undefined) delete process.env.DSH_SOURCE_CONTROL_HOME;
 	else process.env.DSH_SOURCE_CONTROL_HOME = ISOLATED_HOME;
 });
@@ -39,27 +31,14 @@ test.after(() => {
 const ISOLATED_HOME = process.env.DSH_SOURCE_CONTROL_HOME;
 
 /* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到隔离目录，避免动到真实 state.json。 */
-const stateHome = mkdtempSync(join(tmpdir(), 'gg-disc-home-'));
+const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-/* git 子进程计数：替换 child_process.spawn 并同步给 ESM 具名绑定，用于断言「不启动 git」。 */
-let gitSpawns = 0;
-const originalSpawn = cp.spawn;
-cp.spawn = (...args) => {
-	gitSpawns += 1;
-	return originalSpawn(...args);
-};
-syncBuiltinESMExports();
+const { makeTree, shapeOf } = createRepoFixture(temps, statePath);
 
-/** 还原 spawn 桩；供文件级 after 调用。 */
-function restoreModuleStubs() {
-	cp.spawn = originalSpawn;
-	syncBuiltinESMExports();
-}
-
-
-const { makeTemp, gitIn, makeRepoAt, makeBareRepoAt, makeTree, normalizePath, submodulesOf, worktreesOf, shapeOf, resetState, makeMixedTree } = createRepoFixture(temps, statePath);
+// 只读用例共享同一棵树；各用例调用前都清空发现缓存，缓存不跨用例串扰。写操作用例各自建树。
+const sharedTree = makeTree();
 
 test('invalidateDiscoveryCacheFor：只作废受影响的工作区，别的目录保留', async () => {
 	const { discoverRepositories, clearDiscoveryCache, invalidateDiscoveryCacheFor } = await import(pathToFileURL(discoveryPath).href);
@@ -84,7 +63,7 @@ test('invalidateDiscoveryCacheFor：只作废受影响的工作区，别的目�
 test('invalidateDiscoveryCacheFor：工作区根位于目标仓库之内时同样作废', async () => {
 	const { discoverRepositories, clearDiscoveryCache, invalidateDiscoveryCacheFor } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
-	const tree = makeTree();
+	const tree = sharedTree;
 	const first = await discoverRepositories(tree.root);
 
 	// 目标取工作区根的祖先：工作区根落在该目标之内。
@@ -96,7 +75,7 @@ test('invalidateDiscoveryCacheFor：工作区根位于目标仓库之内时同�
 test('discoverRepositories：knownRepos 快路径与全部失效时回退完整扫描', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
-	const tree = makeTree();
+	const tree = sharedTree;
 	const found = await discoverRepositories(tree.root);
 	const repoPaths = found.nodes.filter((node) => node.kind === 'repo').map((node) => node.path);
 
@@ -126,7 +105,7 @@ test('discoverRepositories：knownRepos 快路径与全部失效时回退完整�
 test('discoverRepositories：快路径与完整扫描的节点字段一致', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
-	const tree = makeTree();
+	const tree = sharedTree;
 
 	const found = await discoverRepositories(tree.root);
 	const kindByPath = new Map(found.nodes.map((node) => [node.path, node.kind]));

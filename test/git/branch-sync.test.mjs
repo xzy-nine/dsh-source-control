@@ -7,11 +7,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importHostModule } from '../lib-import.mjs';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -32,7 +33,7 @@ test.after(() => {
  * @returns 目录绝对路径。
  */
 function makeTemp(prefix) {
-	const dir = mkdtempSync(join(tmpdir(), prefix));
+	const dir = tempPath(prefix);
 	temps.push(dir);
 	return dir;
 }

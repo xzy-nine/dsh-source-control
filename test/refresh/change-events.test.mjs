@@ -6,9 +6,9 @@ import { parallel } from '../harness.mjs';
 import {
 	AUTO_FETCH_BACKOFF_MAX_SECONDS, AUTO_FETCH_PERIOD_SECONDS_MAX,
 	AUTO_REFRESH_COOLDOWN_MS, CLEANUP_INTERVAL_MS, FALLBACK_POLL_INTERVAL_MS,
-	FALLBACK_POLL_SECONDS_MAX, FALLBACK_POLL_SECONDS_MIN, FALLBACK_STABLE_OBSERVATIONS,
+	FALLBACK_POLL_SECONDS_MAX, FALLBACK_POLL_SECONDS_MIN,
 	autoFetchPeriodMs, clampSeconds, fallbackPollMs, isAutoRefreshDue, isCacheExpired,
-	nextAutoFetchPeriodMs, shouldFallbackRefresh,
+	nextAutoFetchPeriodMs, shouldFallbackRefresh, stableObservationsRequired,
 } from '../../src/client/panel/change-events.ts';
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */
@@ -65,8 +65,8 @@ parallel('刷新节拍判据', (t) => {
 		assert.ok(FALLBACK_POLL_INTERVAL_MS >= AUTO_REFRESH_COOLDOWN_MS * 10);
 	});
 
-	t.test('兜底轮询要求连续两次读到同一签名', () => {
-		assert.equal(FALLBACK_STABLE_OBSERVATIONS, 2);
+	t.test('兜底轮询慢档要求连续两次读到同一签名', () => {
+		assert.equal(stableObservationsRequired(false), 2);
 	});
 
 	t.test('兜底轮询首次读取不重载', () => {

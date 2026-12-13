@@ -6,10 +6,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, existsSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例串行执行：每个用例起真实 git 子进程与隔离仓库。 */
 
@@ -54,7 +55,7 @@ const BROKEN_MODULE_ERROR = /not a git repository|gitfile does not point to a va
  * @returns 父仓库路径。
  */
 function makeBrokenSubmoduleRepo(prefix, options = {}) {
-	const base = mkdtempSync(join(tmpdir(), prefix));
+	const base = tempPath(prefix);
 	temps.push(base);
 	const child = join(base, 'child');
 	git(base, 'init', '-q', '-b', 'main', child);

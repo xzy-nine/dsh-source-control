@@ -6,10 +6,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, cpSync, rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -22,7 +23,7 @@ const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
  * @returns 仓库路径与 git / 写文件辅助函数。
  */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-snap-'));
+	const repo = tempPath('gg-snap-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 	git('init', '-q', '-b', 'main');
@@ -67,26 +68,22 @@ async function makeCaller(repo) {
 	});
 }
 
-/** 请求一次工作区快照。 */
-async function snapshot(call) {
-	return call({ command: 'loadWorkingTreeSnapshot' });
-}
+/** 建一个模板仓库，各用例从它复制独立副本，省去重复的建仓子进程。 */
+const repoTemplate = makeRepo().repo;
+test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
-/**
- * 作废宿主缓存后请求一次快照。
- *
- * 快照结果在宿主有短暂 TTL，测试里两次快照之间仓库已变化，必须先作废才能读到新状态。
- *
- * @param call - 发送命令的函数。
- * @returns 快照响应。
- */
-async function freshSnapshot(call) {
-	await call({ command: 'invalidateCache' });
-	return snapshot(call);
+/** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
+function freshRepo() {
+	const repo = tempPath('gg-snap-');
+	rmSync(repo, { recursive: true, force: true });
+	cpSync(repoTemplate, repo, { recursive: true });
+	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const write = (name, content) => writeFileSync(join(repo, name), content);
+	return { repo, git, write };
 }
 
 test('贮藏契约：无贮藏时 loadRepoInfo 返回空列表且无错误', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -105,8 +102,8 @@ test('贮藏契约：无贮藏时 loadRepoInfo 返回空列表且无错误', asy
 });
 
 test('贮藏契约：链接工作树按公共目录读到主仓库的贮藏', async () => {
-	const { repo, git, write } = makeRepo();
-	const worktree = mkdtempSync(join(tmpdir(), 'gg-snap-wt-'));
+	const { repo, git, write } = freshRepo();
+	const worktree = tempPath('gg-snap-wt-');
 	rmSync(worktree, { recursive: true, force: true });
 	try {
 		write('a.txt', 'one\n');
@@ -128,7 +125,7 @@ test('贮藏契约：链接工作树按公共目录读到主仓库的贮藏', as
 });
 
 test('首屏贮藏契约：loadCommits 带 withRepoInfo 时自带仓库信息与贮藏', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -149,7 +146,7 @@ test('首屏贮藏契约：loadCommits 带 withRepoInfo 时自带仓库信息与
 });
 
 test('刷新契约：不带 withRepoInfo 时响应 repoInfo 为 null，即使仓库有贮藏', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -169,8 +166,8 @@ test('刷新契约：不带 withRepoInfo 时响应 repoInfo 为 null，即使仓
 });
 
 test('刷新契约：调用方给出远程与贮藏时提交图与首屏批逐条一致', async () => {
-	const { repo, git, write } = makeRepo();
-	const remote = mkdtempSync(join(tmpdir(), 'gg-snap-remote-'));
+	const { repo, git, write } = freshRepo();
+	const remote = tempPath('gg-snap-remote-');
 	try {
 		execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
 		write('a.txt', 'one\n');
@@ -220,7 +217,7 @@ test('刷新契约：调用方给出远程与贮藏时提交图与首屏批逐�
 });
 
 test('首屏贮藏契约：调用方给出空贮藏列表时不插入贮藏行', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -273,7 +270,7 @@ async function assertRemoteNames(call, git) {
 }
 
 test('远程名契约：只有 url 的远程', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -288,7 +285,7 @@ test('远程名契约：只有 url 的远程', async () => {
 });
 
 test('远程名契约：只有 fetch 无 url 的远程', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -306,7 +303,7 @@ test('远程名契约：只有 fetch 无 url 的远程', async () => {
 });
 
 test('远程名契约：有 url 与只有 fetch 的远程并存', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = freshRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
