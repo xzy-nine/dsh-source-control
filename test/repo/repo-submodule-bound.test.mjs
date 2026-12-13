@@ -6,8 +6,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
@@ -31,7 +31,7 @@ test.after(() => {
 const ISOLATED_HOME = process.env.DSH_SOURCE_CONTROL_HOME;
 
 /* 状态文档隔离：本文件的 discoverWorkspace 会写宿主持久化，落到隔离目录，避免动到真实 state.json。 */
-const stateHome = mkdtempSync(join(tmpdir(), 'gg-disc-home-'));
+const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 

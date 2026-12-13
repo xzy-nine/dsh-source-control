@@ -4,9 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：用例逐个改动 process.env 并真实落盘 */
 
@@ -36,7 +36,7 @@ const LOGCAT_LINE = /^\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\s+\d+\s+\d+ [VDIWE] [
  * `initLog` 只打开文件并清理，不写任何内容：文件由第一条真实日志创建。
  */
 async function freshLogger() {
-	const home = mkdtempSync(join(tmpdir(), 'dsh-log-'));
+	const home = tempPath('dsh-log-');
 	homes.push(home);
 	process.env.DSH_SOURCE_CONTROL_HOME = home;
 	const module = await import('../../lib/src/source-control/logger.js');

@@ -7,10 +7,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -19,7 +20,7 @@ const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-api-'));
+	const repo = tempPath('gg-api-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 
@@ -55,7 +56,7 @@ test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
 /** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
 function freshRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-api-merge-tmpl-'));
+	const repo = tempPath('gg-api-merge-tmpl-');
 	rmSync(repo, { recursive: true, force: true });
 	cpSync(repoTemplate, repo, { recursive: true });
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });

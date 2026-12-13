@@ -9,11 +9,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
-import { serial } from '../harness.mjs';
+import { serial, tempPath } from '../harness.mjs';
 
 const module = await importHostModule('source-control/repo-watcher.js');
 const {
@@ -71,7 +71,6 @@ function fakeScanner() {
 function setRepos(harness, root, paths) {
 	harness.repos.set(root, paths);
 }
-
 
 /**
  * 经真实路由 handler 发一条命令。
@@ -563,7 +562,7 @@ serial('新建链接工作树由子节点结构指纹发现', async () => {
 	const harness = fakeScanner();
 	const temps = [];
 	try {
-		const root = mkdtempSync(join(tmpdir(), 'gg-watch-'));
+		const root = tempPath('gg-watch-');
 		temps.push(root);
 		const repo = join(root, 'alpha');
 		mkdirSync(repo, { recursive: true });

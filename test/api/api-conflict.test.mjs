@@ -9,10 +9,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库 */
 
@@ -25,7 +26,7 @@ const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
  * @returns 仓库路径与 git 辅助函数。
  */
 function makeRepo(prefix) {
-	const repo = mkdtempSync(join(tmpdir(), prefix));
+	const repo = tempPath(prefix);
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 	const read = (name) => readFileSync(join(repo, name), 'utf8');
@@ -144,7 +145,7 @@ test.after(() => {
 
 /** 从指定冲突态模板复制出隔离仓库，返回与 makeRepo 同形的句柄。 */
 function fromTemplate(tmpl, prefix) {
-	const repo = mkdtempSync(join(tmpdir(), prefix));
+	const repo = tempPath(prefix);
 	rmSync(repo, { recursive: true, force: true });
 	cpSync(tmpl, repo, { recursive: true });
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });

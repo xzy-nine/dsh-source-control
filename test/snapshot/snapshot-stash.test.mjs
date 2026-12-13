@@ -6,10 +6,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, cpSync, rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -22,7 +23,7 @@ const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
  * @returns 仓库路径与 git / 写文件辅助函数。
  */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-snap-'));
+	const repo = tempPath('gg-snap-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 	git('init', '-q', '-b', 'main');
@@ -73,7 +74,7 @@ test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
 /** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
 function freshRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-snap-'));
+	const repo = tempPath('gg-snap-');
 	rmSync(repo, { recursive: true, force: true });
 	cpSync(repoTemplate, repo, { recursive: true });
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -102,7 +103,7 @@ test('贮藏契约：无贮藏时 loadRepoInfo 返回空列表且无错误', asy
 
 test('贮藏契约：链接工作树按公共目录读到主仓库的贮藏', async () => {
 	const { repo, git, write } = freshRepo();
-	const worktree = mkdtempSync(join(tmpdir(), 'gg-snap-wt-'));
+	const worktree = tempPath('gg-snap-wt-');
 	rmSync(worktree, { recursive: true, force: true });
 	try {
 		write('a.txt', 'one\n');
@@ -166,7 +167,7 @@ test('刷新契约：不带 withRepoInfo 时响应 repoInfo 为 null，即使仓
 
 test('刷新契约：调用方给出远程与贮藏时提交图与首屏批逐条一致', async () => {
 	const { repo, git, write } = freshRepo();
-	const remote = mkdtempSync(join(tmpdir(), 'gg-snap-remote-'));
+	const remote = tempPath('gg-snap-remote-');
 	try {
 		execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
 		write('a.txt', 'one\n');

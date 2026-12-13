@@ -8,11 +8,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：共享 spawn 计数桩，且各用例作废自己的隔离仓库缓存 */
 
@@ -64,7 +65,7 @@ function countAllGit() {
  * @returns 仓库路径与执行 git 的辅助函数。
  */
 function makeRepo(prefix) {
-	const repo = mkdtempSync(join(tmpdir(), prefix));
+	const repo = tempPath(prefix);
 	temps.push(repo);
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	git('init', '-q', '-b', 'main');
@@ -222,7 +223,7 @@ test('远程操作进行中，提交图与工作区快照照常返回', async ()
 	 * 造一个确实会挂住的网络操作：推送到一个裸仓库，其 pre-receive 钩子睡若干秒。
 	 * 不可达地址不行 —— 连接被立即拒绝时操作秒回，门控根本来不及生效。
 	 */
-	const bare = mkdtempSync(join(tmpdir(), 'gg-netgate-bare-'));
+	const bare = tempPath('gg-netgate-bare-');
 	temps.push(bare);
 	execFileSync('git', ['init', '--bare', '-q', bare], { encoding: 'utf8' });
 	const hookDir = join(bare, 'hooks');
@@ -334,7 +335,7 @@ test('仓库树批量取数的并发上限为 5', async () => {
 	const call = await makeCaller(repo);
 	// 6 个仓库各一次 for-each-ref：不限流时 6 个同时在跑，限流后只到 5。
 	const paths = Array.from({ length: 6 }, (_, index) => {
-		const dir = mkdtempSync(join(tmpdir(), 'gg-fetch-target-' + index + '-'));
+		const dir = tempPath('gg-fetch-target-' + index + '-');
 		temps.push(dir);
 		execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir, encoding: 'utf8' });
 		return dir;

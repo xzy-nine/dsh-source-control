@@ -6,10 +6,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例串行执行：每个用例起 git 或 shell 子进程与隔离目录 */
 
@@ -46,7 +47,7 @@ const skip = shell === null ? '未找到可用的 bash' : false;
  * @returns 退出码与输出。
  */
 function runHook(title) {
-	const dir = mkdtempSync(join(tmpdir(), 'gg-msg-hook-'));
+	const dir = tempPath('gg-msg-hook-');
 	const file = join(dir, 'MSG');
 	try {
 		writeFileSync(file, `${title}\n`);
@@ -67,7 +68,7 @@ function runHook(title) {
  * @returns 仓库路径、提交函数与基准提交哈希。
  */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-msgs-'));
+	const repo = tempPath('gg-msgs-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
 	git('init', '-q', '-b', 'main');
 	git('config', 'user.email', 'm@example.com');

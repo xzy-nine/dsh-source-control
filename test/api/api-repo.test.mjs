@@ -7,8 +7,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
@@ -20,7 +20,7 @@ const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-api-'));
+	const repo = tempPath('gg-api-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 
@@ -56,7 +56,7 @@ test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
 /** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
 function freshRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-api-repo-tmpl-'));
+	const repo = tempPath('gg-api-repo-tmpl-');
 	rmSync(repo, { recursive: true, force: true });
 	cpSync(repoTemplate, repo, { recursive: true });
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -212,7 +212,7 @@ test('重置三种模式与丢弃全部', async () => {
 
 test('贮藏改动与推送上游', async () => {
 	const { repo, git } = freshRepo();
-	const remote = mkdtempSync(join(tmpdir(), 'gg-remote-'));
+	const remote = tempPath('gg-remote-');
 	try {
 		const call = await makeCaller(repo);
 		writeFileSync(join(repo, 'renamed.txt'), 'changed');
@@ -286,7 +286,7 @@ test('提交对比与两提交文件差异', async () => {
 
 test('被别的工作树检出的分支照常出现在提交图上，并回投占用名单', async () => {
 	const { repo, git } = freshRepo();
-	const worktreePath = mkdtempSync(join(tmpdir(), 'gg-api-wt-'));
+	const worktreePath = tempPath('gg-api-wt-');
 	try {
 		git('branch', 'linked');
 		git('worktree', 'add', '-q', worktreePath, 'linked');

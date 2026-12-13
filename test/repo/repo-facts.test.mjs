@@ -7,12 +7,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
+
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：用例替换 fs 读接口并靠真实时钟越过 TTL */
 
@@ -62,7 +63,7 @@ function countOf(list, suffix) {
  * @returns 仓库路径与执行 git 的辅助函数。
  */
 function makeRepo(prefix) {
-	const repo = mkdtempSync(join(tmpdir(), prefix));
+	const repo = tempPath(prefix);
 	temps.push(repo);
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	git('init', '-q', '-b', 'main');
@@ -174,7 +175,7 @@ test('有效期归零等于关闭缓存', async () => {
 });
 
 test('未命中仓库的结果同样进缓存', async () => {
-	const dir = mkdtempSync(join(tmpdir(), 'gg-facts-none-'));
+	const dir = tempPath('gg-facts-none-');
 	temps.push(dir);
 	facts.setRepoFactsTtlForTest(10_000);
 	facts.clearRepoFacts();

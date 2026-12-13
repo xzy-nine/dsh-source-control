@@ -8,8 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
@@ -56,7 +56,7 @@ function removeTemp(dir) {
 
 /** 建一个已配置身份的隔离仓库。 */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-refresh-'));
+	const repo = tempPath('gg-refresh-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, text) => writeFileSync(join(repo, name), text);
 	git('init', '-q', '-b', 'main');
@@ -68,7 +68,7 @@ function makeRepo() {
 const repoTemplate = makeRepo().repo;
 test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 function freshRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-tmpl-'));
+	const repo = tempPath('gg-tmpl-');
 	rmSync(repo, { recursive: true, force: true });
 	cpSync(repoTemplate, repo, { recursive: true });
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -181,7 +181,7 @@ function deriveEntries(git) {
 
 test('提交集合与顺序由 git log 独立推导，标记与伪提交符合契约', async () => {
 	const { repo, git, write } = freshRepo();
-	const remote = mkdtempSync(join(tmpdir(), 'gg-refresh-remote-'));
+	const remote = tempPath('gg-refresh-remote-');
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');

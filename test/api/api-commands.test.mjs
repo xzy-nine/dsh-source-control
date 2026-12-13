@@ -7,8 +7,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
@@ -27,7 +27,7 @@ test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
 /** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
 function freshRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-api-'));
+	const repo = tempPath('gg-api-');
 	rmSync(repo, { recursive: true, force: true });
 	cpSync(repoTemplate, repo, { recursive: true });
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -52,7 +52,7 @@ function writeHook(directory, name, content) {
 
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-api-'));
+	const repo = tempPath('gg-api-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 
@@ -119,7 +119,7 @@ async function makeCaller(repo) {
 }
 
 test('初始化仓库：在空工作区根建仓库，重复执行是无改动的再初始化', async () => {
-	const dir = mkdtempSync(join(tmpdir(), 'gg-api-init-'));
+	const dir = tempPath('gg-api-init-');
 	try {
 		const call = await makeCaller(dir);
 		const created = await call({ command: 'initRepository' });
@@ -238,7 +238,6 @@ test('提交详情：普通、根、重命名、工作区与贮藏', async () =>
 		rmSync(repo, { recursive: true, force: true });
 	}
 });
-
 
 test('分支、标签、贮藏与远程的写操作', async () => {
 	const { repo } = freshRepo();
@@ -405,7 +404,7 @@ test('钩子探测：默认钩子目录与 core.hooksPath 都识别，未激活�
 		assert.equal(both.push, true, 'pre-push 视为推送钩子');
 
 		// core.hooksPath 指向别处时以它为准：该目录为空即两个都未激活。
-		const elsewhere = mkdtempSync(join(tmpdir(), 'gg-hooks-'));
+		const elsewhere = tempPath('gg-hooks-');
 		execFileSync('git', ['config', 'core.hooksPath', elsewhere], { cwd: repo, encoding: 'utf8' });
 		// 该取值由宿主缓存 60s，外部进程改配置不产生写事件；这里显式作废一次以读到新值。
 		assert.equal((await call({ command: 'invalidateCache' })).error, null);
@@ -421,7 +420,7 @@ test('钩子探测：默认钩子目录与 core.hooksPath 都识别，未激活�
 
 test('推送：上游分支名与本地不同名时按显式目标推送', async () => {
 	const { repo, git } = freshRepo();
-	const remote = mkdtempSync(join(tmpdir(), 'gg-push-target-'));
+	const remote = tempPath('gg-push-target-');
 	try {
 		execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
 		git('remote', 'add', 'origin', remote);
@@ -476,7 +475,7 @@ test('提交与推送：skipHooks 传 --no-verify，未传时照常运行钩子'
 		assert.equal(typeof skipped.hash, 'string');
 
 		// 推送侧的 --no-verify：用拒绝一切的 pre-push 验证同一个开关。
-		const remote = mkdtempSync(join(tmpdir(), 'gg-hooks-remote-'));
+		const remote = tempPath('gg-hooks-remote-');
 		try {
 			execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
 			git('remote', 'add', 'origin', remote);

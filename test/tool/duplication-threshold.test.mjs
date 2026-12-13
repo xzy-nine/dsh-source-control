@@ -6,9 +6,10 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+
 import { join } from 'node:path';
+import { tempPath } from '../harness.mjs';
 import { EXPECTED_MIN_LINES, MIN_LINES, scanClones } from '../../scripts/duplication-scan.mjs';
 
 /* 本文件串行：每个用例建隔离目录并起一次 jscpd 扫描。 */
@@ -28,7 +29,7 @@ test.after(() => {
  * @returns 扫描目录。
  */
 function makePair(unique, lines) {
-	const dir = mkdtempSync(join(tmpdir(), `gg-dup-${unique}-`));
+	const dir = tempPath(`gg-dup-${unique}-`);
 	temps.push(dir);
 	mkdirSync(dir, { recursive: true });
 	const body = ['export function alpha(a: number, b: number, c: number): number {'];

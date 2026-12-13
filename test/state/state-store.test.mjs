@@ -9,10 +9,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tempPath } from '../harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const statePath = join(root, 'lib', 'src', 'source-control', 'state-store.js');
@@ -28,7 +29,7 @@ test.after(() => { for (const dir of temps) { try { rmSync(dir, { recursive: tru
  * @returns 模块导出与 home 路径。
  */
 async function freshState(json) {
-	const home = mkdtempSync(join(tmpdir(), 'dsh-state-'));
+	const home = tempPath('dsh-state-');
 	temps.push(home);
 	process.env.DSH_SOURCE_CONTROL_HOME = home;
 	if (json !== undefined) writeFileSync(join(home, 'state.json'), json);

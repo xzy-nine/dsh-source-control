@@ -7,10 +7,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
+import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -22,7 +23,7 @@ const { parseStatusSnapshot } = await importHostModule('source-control/working-t
  * @returns 仓库路径与执行 git 的辅助函数。
  */
 function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-snapshot-'));
+	const repo = tempPath('gg-snapshot-');
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 	git('init', '-q', '-b', 'main');
@@ -158,7 +159,7 @@ test('尚无提交时分支仍可取，未跟踪文件照常列出', () => {
 
 test('有上游时给出上游名与领先落后数', () => {
 	const { repo, git, write } = makeRepo();
-	const remote = mkdtempSync(join(tmpdir(), 'gg-snapshot-remote-'));
+	const remote = tempPath('gg-snapshot-remote-');
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -183,7 +184,7 @@ test('有上游时给出上游名与领先落后数', () => {
 
 test('上游引用被删除时按无上游处理', () => {
 	const { repo, git, write } = makeRepo();
-	const remote = mkdtempSync(join(tmpdir(), 'gg-snapshot-remote-'));
+	const remote = tempPath('gg-snapshot-remote-');
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
