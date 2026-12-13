@@ -16,6 +16,7 @@ import { discoverWorkspace, primeCachedWorkspaces } from './source-control/repo-
 import { setRepositoryScan } from './source-control/repo-watcher.js';
 import { openStateStore, pruneWorkspaces, stateDomainFailure } from './source-control/state-store.js';
 import { installHostCapabilities } from './source-control/host-runtime.js';
+import { installLogBridge } from './source-control/log-bridge.js';
 import { initLog, logError, logInfo, logRoot, logWarn } from './source-control/logger.js';
 
 export const name = 'source-control';
@@ -60,6 +61,8 @@ export function apply(ctx: Context, config: Partial<DevGitGraphPluginConfig> = {
 	}
 
 	ctx.inject(['webServer'], (host) => {
+		// 日志进 DSH 统一通道：本插件的记录同时到达宿主已注册的其他 exporter，写文件仍走本插件管线。
+		const uninstallLogBridge = installLogBridge(ctx);
 		const webServer = (host as unknown as { webServer: GgRouteContext }).webServer;
 		/*
 		 * 宿主能力：子进程、文件读取与目录监视均由宿主能力注入接口提供。缺一项即抛错让装载失败——插件没有原生
@@ -96,6 +99,7 @@ export function apply(ctx: Context, config: Partial<DevGitGraphPluginConfig> = {
 
 		(ctx.on as (event: string, cb: () => void) => void)('dispose', () => {
 			logInfo('source-control', '源代码管理插件正在卸载，关闭已注册的路由与事件流');
+			uninstallLogBridge();
 			for (const d of disposers) d();
 		});
 	});

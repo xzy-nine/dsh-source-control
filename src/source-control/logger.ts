@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { pluginHome } from './dsh-home.js';
 import { formatLogLines, type LogLevel } from './log-format.js';
 import { createCoalesceTimer } from '../shared/coalesce-timer.js';
+import { emitToChannel } from './log-bridge.js';
 
 export type { LogLevel };
 import {
@@ -24,6 +25,15 @@ const LEVEL_RANK: Record<LogLevel, number> = { V: 0, D: 1, I: 2, W: 3, E: 4 };
 
 /** 当前生效的级别门控；低于此级别的日志不落盘。 */
 let levelThreshold = LEVEL_RANK.I;
+
+/** 当前生效的保留天数；由 `apply` 从插件配置写入。 */
+let retentionDays = LOG_RETENTION_DAYS;
+
+/** 当前生效的日文件夹体积上限（字节）。 */
+let dayLimitBytes = DAY_FOLDER_LIMIT_BYTES;
+
+/** 当前生效的单份文件字符上限。 */
+let fileCharLimit = LOG_FILE_CHAR_LIMIT;
 
 /** 写入合并窗口（毫秒）。 */
 const FLUSH_DELAY_MS = 250;
@@ -158,7 +168,7 @@ function splitFile(now: Date): void {
 	const next = join(dayDir ?? logRoot(), logFileName(at));
 	// 分片可能落到尚未创建的目录（日文件夹按启动时刻建立，跨日分片时目标目录还不存在）。
 	try { mkdirSync(dirname(next), { recursive: true }); } catch { /* 写失败由 writeLine 吞掉 */ }
-	const tail = markLine(now, `单份日志达到 ${String(LOG_FILE_CHAR_LIMIT)} 字符上限，在此分片，续见 ${fileNameOf(next)}`);
+	const tail = markLine(now, `单份日志达到 ${String(fileCharLimit)} 字符上限，在此分片，续见 ${fileNameOf(next)}`);
 	writeLine(tail);
 	filePath = next;
 	const head = markLine(now, `接上一份 ${from}`);
@@ -187,6 +197,9 @@ function schedule(): void {
 /**
  * 写一条日志。
  *
+ * 记录先交给统一通道（`./log-bridge.ts`），再由通道的 exporter 回到 {@link writeRecord} 落盘；
+ * 通道未安装时直接落盘。两条路径都不会写出第二份。
+ *
  * @param level - 级别。
  * @param tag - 标签。
  * @param message - 消息正文。
@@ -195,13 +208,29 @@ function schedule(): void {
 export function log(level: LogLevel, tag: string, message: string, time?: Date): void {
 	if (LEVEL_RANK[level] < levelThreshold) return;
 	const now = time ?? new Date();
+	if (emitToChannel(level, tag, message, now)) return;
+	writeRecord(level, tag, message, now);
+}
+
+/**
+ * 把一条记录写进当前日志文件。
+ *
+ * 级别门控在调用方，本函数只负责格式、分片与缓冲。
+ *
+ * @param level - 级别。
+ * @param tag - 标签。
+ * @param message - 消息正文。
+ * @param time - 记录时刻。
+ */
+export function writeRecord(level: LogLevel, tag: string, message: string, time: Date): void {
+	const now = time;
 	if (filePath === null) openFile(now);
 	const text = message.length > MAX_MESSAGE_CHARS ? `${message.slice(0, MAX_MESSAGE_CHARS)}…` : message;
 	const lines = formatLogLines({ time: now, pid: process.pid, tid: 0, level, tag, message: text });
 	// 分片按字符计（评论侧的限制也是字符）：这份文件再写会越限就在此刻另起一份。
 	let added = 0;
 	for (const line of lines) added += line.length + 1;
-	if (fileChars > 0 && fileChars + added > LOG_FILE_CHAR_LIMIT) {
+	if (fileChars > 0 && fileChars + added > fileCharLimit) {
 		splitFile(now);
 	}
 	for (const line of lines) buffer.push(line);
@@ -341,28 +370,49 @@ export function cleanLogs(now: Date = new Date()): void {
 		return;
 	}
 	cleanOutbox();
-	const expired = planExpiredDayFolders(names, now, LOG_RETENTION_DAYS);
+	const expired = planExpiredDayFolders(names, now, retentionDays);
 	for (const name of expired) {
 		try { rmSync(join(root, name), { recursive: true, force: true }); } catch { /* 占用中的目录留待下次 */ }
 	}
-	if (expired.length > 0) logInfo('logs', `清理超出保留期（${String(LOG_RETENTION_DAYS)} 天）的日文件夹，共删除 ${String(expired.length)} 个：${expired.join('、')}`);
+	if (expired.length > 0) logInfo('logs', `清理超出保留期（${String(retentionDays)} 天）的日文件夹，共删除 ${String(expired.length)} 个：${expired.join('、')}`);
 	const current = dayDir;
 	if (current === null) return;
 	const currentName = current;
 	const keep = filePath === null ? [] : [filePath.split(/[\\/]/).pop() ?? ''];
-	const evicted = planDayEvictions(listDayFiles(currentName), DAY_FOLDER_LIMIT_BYTES, keep);
+	const evicted = planDayEvictions(listDayFiles(currentName), dayLimitBytes, keep);
 	for (const name of evicted) {
 		try { rmSync(join(currentName, name), { force: true }); } catch { /* 单个文件删不掉时跳过 */ }
 	}
-	if (evicted.length > 0) logInfo('logs', `当日日志体积超出 ${String(DAY_FOLDER_LIMIT_BYTES / (1024 * 1024))} MB 上限，按启动先后淘汰 ${String(evicted.length)} 个较旧的文件：${evicted.join('、')}`);
+	if (evicted.length > 0) logInfo('logs', `当日日志体积超出 ${String(dayLimitBytes / (1024 * 1024))} MB 上限，按启动先后淘汰 ${String(evicted.length)} 个较旧的文件：${evicted.join('、')}`);
+}
+
+/** 日志策略的可配置面。 */
+export interface LogPolicy {
+	/** 级别门槛。 */
+	readonly level: LogLevel;
+	/** 保留天数（含当天）。 */
+	readonly retentionDays: number;
+	/** 单个日文件夹的体积上限（字节）。 */
+	readonly dayLimitBytes: number;
+	/** 单份文件的字符上限。 */
+	readonly fileCharLimit: number;
 }
 
 /**
- * 初始化日志：打开该次启动的文件并做一次清理。
+ * 初始化日志：应用日志策略，打开该次启动的文件并做一次清理。
  *
+ * `DSH_SOURCE_CONTROL_LOG_LEVEL` 覆盖配置给出的级别。
+ *
+ * @param policy - 日志策略；省略时用内置默认值。
  * @returns 本次启动的日志文件路径。
  */
-export function initLog(): string {
+export function initLog(policy?: LogPolicy): string {
+	if (policy !== undefined) {
+		levelThreshold = LEVEL_RANK[policy.level];
+		retentionDays = policy.retentionDays;
+		dayLimitBytes = policy.dayLimitBytes;
+		fileCharLimit = policy.fileCharLimit;
+	}
 	const envLevel = process.env.DSH_SOURCE_CONTROL_LOG_LEVEL;
 	if (envLevel !== undefined && envLevel in LEVEL_RANK) levelThreshold = LEVEL_RANK[envLevel as LogLevel];
 	const now = new Date();
@@ -382,4 +432,7 @@ export function resetLogStateForTests(): void {
 	fileChars = 0;
 	buffer = [];
 	levelThreshold = LEVEL_RANK.I;
+	retentionDays = LOG_RETENTION_DAYS;
+	dayLimitBytes = DAY_FOLDER_LIMIT_BYTES;
+	fileCharLimit = LOG_FILE_CHAR_LIMIT;
 }
