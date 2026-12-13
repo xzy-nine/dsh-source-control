@@ -23,6 +23,7 @@ import { errorText } from '../shared/error-text.js';
 import { createListenerSet, subscribeIn } from '../shared/listener-set.js';
 import { join } from 'node:path';
 import { logDebug, logInfo } from './logger.js';
+import type { DebugWorkspace } from '../shared/debug-info.js';
 import { nodeId } from './repo-node.js';
 import { listDirAt, statAt } from './host-runtime.js';
 import { repoLayout } from './repo-facts.js';
@@ -721,6 +722,20 @@ export async function noteSessionIdle(): Promise<void> {
  */
 export function noteContextTouch(path: string): void {
 	repoOwningOrNull(path, (repo) => { scheduleRepo(nodeId(repo), repo); });
+}
+
+
+/**
+ * 读取当前被监视的工作区。
+ *
+ * @returns 每个工作区根的活跃状态与上次扫描到的仓库。
+ */
+export function workspaceRuntimeInfo(): DebugWorkspace[] {
+	const out: DebugWorkspace[] = [];
+	for (const [key, root] of registeredWorkspaces()) {
+		out.push({ root, active: isWorkspaceActive(root), repos: workspaceSnapshots.get(key) ?? [] });
+	}
+	return out;
 }
 
 /**

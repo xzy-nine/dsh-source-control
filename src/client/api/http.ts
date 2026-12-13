@@ -2,6 +2,7 @@
  * 宿主 API 传输层：统一构造 POST 请求、解析响应并把错误文本转成异常。
  */
 import { errorText } from '../../shared/error-text.ts';
+import { stringListOf } from '../../shared/record-list.ts';
 
 /** API 路由，与宿主注册的路径一致。 */
 export const API_PATH = '/dsh-source-control/gg/api';
@@ -32,7 +33,7 @@ export function setApiFailureReporter(reporter: ApiFailureReporter | undefined):
  * @returns 只含字符串的数组。
  */
 export function stringsOf(value: unknown): string[] {
-	return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+	return stringListOf(value);
 }
 
 /**
@@ -135,6 +136,26 @@ export async function callApiRaw(cwd: string, message: Record<string, unknown>, 
  */
 export function throwIfError(error: string | null, describe: (error: string) => string = (text) => text): void {
 	if (error !== null) throw new Error(describe(error));
+}
+
+/**
+ * 发一条命令，失败时抛出。
+ *
+ * 命令级的失败放在 `error` 字段里回投，HTTP 层仍是 200；调用方多数只要「成功就拿到载荷、失败就抛」，
+ * 这一层把两段固定写法收成一句。
+ *
+ * @param cwd - 会话工作区路径；未知时传空串。
+ * @param message - 请求体。
+ * @param signal - 中止信号。
+ * @returns 响应载荷。
+ */
+export async function requireApi(
+	cwd: string, message: Record<string, unknown>, signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+	const payload = await callApi(cwd, message, signal);
+	const error = commandError(payload);
+	if (error !== null) throw new Error(error);
+	return payload;
 }
 
 /**

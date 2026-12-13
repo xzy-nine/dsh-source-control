@@ -10,6 +10,7 @@
  */
 import { logDebug } from './logger.js';
 import { errorText } from '../shared/error-text.js';
+import type { DebugChildren } from '../shared/debug-info.js';
 
 /** 子进程收集输出的默认内存上限（字节）；超出时按宿主约定保留尾部并标记截断。 */
 const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -83,6 +84,15 @@ export interface CollectResult {
 /** 已装载的宿主能力。 */
 let installedFs: FsLike | undefined;
 let installedSubprocess: SubprocessLike | undefined;
+
+/**
+ * 在跑的子进程记账：命令名与启动时刻。
+ *
+ * 只登记计数与时刻，不存句柄：运行态展示读它，终止仍走 {@link liveHandles}，两者各管一件事。
+ */
+const runningByCommand = new Map<string, number>();
+/** 每个在跑子进程的启动时刻，与 `runningByCommand` 同增同减。 */
+const runningStartTimes: number[] = [];
 
 /** 在跑的受管子进程；宿主退出时逐个终止。 */
 const liveHandles = new Set<{ terminate(): void }>();
@@ -236,6 +246,34 @@ export function terminateAllChildren(): void {
 		}
 	}
 	liveHandles.clear();
+	runningByCommand.clear();
+	runningStartTimes.length = 0;
+}
+
+/// 记一次子进程结束。
+function releaseRunningCount(command: string): void {
+	const count = runningByCommand.get(command);
+	if (count !== undefined) {
+		if (count <= 1) runningByCommand.delete(command);
+		else runningByCommand.set(command, count - 1);
+	}
+	if (runningStartTimes.length > 0) runningStartTimes.shift();
+}
+
+/**
+ * 读取子进程运行态。
+ *
+ * @returns 在跑总数、分组计数与最长时长。
+ */
+export function childRuntimeStats(): DebugChildren {
+	const groups = [...runningByCommand].map(([command, count]) => ({ command, count }));
+	groups.sort((a, b) => b.count - a.count || a.command.localeCompare(b.command));
+	const earliest = runningStartTimes.length === 0 ? null : Math.min(...runningStartTimes);
+	return {
+		total: groups.reduce((sum, group) => sum + group.count, 0),
+		groups,
+		longestMs: earliest === null ? null : Date.now() - earliest,
+	};
 }
 
 /**
@@ -298,6 +336,8 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 		return failedResult(error);
 	}
 	liveHandles.add(handle);
+	runningByCommand.set(spec.command, (runningByCommand.get(spec.command) ?? 0) + 1);
+	runningStartTimes.push(Date.now());
 	let registered: Set<{ terminate(): void }> | undefined;
 	if (spec.cancelKey !== undefined) {
 		registered = cancellable.get(spec.cancelKey);
@@ -332,6 +372,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 		if (timer !== undefined) clearTimeout(timer);
 		external?.removeEventListener('abort', onExternalAbort);
 		liveHandles.delete(handle);
+		releaseRunningCount(spec.command);
 		if (registered !== undefined) {
 			registered.delete(handle);
 			if (registered.size === 0) {

@@ -17,6 +17,7 @@ import type { WorkingTreeSnapshot } from './working-tree.js';
 import type { CommitNode, RepoInfo } from './git-types.js';
 import { LruMap, TRIM_RATIO } from '../shared/lru-map.js';
 import { logDebug } from './logger.js';
+import type { DebugCache } from '../shared/debug-info.js';
 
 /** 缓存值：提交图窗口。 */
 export interface CachedGraph {
@@ -437,6 +438,23 @@ export function invalidateRepo(repo: string): void {
 	for (const cached of [...oversized]) {
 		if (cached === key || key.startsWith(`${cached}/`) || cached.startsWith(`${key}/`)) oversized.delete(cached);
 	}
+}
+
+/**
+ * 读取各层缓存的占用。
+ *
+ * @returns 四个存储的条目数与上限，另附已判定为超大的仓库数。
+ */
+export function cacheUsage(): DebugCache {
+	return {
+		stores: [
+			{ name: '提交图窗口', size: graphs.size, limit: graphs.limit },
+			{ name: '仓库信息', size: repoInfos.size, limit: repoInfos.limit },
+			{ name: '工作区快照', size: snapshots.size, limit: snapshots.limit },
+			{ name: '钩子路径', size: hooksPaths.size, limit: hooksPaths.limit },
+		],
+		oversized: oversized.size,
+	};
 }
 
 /**

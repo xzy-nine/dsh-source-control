@@ -36,7 +36,7 @@ import { handleMiscCommand } from './api/misc.js';
  * 不要求会话仓库的命令：日志位置、反馈与客户端日志与仓库无关，工作区声明也不带仓库
  * （会话全部隐藏时客户端发的是空声明，`repo` 为空）。
  */
-const REPO_FREE_COMMANDS: ReadonlySet<string> = new Set(['feedbackInfo', 'submitFeedback', 'logEvent', 'setActiveWorkspaces']);
+const REPO_FREE_COMMANDS: ReadonlySet<string> = new Set(['debugInfo', 'feedbackInfo', 'submitFeedback', 'logEvent', 'setActiveWorkspaces']);
 
 /*
  * 并发请求合并：同一仓库、同一命令、同一参数的请求同时到达时只执行一轮，其余等它的结果。

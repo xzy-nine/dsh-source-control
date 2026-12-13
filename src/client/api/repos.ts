@@ -6,7 +6,7 @@ import type { WorkingTreeStateFields } from '../../shared/working-tree-state.ts'
 import type { Commit, RefItem, Remote, RepoNode, RepoSync, WorkingTreeEntry } from '../shared/types.ts';
 import type { StashEntry } from '../../shared/stash.ts';
 import { recordListOf } from '../../shared/record-list.ts';
-import { callApi, commandError } from './http.ts';
+import { callApi, requireApi } from './http.ts';
 
 /**
  * 给一条请求体附上刷新编号。
@@ -175,17 +175,15 @@ export interface WorkingTreeSnapshot extends WorkingTreeStateFields {
  * @returns 变更条目与分支、上游、领先/落后数与停下的操作。
  */
 export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal, noCache = false, refreshId?: number, fresh = false): Promise<WorkingTreeSnapshot> {
-	const payload = await callApi(cwd, withRefreshId(
-		withFresh({ command: 'loadWorkingTreeSnapshot', noCache }, fresh),
-		refreshId,
-	), signal);
 	/*
 	 * 快照命令把「仓库可用但工作区读不出来」放在 error 里回投（空条目 + 错误文本），
 	 * 而不是非 2xx：这类结果按失败抛出，否则界面会把空条目当成「没有改动」，刷新的相位也
 	 * 收不回来。非仓库路径回的是空快照且 error 为 null，不受影响。
 	 */
-	const error = commandError(payload);
-	if (error !== null) throw new Error(error);
+	const payload = await requireApi(cwd, withRefreshId(
+		withFresh({ command: 'loadWorkingTreeSnapshot', noCache }, fresh),
+		refreshId,
+	), signal);
 	return {
 		entries: (Array.isArray(payload.entries) ? payload.entries : []) as WorkingTreeEntry[],
 		head: typeof payload.head === 'string' ? payload.head : null,

@@ -4,8 +4,16 @@
  * 与子进程无关，只约束提交节奏；批量取数用它摊平一次下发的全部路径。
  */
 
-/** 限流器的执行形态。 */
-export type Limiter = <T>(task: () => Promise<T>) => Promise<T>;
+/** 限流器的当前占用。 */
+export interface LimiterStats {
+	/** 已占用额度、正在执行的任务数。 */
+	readonly running: number;
+	/** 排队等待额度的任务数。 */
+	readonly waiting: number;
+}
+
+/** 限流器的执行形态；`stats` 供运行态展示读取当前占用。 */
+export type Limiter = (<T>(task: () => Promise<T>) => Promise<T>) & { readonly stats: () => LimiterStats };
 
 /**
  * 创建一个并发上限执行器。
@@ -26,7 +34,7 @@ export function createLimiter(max: number): Limiter {
 		if (resume !== undefined) { resume(); return; }
 		running -= 1;
 	};
-	return async <T>(task: () => Promise<T>): Promise<T> => {
+	const limiter = async <T>(task: () => Promise<T>): Promise<T> => {
 		if (running >= limit) await new Promise<void>((resolve) => { waiting.push(resolve); });
 		else running += 1;
 		try {
@@ -35,4 +43,5 @@ export function createLimiter(max: number): Limiter {
 			release();
 		}
 	};
+	return Object.assign(limiter, { stats: (): LimiterStats => ({ running, waiting: waiting.length }) });
 }
