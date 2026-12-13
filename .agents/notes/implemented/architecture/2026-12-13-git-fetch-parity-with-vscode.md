@@ -55,7 +55,7 @@ Status: implemented
 
 **代价**：
 
-- 组合输出的解析耦合了 git 的输出形状：`--raw` 与 `--numstat` 的交错顺序、正文之后的换行前缀都要按实测形状处理，git 改版时首当其冲。锁住它的是 `test/api/api-commands.test.mjs` 与 `test/git/fetch-path.test.mjs` 里的 `commitDetails` 用例：普通提交、根提交、重命名、工作区与贮藏五种形态各取一次，断言详情字段与改动列表的形状和文件数；`parseLogWithChanges` 本身没有独立的对照测试。
+- 组合输出的解析耦合了 git 的输出形状：`--raw` 与 `--numstat` 的交错顺序、正文之后的换行前缀都要按实测形状处理，git 改版时首当其冲。锁住它的是 `test/api/api-commands.test.mjs` 与 `test/git/fetch-path.test.mjs` 里的 `commitDetails` 用例，覆盖普通提交、根提交与重命名三种形态：前者断言正文、改动列表非空与重命名的新旧路径，后者断言改动条数与进程数。工作区详情走 `getUncommittedDetails`（`status` 加两侧 `diff`），不经过这个组合解析器；贮藏详情只断言 `commitDetails` 非空，没有检查改动列表；`parseLogWithChanges` 本身没有独立的对照测试。
 - `cat-file --batch` 的字节切片不能靠字符串长度，二进制文件的内容同样走这条路径（差异页在此之前已按 `binary` 标记跳过渲染）。
 - `fresh` 让取数命令带上写语义（作废），命令分类上仍按只读处理：作废只影响本进程的缓存。
 - `loadWorkingTree` 删除后，客户端只有一条读工作区的路径，快照解析成为唯一实现，其对照只能靠 `git status` 的原始输出。
@@ -63,7 +63,7 @@ Status: implemented
 ## Testing
 
 - `test/git/git-parse.test.mjs`：`parseScopedConfigList` 的作用域分流与覆盖顺序（`local` 只收 `local`，`worktree` 只进合并表）。
-- `test/api/api-commands.test.mjs` 与 `test/git/fetch-path.test.mjs`：`commitDetails` 在普通、根、重命名、工作区与贮藏五种形态下返回详情字段与改动列表；后者另有进程数断言。`parseLogWithChanges` 没有独立的对照测试。
+- `test/api/api-commands.test.mjs` 与 `test/git/fetch-path.test.mjs`：`commitDetails` 在普通、根与重命名三种形态下返回详情字段与改动列表，后者另有改动条数与进程数断言。工作区详情由 `getUncommittedDetails` 单独生成，贮藏详情只断言非空；`parseLogWithChanges` 没有独立的对照测试。
 - `test/git/fetch-path.test.mjs`：提交详情 1 进程、仓库配置 1 进程、所属分支 1 进程、单文件差异 3 进程（含未合并探测）；把任一实现改回逐条命令即变红。
 - `test/api/file-diff-content.test.mjs`：根提交不再起 `show`，旧侧空、hunk 仍在。
 - `test/refresh/refresh-contract.test.mjs`：主动刷新不再发 `invalidateCache`，`loadCommits` 带 `fresh`；对账刷新两者都不带。
