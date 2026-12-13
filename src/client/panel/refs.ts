@@ -351,7 +351,7 @@ export function sortRefs(
 		if (base !== null && ref.name === base) return 3;
 		return ref.type === 'branch' || ref.type === 'remote' ? 4 : 99;
 	};
-	return [...refs].sort((a, b) => rank(a) - rank(b));
+	return refs.toSorted((a, b) => rank(a) - rank(b));
 }
 
 /**

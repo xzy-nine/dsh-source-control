@@ -39,7 +39,7 @@ const bundled = await build({
 	bundle: true,
 	format: 'cjs',
 	platform: 'browser',
-	target: ['chrome100'],
+	target: ['chrome110'],
 	jsx: 'automatic',
 	charset: 'utf8',
 	loader: { '.svg': 'text', '.css': 'local-css' },
