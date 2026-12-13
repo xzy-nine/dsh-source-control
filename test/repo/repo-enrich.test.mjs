@@ -12,6 +12,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
 import { createRepoFixture } from '../helpers/repo-fixture.mjs';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -37,7 +38,7 @@ const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-const { makeTemp, makeBareRepoAt } = createRepoFixture(temps, statePath);
+const { makeTemp, makeBareRepoAt } = createRepoFixture(temps);
 
 /** 仓库模板：一次建好仓库，用例按下标克隆到原位，断言与目录布局不变。 */
 const repoTemplate = makeTemp('gg-enrich-tmpl-');
@@ -126,33 +127,10 @@ test('loadReposSync：单个仓库失败以空值兜底', async () => {
 });
 
 test('loadReposSync 命令：经真实路由 handler 的空列表与多仓库', async () => {
-	const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-	const routes = new Map();
-	registerGgRoutes({
-		register(spec) {
-			routes.set(spec.path, spec.handler);
-			return () => {};
-		},
-	});
-	const handler = routes.get('/dsh-source-control/gg/api');
-	const call = (message) => new Promise((resolve, reject) => {
-		const body = JSON.stringify(message);
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = {
-			writeHead() {},
-			end(text) {
-				try { resolve(JSON.parse(text)); } catch { reject(new Error(`非 JSON 响应：${text}`)); }
-			},
-		};
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
+	const fake = fakeConnection();
+	registerGgRoutes(fake.connection);
+	const call = (message) => callCommand(fake, API_CHANNEL, message);
 
 	const rootDir = makeTemp('gg-sync-cmd-');
 	const repoA = cloneBareRepoAt(rootDir, 'Alpha-Repo');

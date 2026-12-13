@@ -10,11 +10,12 @@
  * 本模块不依赖 React 与其它客户端模块，可直接单测。
  */
 import { readStreamText } from './stream.ts';
+import { routeUrl } from './http.ts';
 import { errorText } from '../../shared/error-text.ts';
 import { logClient } from './log.ts';
 
-/** 事件流地址。 */
-const EVENTS_PATH = '/dsh-source-control/gg/events';
+/** 事件流地址，文档相对形式。 */
+const EVENTS_PATH = 'api/source-control/events';
 
 /** 首次重连延迟（毫秒）。 */
 const RECONNECT_MIN_MS = 1000;
@@ -180,7 +181,7 @@ export function subscribeRepositoryWrites(options: RepositoryWriteStreamOptions)
 		if (isDisposed()) return;
 		controller = new AbortController();
 		try {
-			const response = await fetch(EVENTS_PATH, {
+			const response = await fetch(routeUrl(EVENTS_PATH), {
 				method: 'GET',
 				headers: { accept: 'text/event-stream' },
 				signal: controller.signal,

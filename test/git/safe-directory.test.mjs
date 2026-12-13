@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { unsafeRepositoryOf } from '../../src/shared/safe-directory.ts';
 import { tempPath } from '../harness.mjs';
 import { importHostModule } from '../lib-import.mjs';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 
 /* 本文件的用例必须串行执行：写入全局配置与起真实 git 子进程都按进程隔离 */
 
@@ -120,23 +121,10 @@ test('addSafeDirectory 写入全局 safe.directory', async () => {
 test('addSafeDirectory 命令经路由可用', async () => {
 	const repo = tempPath('gg-safe-repo-');
 	temps.push(repo);
-	const { registerGgRoutes } = await importHostModule('source-control/routes.js');
-	const routes = new Map();
-	registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } });
-	const handler = routes.get('/dsh-source-control/gg/api');
-	const call = (message) => new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = { writeHead() {}, end(text) { try { resolve(JSON.parse(text)); } catch (error) { reject(error); } } };
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	const { registerGgRoutes, API_CHANNEL } = await importHostModule('source-control/routes.js');
+	const fake = fakeConnection();
+	registerGgRoutes(fake.connection);
+	const call = (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
 	const directory = 'E:/gamedata/AutoGAME/MihoyoBBSTools2';
 	const result = await call({ command: 'addSafeDirectory', directory });
 	assert.equal(result.error, null);

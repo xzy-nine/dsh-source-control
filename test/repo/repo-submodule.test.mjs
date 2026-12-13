@@ -58,7 +58,7 @@ function restoreModuleStubs() {
 	syncBuiltinESMExports();
 }
 
-const { makeTemp, gitIn, makeRepoAt, makeTree, submodulesOf, worktreesOf, shapeOf, makeMixedTree } = createRepoFixture(temps, statePath);
+const { makeTemp, gitIn, makeRepoAt, makeTree, submodulesOf, worktreesOf, shapeOf, makeMixedTree } = createRepoFixture(temps);
 
 // 纯读的结构一致用例共享一棵树；写仓库的用例各自建独立树。
 const readOnlyTree = makeTree();

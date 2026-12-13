@@ -1,10 +1,11 @@
 /**
- * dsh-source-control 宿主路由：以 POST /dsh-source-control/gg/api 暴露 git 命令集。
+ * dsh-source-control 宿主接入面：把 git 命令集与事件流注册到 `ctx.connection`。
  *
- * 数据层由本目录的本地实现提供：提交图与仓库信息见 ./git-query.ts，各类操作见
- * ./git-actions.ts，工作区变更见 ./working-tree.ts。前端是主文档内的 React 面板。
+ * 命令走 RPC 通道、事件流与 AI 提交信息走精确 Fetch 路由，两条都要求 owner Peer；注册面由
+ * 载体提供，因此浏览器、桌面与内嵌载体共用同一套实现。数据层由本目录的本地实现提供：
+ * 提交图与仓库信息见 ./git-query.ts，各类操作见 ./git-actions.ts，工作区变更见
+ * ./working-tree.ts。前端是主文档内的 React 面板。
  */
-import type http from 'node:http';
 import { errorText } from '../shared/error-text.js';
 import { onRepositoryWrite } from './git-exec.js';
 import { AI_COMMIT_PROMPTS, fillPrompt } from './ai-commit-prompts.js';
@@ -20,9 +21,10 @@ import { recordCommandCost } from './api/cost.js';
 import { createRefreshScope, runInRefreshScope, type RefreshScope } from './api/refresh-scope.js';
 import { collectDiff } from './commit-diff.js';
 import { buildCommitRequest, droppedNotice } from './ai-commit-request.js';
-import { coalesceKeyOf, openEventStream, readBody, sendBadRequest, sendJson } from './api/http.js';
+import { badRequestPayload, coalesceKeyOf, jsonResponse, openSseStream, readJsonBody, type SseChannel } from './api/http.js';
 import { COALESCE_TIMEOUT_MS, waitCoalesced } from './api/coalesce.js';
-import { broadcastRepositoryTree, broadcastRepositoryWrite, handleEvents } from './api/events.js';
+import { broadcastRepositoryTree, broadcastRepositoryWrite, handleEvents, setEventStreamPolicy } from './api/events.js';
+import { setDiscoverMaxDepth } from './api/defaults.js';
 import type { AiCommitDeps } from './ai-deps.js';
 import type { ApiContext } from './api/context.js';
 import { handleWorkspaceCommand } from './api/workspace.js';
@@ -54,9 +56,9 @@ const inFlightPayloads = new Map<string, Promise<Record<string, unknown>>>();
 /** 仓库判定结果的缓存有效期（毫秒）。
  *
  * 判定要逐级向上找 `.git`，每次刷新对同一路径反复判会重复读盘。仓库被创建或删除属于结构变化，
- * 由仓库监视经 `invalidateCache` 之外的事件流通知，因此短有效期足够。
+ * 由仓库监视经 `invalidateCache` 之外的事件流通知，因此短有效期足够。由插件配置写入。
  */
-const REPO_PATH_TTL_MS = 5000;
+let repoPathTtlMs = 5000;
 
 /** 仓库判定缓存：规范化路径 → 结果与过期时刻。 */
 const repoPathChecks = new Map<string, { value: boolean; expiresAt: number }>();
@@ -71,45 +73,30 @@ const REPO_PATH_CACHE_LIMIT = 256;
  * 「按仓库取计数器再算差值」—— 并发轮次的时间窗重叠时会互相把对方的子进程算进来，而单命令
  * 轮次在收尾后才取基线，差值恒为零。
  *
- * @param req - 请求。
- * @param res - 响应。
+ * @param command - 命令名，即 RPC 通道上的 endpoint。
+ * @param payload - 命令参数；不是对象时按空参数处理。
+ * @param signal - 调用方中止信号；中止时该轮起的子进程与文件系统读一并停下。
  * @param aiDeps - AI 与翻译依赖面；翻译服务可选装载，缺失时相关命令降级。
- * @returns 无。
+ * @returns 命令结果载荷。
  */
-async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, aiDeps?: AiCommitDeps): Promise<void> {
-	/*
-	 * 请求方断开即中止该轮：客户端刷新时中止上一轮请求，中止信号让该轮起的子进程与
-	 * 文件系统读一并停下。
-	 */	const controller = new AbortController();
-	// 最小面：调用方给出的响应对象可能不是真实 `ServerResponse`（测试与内嵌调用），没有 `on`。
-	if (typeof res.on === 'function') {
-		res.on('close', () => {
-			if (!res.writableEnded) controller.abort();
-		});
-	}
-	const scope = createRefreshScope(controller.signal);
-	await runInRefreshScope(scope, () => handleApiInScope(req, res, aiDeps, scope));
+async function handleApi(command: string, payload: unknown, signal: AbortSignal, aiDeps?: AiCommitDeps): Promise<Record<string, unknown>> {
+	const scope = createRefreshScope(signal);
+	return runInRefreshScope(scope, () => handleApiInScope(command, payload, aiDeps, scope));
 }
 
 /**
  * 在给定的轮次登记里处理一条 API 命令。
  *
- * @param req - 请求。
- * @param res - 响应。
+ * @param command - 命令名。
+ * @param payload - 命令参数。
  * @param aiDeps - AI 与翻译依赖面。
  * @param scope - 本轮的子进程登记。
- * @returns 无。
+ * @returns 命令结果载荷。
  */
-async function handleApiInScope(req: http.IncomingMessage, res: http.ServerResponse, aiDeps: AiCommitDeps | undefined, scope: RefreshScope): Promise<void> {
-	let msg: Record<string, unknown>;
-	try {
-		msg = await readBody(req);
-	} catch {
-		sendBadRequest(res, '请求体不是合法 JSON');
-		return;
-	}
+async function handleApiInScope(command: string, payload: unknown, aiDeps: AiCommitDeps | undefined, scope: RefreshScope): Promise<Record<string, unknown>> {
+	if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return badRequestPayload('请求体不是 JSON 对象');
+	const msg = payload as Record<string, unknown>;
 	const repo = typeof msg.repo === 'string' ? msg.repo : '';
-	const command = typeof msg.command === 'string' ? msg.command : '';
 	// 单条命令只在失败时记日志；成功路径的耗时按「一次刷新」汇总。
 	const started = Date.now();
 	/**
@@ -122,8 +109,7 @@ async function handleApiInScope(req: http.IncomingMessage, res: http.ServerRespo
 	const recordCost = (): void => { recordCommandCost(command, Date.now() - started, repo, refreshIdParam, scope.spawns); };
 	// 日志与反馈与仓库无关：面板未选中仓库时也要能用。
 	if (!repo && !REPO_FREE_COMMANDS.has(command)) {
-		sendBadRequest(res, '缺少 repo');
-		return;
+		return badRequestPayload('缺少 repo');
 	}
 
 	/*
@@ -142,9 +128,8 @@ async function handleApiInScope(req: http.IncomingMessage, res: http.ServerRespo
 			 * 当结果会让面板把它当成操作失败弹给用户。发起方仍在跑，两者结果进同一份缓存。
 			 */
 			if (shared !== null) {
-				sendJson(res, 200, shared);
 				recordCost();
-				return;
+				return shared;
 			}
 		}
 	}
@@ -199,19 +184,21 @@ async function handleApiInScope(req: http.IncomingMessage, res: http.ServerRespo
 			}
 			if (repoPathChecks.size >= REPO_PATH_CACHE_LIMIT) repoPathChecks.clear();
 		}
-		repoPathChecks.set(key, { value, expiresAt: Date.now() + REPO_PATH_TTL_MS });
+		repoPathChecks.set(key, { value, expiresAt: Date.now() + repoPathTtlMs });
 		return value;
 	};
 
 
+	/** 本请求最终回投的载荷；命令域同步或异步回投一次。用对象持有，闭包内的赋值对控制流可见。 */
+	const state: { answered: Record<string, unknown> | null } = { answered: null };
 	const respond = (payload: Record<string, unknown>): void => {
 		// 所有命令级失败都经这里回投，因此错误日志只需挂在这一处。
 		const error = payload.error;
 		const failed = typeof payload.command === 'string' ? payload.command : command;
 		if (typeof error === 'string' && error !== '') logError('api', `命令 ${failed} 执行失败：${error}`);
-		// 先放行在等的合并请求：它们要的是载荷，与本请求的响应对象无关。
+		// 先放行在等的合并请求：它们要的是载荷，与本请求的结果无关。
 		settleShared?.(payload);
-		sendJson(res, 200, payload);
+		state.answered = payload;
 	};
 	/** 同步回投一条命令结果（无需等待异步操作）。 */
 	const respondResultSync = (cmd: string, payload: Record<string, unknown>): void => {
@@ -239,32 +226,74 @@ async function handleApiInScope(req: http.IncomingMessage, res: http.ServerRespo
 
 	/** 各命令域；按声明顺序依次尝试，命中即结束。 */
 	const ctx: ApiContext = {
-		msg, repo, command, res, aiDeps,
+		msg, repo, command, aiDeps,
 		str, strOrNull, bool, num, arr, isRepoPath,
 		respond, respondResultSync, respondError, respondResult,
-		sendBadRequest: (message: string) => { sendBadRequest(res, message); },
+		sendBadRequest: (message: string) => { respond(badRequestPayload(message)); },
 	};
-	/** 各命令域；按声明顺序依次尝试，命中即结束。 */
 	const domains = [handleWorkspaceCommand, handleStateCommand, handleRepoCommand, handleGraphCommand, handleHistoryCommand, handleMiscCommand];
 	for (const handle of domains) {
 		if (await handle(ctx)) {
 			recordCost();
-			return;
+			return state.answered ?? { command, error: null };
 		}
 	}
-	sendBadRequest(res, '未知命令: ' + String(msg.command), 'unknown-command');
 	recordCost();
+	return badRequestPayload('未知命令: ' + String(msg.command), 'unknown-command');
 }
 
-export interface GgRouteContext {
-	register(spec: {
-		kind: 'exact' | 'prefix';
-		path: string;
-		handler: (req: http.IncomingMessage, res: http.ServerResponse) => void;
-		/** 准入策略：面板路由要求宿主认证，未通过凭据验证的请求由宿主拒绝。 */
-		auth: 'required';
-	}): () => void;
+/** 一条精确 Fetch 路由的注册项。 */
+export interface GgFetchRoute {
+	/** 绝对路径，位于 `/api` 之下。 */
+	readonly path: string;
+	/** 本路由拥有的方法；其他方法不进入本路由。 */
+	readonly methods: readonly ('GET' | 'HEAD' | 'POST')[];
+	/** 请求体呈现方式；`streaming` 带背压且不受 JSON 体积上限约束。 */
+	readonly requestBody: 'buffered' | 'streaming';
+	/** 处理一次请求；返回的响应由载体写回。 */
+	readonly fetch: (request: Request) => Promise<Response>;
 }
+
+/** 注册时可应用的策略；省略时各模块用内置默认值。 */
+export interface RoutePolicy {
+	/** 事件流连接数上限。 */
+	readonly maxEventStreams: number;
+	/** 事件流保活间隔（毫秒）。 */
+	readonly eventStreamHeartbeatMs: number;
+	/** 仓库根判定结果的缓存有效期（毫秒）。 */
+	readonly repoPathTtlMs: number;
+	/** 仓库发现的默认扫描深度。 */
+	readonly discoverMaxDepth: number;
+}
+
+/** 一个已认证 Peer 的最小面：本插件只关心它是否为 owner。 */
+export interface GgPeerLike {
+	readonly principal?: { readonly kind?: string };
+}
+
+/** Connection 的 RPC 结果信封：`ok` 只有在业务载荷被接受时才为真。 */
+export type GgRpcResult =
+	| { readonly ok: true; readonly value: unknown }
+	| { readonly ok: false; readonly error: { readonly code: string; readonly message: string; readonly details: object } };
+
+/**
+ * 宿主提供的接入面。
+ *
+ * 由 `ctx.connection` 提供：精确 Fetch 路由与 RPC 通道都按 owner Peer 准入，载体负责认证。
+ * RPC 处理器的返回值必须是 {@link GgRpcResult}，Connection 用它构造并校验响应信封。
+ */
+export interface GgRouteContext {
+	readonly fetch: { register(route: GgFetchRoute): () => unknown };
+	readonly rpc: { handle(channel: string, handler: (endpoint: string, payload: unknown, signal: AbortSignal, peer: GgPeerLike | undefined) => Promise<GgRpcResult>): () => unknown };
+}
+
+/** 命令 RPC 通道；与客户端 `connection.rpc.call` 的第一个参数一致。 */
+export const API_CHANNEL = '/source-control';
+
+/** 事件流与 AI 提交信息的精确 Fetch 路由。 */
+export const EVENTS_PATH = '/api/source-control/events';
+export const AI_MODELS_PATH = '/api/source-control/ai-models';
+export const AI_COMMIT_PATH = '/api/source-control/ai-commit';
 
 
 /**
@@ -458,39 +487,37 @@ export function asToolEvents(ctx: unknown): ToolEventsLike {
 	return ctx as ToolEventsLike;
 }
 
-export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDeps, ctx?: ToolEventsLike): Array<() => void> {
+/**
+ * 把命令集、事件流与 AI 提交信息注册到宿主接入面。
+ *
+ * @param connection - 宿主接入面，由 `ctx.connection` 提供。
+ * @param aiDeps - AI 与翻译依赖面。
+ * @param ctx - 事件订阅面，用于仓库监视。
+ * @returns 撤销全部注册的函数。
+ */
+export function registerGgRoutes(connection: GgRouteContext, aiDeps?: AiCommitDeps, ctx?: ToolEventsLike, policy?: RoutePolicy): Array<() => void> {
 	const disposers: Array<() => void> = [];
+	if (policy !== undefined) {
+		setEventStreamPolicy({ maxStreams: policy.maxEventStreams, heartbeatMs: policy.eventStreamHeartbeatMs });
+		repoPathTtlMs = policy.repoPathTtlMs;
+		setDiscoverMaxDepth(policy.discoverMaxDepth);
+	}
 
 	/**
-	 * 注册一条只接受单一 HTTP 方法的精确路由。
+	 * 注册一条精确 Fetch 路由。
 	 *
-	 * 方法不符时回 405 并给出 `allow`；符合时执行 `handler`。
-	 *
-	 * @param path - 路由路径。
-	 * @param method - 允许的方法。
-	 * @param handler - 方法符合时的处理函数。
+	 * @param path - 路由路径，位于 `/api` 之下。
+	 * @param methods - 本路由拥有的方法。
+	 * @param fetch - 处理函数。
 	 * @returns 无。
 	 */
-	const registerMethodRoute = (
+	const registerFetchRoute = (
 		path: string,
-		method: 'GET' | 'POST',
-		handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+		methods: readonly ('GET' | 'HEAD' | 'POST')[],
+		fetch: (request: Request) => Promise<Response>,
 	): void => {
-		disposers.push(
-			webServer.register({
-				kind: 'exact',
-				path,
-				auth: 'required',
-				handler: (req, res) => {
-					if (req.method !== method) {
-						res.writeHead(405, { allow: method });
-						res.end();
-						return;
-					}
-					handler(req, res);
-				},
-			}),
-		);
+		const dispose = connection.fetch.register({ path, methods, requestBody: 'buffered', fetch });
+		disposers.push(() => { void dispose(); });
 	};
 
 	logInfo('source-control', '开始登记仓库监视：写事件、工具调用结算、会话空闲、结构变化与事件流');
@@ -529,25 +556,31 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 	logInfo('source-control', '仓库监视已登记，正在注册事件流与命令路由');
 
 	// 事件流（GET）：面板据此即时反映别处的写操作。
-	registerMethodRoute('/dsh-source-control/gg/events', 'GET', (req, res) => { handleEvents(req, res); });
+	registerFetchRoute(EVENTS_PATH, ['GET'], (request) => Promise.resolve(handleEvents(request)));
 
-	// 消息 API（POST）：前端面板与宿主之间的唯一通道。
-	registerMethodRoute('/dsh-source-control/gg/api', 'POST', (req, res) => {
-		void handleApi(req, res, aiDeps).catch((e: unknown) => {
-			// 兜底：处理函数自身抛错时响应还没写。
-			const message = e instanceof Error ? e.message : String(e);
-			logError('api', `处理请求时抛出未捕获的错误：${message}`);
-			sendJson(res, 500, { error: message });
-		});
-	});
+	/*
+	 * 命令通道（RPC）：前端面板与宿主之间的唯一取数通道。命令面能起子进程与改仓库，只对 owner 开放。
+	 *
+	 * 返回值是 Connection 的 RPC 结果信封：命令自身的成败放在 `value` 里（载荷带 `error` 文本），
+	 * 通道级拒绝才用 `ok: false`。信封由 Connection 的响应解析器校验，载荷不能直接当返回值。
+	 */
+	disposers.push(connection.rpc.handle(API_CHANNEL, async (endpoint, payload, signal, peer) => {
+		if (peer?.principal?.kind !== 'owner') {
+			logWarn('api', `拒绝非 owner Peer 的命令请求：${endpoint}`);
+			return {
+				ok: false,
+				error: { code: 'source-control/forbidden', message: '源代码管理命令仅对宿主 owner 开放', details: {} },
+			};
+		}
+		return { ok: true, value: await handleApi(endpoint, payload, signal, aiDeps) };
+	}));
 
 	// AI 模型目录（GET）：供应商列表 + 每供应商的模型 id。
-	registerMethodRoute('/dsh-source-control/gg/ai-models', 'GET', (req, res) => {
+	registerFetchRoute(AI_MODELS_PATH, ['GET'], async () => {
 		const llm = aiDeps?.getLlm?.() as { listProviders?: () => unknown[]; listModels?: (p: string) => Promise<unknown[]> } | undefined;
 		if (!llm || typeof llm.listProviders !== 'function') {
 			logWarn('ai', 'LLM 服务不可用，无法提供模型目录');
-			sendJson(res, 200, { providers: [], modelsByProvider: {} });
-			return;
+			return jsonResponse(200, { providers: [], modelsByProvider: {} });
 		}
 		const providers: Array<{ id: string; name: string }> = [];
 		try {
@@ -557,80 +590,82 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 				if (id.length > 0) providers.push({ id, name: (p as { name?: string }).name ?? id });
 			}
 		} catch { /* 目录不可用 */ }
-		void (async () => {
-			const modelsByProvider: Record<string, string[]> = {};
-			for (const p of providers) {
-				try {
-					const list = typeof llm.listModels === 'function' ? await llm.listModels(p.id) : [];
-					modelsByProvider[p.id] = (Array.isArray(list) ? list : [])
-						.map((m) => (m as { id?: string }).id ?? '')
-						.filter((id) => id.length > 0);
-				} catch { modelsByProvider[p.id] = []; }
-			}
-			const fallback = getAgentDefaultSelection(aiDeps?.getAgentDefaultModel);
-			sendJson(res, 200, { providers, modelsByProvider, fallback });
-		})();
+		const modelsByProvider: Record<string, string[]> = {};
+		for (const p of providers) {
+			try {
+				const list = typeof llm.listModels === 'function' ? await llm.listModels(p.id) : [];
+				modelsByProvider[p.id] = (Array.isArray(list) ? list : [])
+					.map((m) => (m as { id?: string }).id ?? '')
+					.filter((id) => id.length > 0);
+			} catch { modelsByProvider[p.id] = []; }
+		}
+		const fallback = getAgentDefaultSelection(aiDeps?.getAgentDefaultModel);
+		return jsonResponse(200, { providers, modelsByProvider, fallback });
 	});
 
 	// AI 提交信息生成（POST，SSE 流式）：取暂存 diff → 调 llm.stream → 逐 chunk 推送。
-	registerMethodRoute('/dsh-source-control/gg/ai-commit', 'POST', (req, res) => {
-		void (async () => {
-			const body = await readBody(req);
-			const repo = typeof body.repo === 'string' ? body.repo : '';
-			if (!repo) { sendJson(res, 400, { error: '缺少 repo' }); return; }
-			const llm = aiDeps?.getLlm?.() as { stream?: (opts: unknown) => AsyncIterable<{ content?: string }> } | undefined;
-			if (!llm || typeof llm.stream !== 'function') { sendJson(res, 503, { error: 'llm 服务不可用' }); return; }
+	registerFetchRoute(AI_COMMIT_PATH, ['POST'], async (httpRequest) => {
+		const body = await readJsonBody(httpRequest);
+		const repo = typeof body.repo === 'string' ? body.repo : '';
+		if (!repo) return jsonResponse(400, { error: '缺少 repo' });
+		const llm = aiDeps?.getLlm?.() as { stream?: (opts: unknown) => AsyncIterable<{ content?: string }> } | undefined;
+		if (!llm || typeof llm.stream !== 'function') return jsonResponse(503, { error: 'llm 服务不可用' });
+		// 取到局部：闭包里读属性会丢掉上一行的类型收窄。
+		const streamOf = llm.stream.bind(llm);
 
-			// 模型解析：请求指定 > agent 默认（附警告）
-			let provider = typeof body.provider === 'string' ? body.provider : '';
-			let model = typeof body.model === 'string' ? body.model : '';
-			let warning = '';
-			if (provider === '' || model === '') {
-				const fallback = getAgentDefaultSelection(aiDeps?.getAgentDefaultModel);
-				if (fallback !== null) { provider = fallback.provider; model = fallback.model; warning = '未配置专用模型，使用当前会话模型'; }
-				else { sendJson(res, 400, { error: '未配置模型且无法获取当前会话模型' }); return; }
-			}
+		// 模型解析：请求指定 > agent 默认（附警告）
+		let provider = typeof body.provider === 'string' ? body.provider : '';
+		let model = typeof body.model === 'string' ? body.model : '';
+		let warning = '';
+		if (provider === '' || model === '') {
+			const fallback = getAgentDefaultSelection(aiDeps?.getAgentDefaultModel);
+			if (fallback !== null) { provider = fallback.provider; model = fallback.model; warning = '未配置专用模型，使用当前会话模型'; }
+			else return jsonResponse(400, { error: '未配置模型且无法获取当前会话模型' });
+		}
 
-			// 修补上一次提交时，把上一提交的改动一并纳入 diff。
-			const amend = body.amend === true;
-			const collected = await collectDiff(repo, amend);
-			/*
-			 * 只有二进制改动时 diff 为空，但仍可生成：文件名已进入提示词，
-			 * 这类提交（换图、换资源）同样需要一条提交信息。
-			 */
-			if (collected.diff.trim() === '' && collected.binary.length === 0) {
-				sendJson(res, 400, { error: amend ? '无 diff 可生成提交信息（上一次提交与工作区均无改动）' : '无 diff 可生成提交信息（暂存区与工作区均为空）' });
-				return;
-			}
+		// 修补上一次提交时，把上一提交的改动一并纳入 diff。
+		const amend = body.amend === true;
+		const collected = await collectDiff(repo, amend);
+		/*
+		 * 只有二进制改动时 diff 为空，但仍可生成：文件名已进入提示词，
+		 * 这类提交（换图、换资源）同样需要一条提交信息。
+		 */
+		if (collected.diff.trim() === '' && collected.binary.length === 0) {
+			return jsonResponse(400, { error: amend ? '无 diff 可生成提交信息（上一次提交与工作区均无改动）' : '无 diff 可生成提交信息（暂存区与工作区均为空）' });
+		}
 
-			logInfo('ai', `开始生成提交信息：${provider}/${model}${amend ? '（修补）' : ''}，diff ${String(collected.diff.length)} 字符，二进制 ${String(collected.binary.length)} 个，合并入 ${String(collected.merged.length)} 个提交，丢弃 ${String(collected.dropped.length)} 个文件`);
-			const rules = typeof body.rules === 'string' ? body.rules.trim() : '';
-			// 语言由前端给出（取自 DSH 当前界面语言）；空串时提示词与以往一致。
-			const language = typeof body.language === 'string' ? body.language.trim() : '';
-			const systemPrompt = AI_COMMIT_PROMPTS.system
-				+ languageDirective(language)
-				+ (rules.length > 0 ? '\n\n' + rules : '');
-			const off = await canDisableReasoning(llm, provider, model);
-			const request = buildCommitRequest(collected, amend);
-			/*
-			 * 不传 maxTokens：输出上限取模型的适配器默认值。推理 token 与正文共用该上限，
-			 * 写死一个小值会让带默认思考的模型在正文中途被截停。
-			 */
-			const streamOpts: Record<string, unknown> = {
-				provider,
-				model,
-				system: systemPrompt,
-				messages: [{ role: 'user', content: [{ type: 'text', text: request }] }],
-				temperature: 0,
-			};
-			if (off) streamOpts.reasoningEffort = 'off';
+		logInfo('ai', `开始生成提交信息：${provider}/${model}${amend ? '（修补）' : ''}，diff ${String(collected.diff.length)} 字符，二进制 ${String(collected.binary.length)} 个，合并入 ${String(collected.merged.length)} 个提交，丢弃 ${String(collected.dropped.length)} 个文件`);
+		const rules = typeof body.rules === 'string' ? body.rules.trim() : '';
+		// 语言由前端给出（取自 DSH 当前界面语言）；空串时提示词与以往一致。
+		const language = typeof body.language === 'string' ? body.language.trim() : '';
+		const systemPrompt = AI_COMMIT_PROMPTS.system
+			+ languageDirective(language)
+			+ (rules.length > 0 ? '\n\n' + rules : '');
+		const off = await canDisableReasoning(llm, provider, model);
+		const commitRequest = buildCommitRequest(collected, amend);
+		/*
+		 * 不传 maxTokens：输出上限取模型的适配器默认值。推理 token 与正文共用该上限，
+		 * 写死一个小值会让带默认思考的模型在正文中途被截停。
+		 */
+		const streamOpts: Record<string, unknown> = {
+			provider,
+			model,
+			system: systemPrompt,
+			messages: [{ role: 'user', content: [{ type: 'text', text: commitRequest }] }],
+			temperature: 0,
+		};
+		if (off) streamOpts.reasoningEffort = 'off';
 
-			openEventStream(res);
-			const sse = (event: string, data: unknown) => { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
-			if (warning !== '') sse('warning', warning);
+		/**
+		 * 逐块生成并推送；失败以 `error` 帧播报后正常结束流。
+		 *
+		 * @param sse - 共享 SSE 通道。
+		 */
+		const generate = async (sse: SseChannel): Promise<void> => {
+			if (warning !== '') sse.write('warning', warning);
 			const dropped = droppedNotice(collected.dropped);
 			if (dropped !== '') {
-				sse('warning', dropped);
+				sse.write('warning', dropped);
 				logWarn('ai', dropped);
 			}
 
@@ -646,7 +681,7 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 			let finishReason = null as null | Record<string, unknown>;
 			let usage: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } | null = null;
 			try {
-				const stream = llm.stream(streamOpts) as AsyncIterable<{ type?: string; text?: string; reason?: { kind?: string; failure?: { code?: string; status?: number; message?: string } }; usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } }>;
+				const stream = streamOf(streamOpts) as AsyncIterable<{ type?: string; text?: string; reason?: { kind?: string; failure?: { code?: string; status?: number; message?: string } }; usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } }>;
 				for await (const chunk of stream) {
 					const delta = chunk.type === 'text-delta' || chunk.type === 'reasoning-delta'
 						? chunk.text
@@ -654,7 +689,7 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 					if (typeof delta === 'string' && delta.length > 0) {
 						// 首个增量即计时起点：`usage.outputTokens` 包含推理 token，两类增量都算输出。
 						if (firstOutputTime === null) firstOutputTime = Date.now();
-						if (chunk.type === 'text-delta') sse('chunk', delta);
+						if (chunk.type === 'text-delta') sse.write('chunk', delta);
 					} else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage;
 					else if (chunk.type === 'finish' && chunk.reason !== undefined) {
 						/*
@@ -680,13 +715,13 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 					 * 拼出来，不按已知取值套含义，新增原因也能显示。错误档走错误通道，其余走告警行。
 					 */
 					const detail = finishReasonText(finishReason);
-					if (finishReason.kind === 'error') sse('error', detail);
+					if (finishReason.kind === 'error') sse.write('error', detail);
 					else {
-						sse('warning', `生成被模型终止（${detail}），结果可能不完整`);
+						sse.write('warning', `生成被模型终止（${detail}），结果可能不完整`);
 						logWarn('ai', `生成被模型终止（${detail}），共 ${String(outTok)} token`);
 					}
 				}
-				sse('stats', {
+				sse.write('stats', {
 					tps,
 					elapsed: elapsedSec.toFixed(1) + 's',
 					ttft: ttftSec.toFixed(1) + 's',
@@ -695,27 +730,23 @@ export function registerGgRoutes(webServer: GgRouteContext, aiDeps?: AiCommitDep
 					cacheReadTokens: usage?.cacheReadTokens ?? 0,
 					cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
 				});
-				sse('done', '');
+				sse.write('done', '');
 				logInfo('ai', `AI 提交信息生成完成：${provider}/${model}，${String(outTok)} token，${String(tps)} tok/s，耗时 ${totalSec.toFixed(1)}s`);
 			} catch (e) {
 				const message = e instanceof Error ? e.message : String(e);
 				logError('ai', `生成提交信息失败（${provider}/${model}）：${message}`);
-				sse('error', message);
+				sse.write('error', message);
 			}
-			res.end();
-		})().catch((e: unknown) => {
-			/*
-			 * 响应头发出前的失败（读请求体、取 diff、解析模型）按 JSON 回 500；此时没有
-			 * 可用的 SSE 通道，不能走 `sse()`。响应头已发出时只结束响应。
-			 */
-			const message = e instanceof Error ? e.message : String(e);
-			logError('ai', `AI 提交信息请求失败：${message}`);
-			if (res.headersSent) {
-				res.end();
-				return;
-			}
-			sendJson(res, 500, { error: message });
-		});
+			sse.close();
+		};
+
+		/*
+		 * 帧格式与关闭语义由共享的 SSE 通道负责；这里只决定写什么：告警行、正文增量、统计与终止原因。
+		 */
+		const { response } = openSseStream(
+			(sse) => { void generate(sse); },
+		);
+		return response;
 	});
 
 	return disposers;

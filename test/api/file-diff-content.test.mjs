@@ -5,6 +5,7 @@
  * `fatal:` 写进日志。这里用真实路由与真实仓库验证旧侧为空、差异仍给出 hunk。
  */
 import test from 'node:test';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import cp, { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -50,19 +51,10 @@ function makeRepo(prefix) {
 
 /** 经真实路由发一条命令。 */
 async function makeCaller(repo) {
-	const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-	const routes = new Map();
-	registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } });
-	const handler = routes.get('/dsh-source-control/gg/api');
-	return (message) => new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) { if (event === 'data') callback(Buffer.from(body, 'utf8')); if (event === 'end') callback(); return req; },
-		};
-		const res = { writeHead() {}, end(text) { try { resolve(JSON.parse(text)); } catch (error) { reject(error); } } };
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
+	const fake = fakeConnection();
+	registerGgRoutes(fake.connection);
+	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
 }
 
 test('根提交的差异：旧侧为空，且仍给出逐块内容', async () => {

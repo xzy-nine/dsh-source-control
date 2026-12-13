@@ -1,11 +1,12 @@
 /**
  * 刷新验证：提交图与工作区读取的一致性、提交集合的独立推导，以及草稿的会话级绑定。
  *
- * 宿主侧经真实路由 handler 发请求（从 lib/ 产物导入）；草稿侧直连 src/ 的 TS 模块，
- * 在 Node 下用最小 sessionStorage 桩与 fetch 桩替代浏览器环境。草稿键不落宿主，宿主里遗留的
+ * 宿主侧经真实 RPC 处理器发请求（从 lib/ 产物导入）；草稿侧直连 src/ 的 TS 模块，
+ * 在 Node 下用最小 sessionStorage 桩与命令桩替代浏览器环境。草稿键不落宿主，宿主里遗留的
  * 旧草稿只由调用方显式取回与删除。
  */
 import test from 'node:test';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
+import { installClientConnection } from '../../src/client/api/http.ts';
 
 /* 本文件的用例必须串行执行：用例逐个替换 globalThis.sessionStorage 与 fetch */
 
@@ -78,33 +80,10 @@ function freshRepo() {
 
 /** 取一条经真实路由 handler 发请求的调用函数。 */
 async function makeCaller(repo) {
-	const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-	const routes = new Map();
-	registerGgRoutes({
-		register(spec) {
-			routes.set(spec.path, spec.handler);
-			return () => {};
-		},
-	});
-	const handler = routes.get('/dsh-source-control/gg/api');
-	return (message) => new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = {
-			writeHead() {},
-			end(text) {
-				try { resolve(JSON.parse(text)); } catch (error) { reject(error); }
-			},
-		};
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
+	const fake = fakeConnection();
+	registerGgRoutes(fake.connection);
+	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
 }
 
 /** 条目按契约四字段归一，便于逐条对照。 */
@@ -322,32 +301,31 @@ async function loadDraftModules() {
 }
 
 /**
- * 安装 fetch 桩：按命令返回成功响应并记录请求。
+ * 安装命令桩：按命令返回成功响应并记录请求。
  *
  * @param hostEntries - 宿主 entries 的可变镜像。
  * @returns 请求记录与还原函数。
  */
 function installFetchStub(hostEntries) {
 	const calls = [];
-	const original = globalThis.fetch;
-	globalThis.fetch = async (url, init) => {
-		const body = JSON.parse(init.body);
-		calls.push(body);
-		let payload = { command: body.command, repo: body.repo, error: null };
-		if (body.command === 'readState') payload = { ...payload, entries: { ...hostEntries } };
-		if (body.command === 'writeState') {
-			if (body.value === null || body.value === undefined) delete hostEntries[body.key];
-			else hostEntries[body.key] = body.value;
-		}
-		if (body.command === 'readDraft') payload = { ...payload, draft: hostEntries[body.repoPath] ?? null };
-		if (body.command === 'clearDraft') delete hostEntries[body.repoPath];
-		return {
-			ok: true,
-			status: 200,
-			text: async () => JSON.stringify(payload),
-		};
-	};
-	return { calls, restore: () => { globalThis.fetch = original; } };
+	installClientConnection({
+		rpc: {
+			async call(_channel, endpoint, payload) {
+				const body = { ...payload, command: endpoint };
+				calls.push(body);
+				let reply = { command: body.command, repo: body.repo, error: null };
+				if (body.command === 'readState') reply = { ...reply, entries: { ...hostEntries } };
+				if (body.command === 'writeState') {
+					if (body.value === null || body.value === undefined) delete hostEntries[body.key];
+					else hostEntries[body.key] = body.value;
+				}
+				if (body.command === 'readDraft') reply = { ...reply, draft: hostEntries[body.repoPath] ?? null };
+				if (body.command === 'clearDraft') delete hostEntries[body.repoPath];
+				return reply;
+			},
+		},
+	});
+	return { calls, restore: () => { installClientConnection(undefined); } };
 }
 
 test('草稿按仓库根绑定：同一工作区两个仓库各写各的', async () => {

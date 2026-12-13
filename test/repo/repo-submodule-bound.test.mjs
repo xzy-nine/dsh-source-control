@@ -35,7 +35,7 @@ const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-const { makeTemp, gitIn, makeRepoAt, submodulesOf } = createRepoFixture(temps, statePath);
+const { makeTemp, gitIn, makeRepoAt, submodulesOf } = createRepoFixture(temps);
 
 test('子模块声明的越界路径被拒绝，仓库内的声明照常列出', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);

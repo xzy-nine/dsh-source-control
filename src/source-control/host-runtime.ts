@@ -12,11 +12,29 @@ import { logDebug } from './logger.js';
 import { errorText } from '../shared/error-text.js';
 import type { DebugChildren } from '../shared/debug-info.js';
 
-/** 子进程收集输出的默认内存上限（字节）；超出时按宿主约定保留尾部并标记截断。 */
-const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** 子进程收集输出的内存上限（字节）；超出时按宿主约定保留尾部并标记截断。由插件配置写入。 */
+let maxOutputBytes = 64 * 1024 * 1024;
 
-/** 终止受管进程范围前留给它的宽限毫秒数。 */
-const TERMINATE_GRACE_MS = 3000;
+/** 终止受管进程范围前留给它的宽限毫秒数。由插件配置写入。 */
+let terminateGraceMs = 3000;
+
+/** 宿主能力的可配置面。 */
+export interface HostRuntimePolicy {
+	/** 子进程收集输出的内存上限（字节）。 */
+	readonly maxOutputBytes: number;
+	/** 终止受管进程范围前的宽限毫秒数。 */
+	readonly terminateGraceMs: number;
+}
+
+/**
+ * 设置宿主能力的策略。
+ *
+ * @param policy - 策略。
+ */
+export function setHostRuntimePolicy(policy: HostRuntimePolicy): void {
+	maxOutputBytes = policy.maxOutputBytes;
+	terminateGraceMs = policy.terminateGraceMs;
+}
 
 /** 文件系统目标的最小面：身份不透明，只用 `displayPath` 展示。 */
 export interface FsTargetLike {
@@ -157,15 +175,14 @@ export function shareCancellable(aliasKey: string, primaryKey: string): boolean 
  *
  * 服务缺失时抛错：插件没有原生回退，缺一项就无法读取仓库或运行 git，早失败比晚失败好定位。
  *
- * @param read - 按服务名取宿主服务。
+ * @param fs - `ctx.fs`。
+ * @param subprocess - `ctx.subprocess`。
  * @returns 无。
  */
-export function installHostCapabilities(read: (name: string) => unknown): void {
-	const fs = read('fs') as FsLike | undefined;
+export function installHostCapabilities(fs: FsLike | undefined, subprocess: SubprocessLike | undefined): void {
 	if (typeof fs?.resolve !== 'function' || typeof fs.watch !== 'function') {
 		throw new Error('source-control 需要 ctx.fs：文件读取与目录监视都经它进行，没有原生回退');
 	}
-	const subprocess = read('subprocess') as SubprocessLike | undefined;
 	if (typeof subprocess?.spawn !== 'function') {
 		throw new Error('source-control 需要 ctx.subprocess：git 与 gh 都在受管进程范围里运行，没有原生回退');
 	}
@@ -299,7 +316,7 @@ function failedResult(error: unknown): CollectResult {
  */
 export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 	const subprocess = requireSubprocess();
-	const collect = (): { maxBytes: number } => ({ maxBytes: DEFAULT_MAX_OUTPUT_BYTES });
+	const collect = (): { maxBytes: number } => ({ maxBytes: maxOutputBytes });
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	/* 超时后由中止信号结束受管范围；结果按子进程实际退出状态给出，文案在下面按中止原因替换。 */
@@ -327,7 +344,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 				stdout: collect(),
 				stderr: collect(),
 			},
-			graceMs: TERMINATE_GRACE_MS,
+			graceMs: terminateGraceMs,
 			signal: controller.signal,
 			env: spec.env,
 		});
@@ -362,7 +379,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 		if (stdout.lossy || stderr.lossy) {
 			return {
 				code: -1, stdout: stdout.text,
-				stderr: `${spec.command} 输出超过 ${String(DEFAULT_MAX_OUTPUT_BYTES)} 字节上限，结果不可用`,
+				stderr: `${spec.command} 输出超过 ${String(maxOutputBytes)} 字节上限，结果不可用`,
 			};
 		}
 		return { code: outcome.exitCode ?? -1, stdout: stdout.text, stderr: stderr.text };
