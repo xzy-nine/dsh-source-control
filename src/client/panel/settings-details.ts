@@ -9,6 +9,7 @@ import { FieldBlock, formShell, ToggleRow } from './settings-rows.ts';
 import type { SettingsTab, UserDetails } from './settings-types.ts';
 import css from '../css/settings.module.css';
 import { cx } from '../css/cx.ts';
+import { t } from '../i18n.ts';
 
 /**
  * Issue 链接配置表单。
@@ -25,18 +26,18 @@ export function IssueLinkingForm({ config, onChange }: {
 	const url = config?.issueUrlTemplate ?? '';
 	return formShell(
 		React.createElement(FieldBlock, {
-			label: 'Issue 正则',
-			placeholder: '如 #(\\d+)',
+			label: t("Issue 正则"),
+			placeholder: t("如 #(\\d+)"),
 			value: regex,
 			onChange: (next) => { onChange({ issueRegex: next, issueUrlTemplate: url }); },
 		}),
 		React.createElement(FieldBlock, {
-			label: 'Issue 链接模板',
-			placeholder: '如 https://github.com/owner/repo/issues/%ID%',
+			label: t("Issue 链接模板"),
+			placeholder: t("如 https://github.com/owner/repo/issues/%ID%"),
 			value: url,
 			onChange: (next) => { onChange({ issueRegex: regex, issueUrlTemplate: next }); },
 		}),
-		React.createElement('div', { className: css.setNote }, '该配置仅在前端保存，用于识别提交信息中的 Issue 编号。'),
+		React.createElement('div', { className: css.setNote }, t("该配置仅在前端保存，用于识别提交信息中的 Issue 编号。")),
 	);
 }
 
@@ -99,10 +100,10 @@ export function UserDetailsForm({ userDetails, onEdit, onDelete, scope }: {
 		// 本地值与全局相同时清除覆盖不改变生效值，无需确认。
 		if (!differsFromGlobal) { clearLocalCover(); return; }
 		void showConfirmation({
-			title: '使用全局身份',
-			message: `当前仓库配置了 ${[localName, localEmail].filter((value) => value !== null).join(' / ')}，`
-				+ '改用全局身份会清除这些仓库级配置。\n需要现在清除吗？',
-			confirmLabel: '清除并使用全局', danger: true,
+			title: t("使用全局身份"),
+			message: t(`当前仓库配置了 {__p0__}，`, { __p0__: [localName, localEmail].filter((value) => value !== null).join(' / ') })
+				+ t("改用全局身份会清除这些仓库级配置。\n需要现在清除吗？"),
+			confirmLabel: t("清除并使用全局"), danger: true,
 		}).then((ok) => { if (ok) clearLocalCover(); });
 	};
 	const save = (): void => {
@@ -122,30 +123,30 @@ export function UserDetailsForm({ userDetails, onEdit, onDelete, scope }: {
 		'div',
 		{ className: css.setForm },
 		scope === 'repo' && React.createElement(ToggleRow, {
-			label: '使用全局身份',
+			label: t("使用全局身份"),
 			checked: useGlobal,
 			onChange: toggleUseGlobal,
 		}),
 		// 使用全局身份时不显示输入框；当前值由下方的配置说明给出，不重复列出。
 		inheriting
 			? (globalName === null && globalEmail === null
-				? React.createElement('div', { className: css.setNote }, '未配置全局身份，请在「全局设置」中配置。')
+				? React.createElement('div', { className: css.setNote }, t("未配置全局身份，请在「全局设置」中配置。"))
 				: null)
 			: [
 				React.createElement(FieldBlock, {
-					key: 'name', label: '用户名', placeholder: 'git user.name', value: name, onChange: setName,
+					key: 'name', label: t("用户名"), placeholder: 'git user.name', value: name, onChange: setName,
 				}),
 				React.createElement(FieldBlock, {
-					key: 'email', label: '邮箱', placeholder: 'git user.email', value: email, onChange: setEmail,
+					key: 'email', label: t("邮箱"), placeholder: 'git user.email', value: email, onChange: setEmail,
 				}),
 				React.createElement('div', { className: cx(css.setRow, css.setRowInline), key: 'actions' },
-					React.createElement(Button, { variant: 'primary', size: 'sm', onClick: save }, '保存'),
-					React.createElement(Button, { variant: 'outline', size: 'sm', onClick: remove }, '删除'),
+					React.createElement(Button, { variant: 'primary', size: 'sm', onClick: save }, t("保存")),
+					React.createElement(Button, { variant: 'outline', size: 'sm', onClick: remove }, t("删除")),
 				),
 			],
 		localName !== null
-			&& React.createElement('div', { className: css.setNote }, `仓库级覆盖：${localName} <${localEmail ?? '?'}>`),
+			&& React.createElement('div', { className: css.setNote }, t(`仓库级覆盖：{__p0__} <{__p1__}>`, { __p0__: localName, __p1__: localEmail ?? '?' })),
 		globalName !== null
-			&& React.createElement('div', { className: css.setNote }, `全局配置：${globalName} <${globalEmail ?? '?'}>`),
+			&& React.createElement('div', { className: css.setNote }, t(`全局配置：{__p0__} <{__p1__}>`, { __p0__: globalName, __p1__: globalEmail ?? '?' })),
 	);
 }

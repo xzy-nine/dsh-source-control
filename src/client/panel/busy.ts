@@ -5,6 +5,7 @@
  * 无 React 依赖，可直接单测。
  */
 import type { BusyEntry, BusyFlags, BusyScope } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /**
  * 记录一次操作开始。
@@ -139,7 +140,7 @@ export function cancellableEntriesOf(entries: readonly BusyEntry[]): Cancellable
 		if (entry.cancelKey === undefined) continue;
 		result.push({
 			cancelKey: entry.cancelKey,
-			label: entry.label ?? '操作',
+			label: entry.label ?? t("操作"),
 			repo: entry.repo,
 			// 挡住后台读取的影响面会让整个面板停摆，必须弹窗；其余只占一行。
 			surface: BLOCKING_SCOPES.has(entry.scope) ? 'dialog' : 'row',

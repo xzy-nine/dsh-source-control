@@ -13,6 +13,7 @@ import type { FileHunk } from '../api/merge.ts';
 import { hunkLineText, markHunkRows, type HunkSlot } from './hunk-lane.ts';
 import { AddBlockIcon, RemoveBlockIcon } from '../ui/ref-icons.ts';
 import css from '../css/hunk-bar.module.css';
+import { t } from '../i18n.ts';
 
 /** 分段暂存轨道的属性。 */
 export interface HunkLaneProps {
@@ -42,7 +43,7 @@ export interface HunkLaneProps {
  */
 export function HunkLane({ hunks, slots, host, staged, busy, onApply }: HunkLaneProps): React.ReactElement | null {
 	if (hunks.length === 0 || slots.length === 0) return null;
-	const verb = staged ? '取消暂存' : '暂存';
+	const verb = staged ? t("取消暂存") : t("暂存");
 	const icon = staged ? React.createElement(RemoveBlockIcon) : React.createElement(AddBlockIcon);
 	const byIndex = new Map(hunks.map((hunk) => [hunk.index, hunk]));
 	return React.createElement(

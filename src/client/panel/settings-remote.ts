@@ -11,6 +11,7 @@ import type { Remote } from '../shared/types.ts';
 import { FieldBlock, formActions, formShell } from './settings-rows.ts';
 import { REMOTE_PROTOCOLS } from './settings-model.ts';
 import css from '../css/settings.module.css';
+import { t } from '../i18n.ts';
 
 /**
  * SSH 状态的一行说明。
@@ -19,9 +20,9 @@ import css from '../css/settings.module.css';
  * @returns 说明文本。
  */
 export function sshStatusText(status: SshStatusInfo): string {
-	if (!status.installed) return 'SSH：未找到 ssh 客户端';
-	const keys = status.keys.length > 0 ? `私钥 ${status.keys.join('、')}` : '未发现 ~/.ssh 私钥';
-	return `SSH：${status.host} ${status.authenticated ? '已认证' : '未认证'}（${status.version ?? 'ssh'}；${keys}）`;
+	if (!status.installed) return t("SSH：未找到 ssh 客户端");
+	const keys = status.keys.length > 0 ? t(`私钥 {__p0__}`, { __p0__: status.keys.join('、') }) : t("未发现 ~/.ssh 私钥");
+	return t(`SSH：{__p0__} {__p1__}（{__p2__}；{__p3__}）`, { __p0__: status.host, __p1__: status.authenticated ? '已认证' : '未认证', __p2__: status.version ?? 'ssh', __p3__: keys });
 }
 
 /**
@@ -70,13 +71,13 @@ export function RemoteConfigSection({ remotes, onDeleteRemote, onAddRemote, onEd
 		try {
 			const status = await onCheckSsh(host, sshUrl, refresh);
 			if (status === null) {
-				setSshNote('SSH：检测失败');
-				await showMessage({ title: 'SSH 状态未知', message: '无法获取本地 SSH 状态，请稍后重试。' });
+				setSshNote(t("SSH：检测失败"));
+				await showMessage({ title: t("SSH 状态未知"), message: t("无法获取本地 SSH 状态，请稍后重试。") });
 				return false;
 			}
 			setSshNote(sshStatusText(status));
 			if (!status.ready) {
-				await showMessage({ title: 'SSH 未就绪', message: status.message ?? `本地 SSH 无法用于 ${status.host}。` });
+				await showMessage({ title: t("SSH 未就绪"), message: status.message ?? t(`本地 SSH 无法用于 {__p0__}。`, { __p0__: status.host }) });
 				return false;
 			}
 			return true;
@@ -98,7 +99,7 @@ export function RemoteConfigSection({ remotes, onDeleteRemote, onAddRemote, onEd
 	const convertUrl = async (value: string, target: RemoteProtocolSlot): Promise<string | null> => {
 		const next = target === 'ssh' ? toSshRemoteUrl(value) : toHttpsRemoteUrl(value);
 		if (next === null) {
-			await showMessage({ title: '无法转换', message: '该地址不是 HTTP(S) 或 SSH 形态的远程地址。' });
+			await showMessage({ title: t("无法转换"), message: t("该地址不是 HTTP(S) 或 SSH 形态的远程地址。") });
 			return null;
 		}
 		if (next === value.trim() || target === 'https') return next;
@@ -151,31 +152,31 @@ export function RemoteConfigSection({ remotes, onDeleteRemote, onAddRemote, onEd
 		setUrl(next);
 	};
 	const form = formShell(
-		React.createElement(FieldBlock, { label: '名称', placeholder: 'origin', value: name, onChange: setName }),
+		React.createElement(FieldBlock, { label: t("名称"), placeholder: 'origin', value: name, onChange: setName }),
 		React.createElement(FieldBlock, {
 			label: 'URL',
-			placeholder: 'https://github.com/owner/repo.git 或 git@github.com:owner/repo.git',
+			placeholder: t("https://github.com/owner/repo.git 或 git@github.com:owner/repo.git"),
 			value: url,
 			onChange: setUrl,
 		}),
 		React.createElement('div', { className: css.setRow },
-			React.createElement('span', { className: css.setRowText }, '协议'),
+			React.createElement('span', { className: css.setRowText }, t("协议")),
 			React.createElement(SegmentedControl, {
-				id: 'ggg-set-remote-protocol', label: '协议',
+				id: 'ggg-set-remote-protocol', label: t("协议"),
 				value: remoteProtocolSlot(url) ?? protocolDraft,
 				onChange: (next: string) => { void switchFormProtocol(next === 'ssh' ? 'ssh' : 'https'); },
 				options: REMOTE_PROTOCOLS,
 			}),
 		),
 		React.createElement(FieldBlock, {
-			label: '推送 URL（可选）',
-			placeholder: '与抓取 URL 相同时留空',
+			label: t("推送 URL（可选）"),
+			placeholder: t("与抓取 URL 相同时留空"),
 			value: pushUrl,
 			onChange: setPushUrl,
 		}),
 		formActions([
-			React.createElement(Button, { variant: 'primary', size: 'sm', key: 'ok', onClick: editing !== null ? submitEdit : submitAdd }, editing !== null ? '保存' : '添加'),
-			React.createElement(Button, { variant: 'toolbar', size: 'sm', key: 'cancel', onClick: () => { setAdding(false); setEditing(null); resetForm(); } }, '取消'),
+			React.createElement(Button, { variant: 'primary', size: 'sm', key: 'ok', onClick: editing !== null ? submitEdit : submitAdd }, editing !== null ? t("保存") : t("添加")),
+			React.createElement(Button, { variant: 'toolbar', size: 'sm', key: 'cancel', onClick: () => { setAdding(false); setEditing(null); resetForm(); } }, t("取消")),
 		]),
 	);
 	const probeTarget = remotes
@@ -192,31 +193,31 @@ export function RemoteConfigSection({ remotes, onDeleteRemote, onAddRemote, onEd
 					React.createElement('span', { className: css.setRemoteName }, remote.name),
 					React.createElement('span', { className: css.setRemoteUrl }, remote.url ?? ''),
 					React.createElement('button', {
-						type: 'button', className: css.setRemoteEdit, title: '编辑远程',
+						type: 'button', className: css.setRemoteEdit, title: t("编辑远程"),
 						onClick: () => { beginEdit(remote); },
 					}, React.createElement(IconEditOutlineRegular, { size: 18 })),
 					React.createElement('button', {
-						type: 'button', className: css.setRemoteDel, title: '删除远程',
+						type: 'button', className: css.setRemoteDel, title: t("删除远程"),
 						// 删除远程会改动仓库配置，先确认。
 						onClick: async () => {
 							const ok = await showConfirmation({
-								title: '删除远程', message: `确定删除远程仓库 ${remote.name}？`,
-								confirmLabel: '删除', danger: true,
+								title: t("删除远程"), message: t(`确定删除远程仓库 {__p0__}？`, { __p0__: remote.name }),
+								confirmLabel: t("删除"), danger: true,
 							});
 							if (ok) onDeleteRemote(remote.name);
 						},
 					}, React.createElement(IconTrashOutlineRegular, { size: 13 })),
 				)),
 			)
-			: React.createElement('div', { className: css.setNote }, '没有配置远程仓库'),
+			: React.createElement('div', { className: css.setNote }, t("没有配置远程仓库")),
 		!adding && editing === null
-			? React.createElement(Button, { variant: 'outline', size: 'sm', onClick: () => { setAdding(true); } }, '添加远程')
+			? React.createElement(Button, { variant: 'outline', size: 'sm', onClick: () => { setAdding(true); } }, t("添加远程"))
 			: form,
 		formActions([
 			React.createElement(Button, {
 				variant: 'toolbar', size: 'sm', key: 'ssh', disabled: sshBusy,
 				onClick: () => { void checkSsh(probeTarget.host, probeTarget.sshUrl ?? '', true); },
-			}, '检测 SSH 状态'),
+			}, t("检测 SSH 状态")),
 		]),
 		sshNote !== null && React.createElement('div', { className: css.setNote }, sshNote),
 	);

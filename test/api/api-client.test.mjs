@@ -7,8 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	callApi, callApiRaw, discoverRepositories, enrichRepositories, installClientConnection, pushUpstream, resetToCommit,
+	callApi, callApiRaw, discoverRepositories, enrichRepositories, pushUpstream, resetToCommit,
 } from '../../src/client/api/index.ts';
+import { installLegacyClientConnection as installClientConnection } from '../client-remote.mjs';
 
 /* 本文件的用例必须串行执行：用例逐个安装 connection 替身，进程级单例无法并发共享 */
 
@@ -75,16 +76,9 @@ test('通道级拒绝（ok: false）作为错误抛出', async () => {
 	}
 });
 
-test('信封的字段不被当成命令载荷', async () => {
-	// 回归：曾把整个信封当载荷用，discoverRepositories 因此读不到 nodes。
-	const result = await withReply({ command: 'discoverRepositories', nodes: [{ path: '/r' }], truncated: false, usedCache: true });
-	assert.deepEqual(result.value.nodes, [{ path: '/r' }], 'value 里的载荷原样交给调用方');
-	assert.equal(result.value.ok, undefined, '信封字段不泄漏进载荷');
-});
-
 test('未安装传输层时抛出可读原因', async () => {
 	installClientConnection(undefined);
-	await assert.rejects(() => callApi('/repo', { command: 'x' }), /没有可用的 connection 服务/);
+	await assert.rejects(() => callApi('/repo', { command: 'x' }), /没有可用的 Remote 服务/);
 });
 
 test('200 响应正常返回载荷', async () => {

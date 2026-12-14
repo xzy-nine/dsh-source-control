@@ -16,6 +16,7 @@ import type { MergeAnalysis, MergeChoice, MergeRange } from '../../shared/merge-
 import { gutterPressed, markRange, ROW_SELECTOR, rowAt, rowIndexAt, selectionRange, type LineRange } from './line-range.ts';
 import { placeAction, sameBox, type ActionBox } from './action-placement.ts';
 import css from '../css/merge-view.module.css';
+import { t } from '../i18n.ts';
 
 /** 一个区间的覆盖方向。 */
 interface RangeAction {
@@ -35,8 +36,8 @@ interface RangeAction {
  * `Incoming` 为被合入的一侧（`:3:`，`theirs`），动词用「采用」。
  */
 const RANGE_ACTIONS: readonly RangeAction[] = [
-	{ choice: 'theirs', title: '采用传入的更改（右侧替换左侧）', mark: '《', direction: 'left' },
-	{ choice: 'ours', title: '采用当前更改（左侧替换右侧）', mark: '》', direction: 'right' },
+	{ choice: 'theirs', title: t("采用传入的更改（右侧替换左侧）"), mark: '《', direction: 'left' },
+	{ choice: 'ours', title: t("采用当前更改（左侧替换右侧）"), mark: '》', direction: 'right' },
 ];
 
 /** 视图属性。 */
@@ -99,7 +100,7 @@ function Column({ lines, from, side }: {
 		'div',
 		{ className: css.column, 'data-side': side },
 		lines.length === 0
-			? React.createElement('div', { className: css.emptySide }, '（此处为空）')
+			? React.createElement('div', { className: css.emptySide }, t("（此处为空）"))
 			: renderLines(lines, from, side),
 	);
 }
@@ -298,7 +299,7 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 	);
 	if (analysis.ranges.length === 0) {
 		return React.createElement('div', { className: css.mergeView, 'data-sc-merge-view': '' },
-			React.createElement('div', { className: css.note }, '三方内容一致，没有需要处理的改动。'));
+			React.createElement('div', { className: css.note }, t("三方内容一致，没有需要处理的改动。")));
 	}
 	let baseLine = 1;
 	return React.createElement(
@@ -307,14 +308,14 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 		React.createElement(
 			'div',
 			{ className: css.toolbar },
-			React.createElement('span', { className: css.progress }, `已采用 ${String(chosenCount)} / ${String(conflictingCount)} 处冲突`),
+			React.createElement('span', { className: css.progress }, t(`已采用 {__p0__} / {__p1__} 处冲突`, { __p0__: String(chosenCount), __p1__: String(conflictingCount) })),
 		),
 		React.createElement(
 			'div',
 			{ className: css.heads },
-			React.createElement('div', { className: css.head }, '当前更改'),
-			React.createElement('div', { className: `${css.head} ${css.headActions}` }, '采用'),
-			React.createElement('div', { className: css.head }, '传入的更改'),
+			React.createElement('div', { className: css.head }, t("当前更改")),
+			React.createElement('div', { className: `${css.head} ${css.headActions}` }, t("采用")),
+			React.createElement('div', { className: css.head }, t("传入的更改")),
 		),
 		React.createElement(
 			'div',
@@ -381,7 +382,7 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 				// 按下不夺焦点：选区与滚动位置都保持到点击落定。
 				onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => { event.preventDefault(); },
 				onClick: insert,
-			}, '加入对话'),
+			}, t("加入对话")),
 		),
 	);
 }

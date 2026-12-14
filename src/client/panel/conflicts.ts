@@ -7,6 +7,7 @@
  */
 import { CONFLICT_KIND_CODE, conflictKindOfPair, type ConflictKind } from '../../shared/conflict-kind.ts';
 import type { ConflictAction, ConflictStages, WorkingTreeEntry } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /** 索引列里算作「已暂存」的状态码。 */
 const INDEX_CODES: ReadonlySet<string> = new Set(['M', 'A', 'D', 'R', 'C']);
@@ -118,11 +119,11 @@ const AVAILABILITY: Readonly<Record<ConflictKind, readonly ConflictAction[]>> = 
 
 /** 动作文案。 */
 const ACTION_TITLE: Readonly<Record<ConflictAction, string>> = {
-	ours: '采用当前更改',
-	theirs: '采用传入的更改',
-	delete: '删除文件',
-	markResolved: '标记为已解决',
-	restoreMarkers: '重新生成冲突标记',
+	ours: t("采用当前更改"),
+	theirs: t("采用传入的更改"),
+	delete: t("删除文件"),
+	markResolved: t("标记为已解决"),
+	restoreMarkers: t("重新生成冲突标记"),
 };
 
 /**

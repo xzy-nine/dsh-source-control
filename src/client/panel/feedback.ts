@@ -24,12 +24,13 @@ import { FileRow, FolderRow } from './tree-rows.tsx';
 import { useMountedRead } from './use-mounted-read.ts';
 import css from '../css/settings.module.css';
 import changesCss from '../css/changes.module.css';
+import { t } from '../i18n.ts';
 
 /** 类型选项。 */
 const TYPE_OPTIONS = [
-	{ value: 'bug', label: '缺陷' },
-	{ value: 'suggestion', label: '建议' },
-	{ value: 'other', label: '其它' },
+	{ value: 'bug', label: t("缺陷") },
+	{ value: 'suggestion', label: t("建议") },
+	{ value: 'other', label: t("其它") },
 ];
 
 /** 反馈页签属性。 */
@@ -44,10 +45,10 @@ export interface FeedbackTabProps extends ExternalOpenHandlers {
 
 /** 日志天数选项：与宿主保留期一致，最长一档就是全部保留期。 */
 const LOG_DAY_OPTIONS = [
-	{ value: '1', label: '1 天' },
-	{ value: '3', label: '3 天' },
-	{ value: '5', label: '5 天' },
-	{ value: '15', label: '15 天' },
+	{ value: '1', label: t("1 天") },
+	{ value: '3', label: t("3 天") },
+	{ value: '5', label: t("5 天") },
+	{ value: '15', label: t("15 天") },
 ];
 
 /** 日志文件的树条目：路径是 `日期/文件名`，真实路径另存。 */
@@ -59,11 +60,11 @@ interface LogTreeEntry {
 
 /** 失败分类到处理建议。 */
 const FAILURE_HINT: Readonly<Record<string, string>> = {
-	'missing-cli': '请安装 GitHub CLI（https://cli.github.com）并运行 gh auth login。',
-	'not-logged-in': '请运行 gh auth login 后重试。',
-	'missing-scope': '授权不足，请按提示补 scope 后重试。',
-	forbidden: '当前账号没有该仓库的 issue 权限。',
-	invalid: '请检查标题与描述后重试。',
+	'missing-cli': t("请安装 GitHub CLI（https://cli.github.com）并运行 gh auth login。"),
+	'not-logged-in': t("请运行 gh auth login 后重试。"),
+	'missing-scope': t("授权不足，请按提示补 scope 后重试。"),
+	forbidden: t("当前账号没有该仓库的 issue 权限。"),
+	invalid: t("请检查标题与描述后重试。"),
 };
 
 /**
@@ -163,13 +164,13 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 	 */
 	const revealPath = async (path: string): Promise<void> => {
 		if (onRevealPath === undefined) {
-			logClient('W', 'feedback', `宿主未提供文件管理器能力，跳过定位 ${path}`);
+			logClient('W', 'feedback', t(`宿主未提供文件管理器能力，跳过定位 {__p0__}`, { __p0__: path }));
 			return;
 		}
 		try {
 			await onRevealPath(path);
 		} catch (error) {
-			logClient('W', 'feedback', `定位日志位置失败 ${path}：${errorText(error)}`);
+			logClient('W', 'feedback', t(`定位日志位置失败 {__p0__}：{__p1__}`, { __p0__: path, __p1__: errorText(error) }));
 		}
 	};
 
@@ -177,7 +178,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 	const submit = (): void => {
 		if (busy) return;
 		if (title.trim() === '' || description.trim() === '') {
-			void showMessage({ title: '信息不完整', message: '标题与描述都需要填写。' });
+			void showMessage({ title: t("信息不完整"), message: t("标题与描述都需要填写。") });
 			return;
 		}
 		setBusy(true);
@@ -191,39 +192,39 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 					pluginVersion,
 				});
 				if (outcome.error !== null) {
-					logClient('E', 'feedback', `反馈提交失败，原因分类 ${outcome.kind}：${outcome.error}`);
-					const hint = FAILURE_HINT[outcome.kind] ?? '可手动在上游仓库创建 issue。';
+					logClient('E', 'feedback', t(`反馈提交失败，原因分类 {__p0__}：{__p1__}`, { __p0__: outcome.kind, __p1__: outcome.error }));
+					const hint = FAILURE_HINT[outcome.kind] ?? t("可手动在上游仓库创建 issue。");
 					await showMessage({
-						title: '反馈未提交',
-						message: `${outcome.error}\n\n${hint}\n\n日志目录：\n${outcome.logDir === '' ? (info?.logDir ?? '') : outcome.logDir}`,
+						title: t("反馈未提交"),
+						message: t(`{__p0__}\n\n{__p1__}\n\n日志目录：\n{__p2__}`, { __p0__: outcome.error, __p1__: hint, __p2__: outcome.logDir === '' ? (info?.logDir ?? '') : outcome.logDir }),
 					});
 					return;
 				}
 				const { url, commentCount, commentError } = outcome;
-				logClient('I', 'feedback', `反馈已提交，issue 地址：${url}${commentCount === 0 ? '（未附带日志）' : `，日志评论 ${String(commentCount)} 条`}${commentError === null ? '' : `，${commentError}`}`);
+				logClient('I', 'feedback', t(`反馈已提交，issue 地址：{__p0__}{__p1__}{__p2__}`, { __p0__: url, __p1__: commentCount === 0 ? '（未附带日志）' : `，日志评论 ${String(commentCount)} 条`, __p2__: commentError === null ? '' : `，${commentError}` }));
 				setTitle('');
 				setDescription('');
 				// 去向全部在结果弹窗里：地址是一个可点入口，勾选只决定关闭后是否自动打开。
 				const openNow = await showMessageWithLinks({
-					title: '反馈已提交',
+					title: t("反馈已提交"),
 					message: [
-						'提交完成。日志全文已作为独立评论追加在本 issue 下。',
+						t("提交完成。日志全文已作为独立评论追加在本 issue 下。"),
 						'',
 						...commentCount === 0
-							? ['本次未附带日志。']
+							? [t("本次未附带日志。")]
 							: commentError === null
-								? [`日志已分成 ${String(commentCount)} 条评论追加。`]
-								: [`日志评论未全部发出：${commentError}`],
+								? [t(`日志已分成 {__p0__} 条评论追加。`, { __p0__: String(commentCount) })]
+								: [t(`日志评论未全部发出：{__p0__}`, { __p0__: commentError })],
 					].join('\n'),
 					links: [
-						...(url === '' ? [] : [{ label: `打开反馈页：${url}`, onClick: () => { onOpenExternal(url); } }]),
+						...(url === '' ? [] : [{ label: t(`打开反馈页：{__p0__}`, { __p0__: url }), onClick: () => { onOpenExternal(url); } }]),
 					],
-					checkboxLabel: '自动打开反馈页便于查看',
+					checkboxLabel: t("自动打开反馈页便于查看"),
 				});
 				if (openNow && url !== '') onOpenExternal(url);
 			} catch (error) {
-				logClient('E', 'feedback', `反馈提交过程出错：${errorText(error)}`);
-				await showMessage({ title: '反馈未提交', message: errorText(error) });
+				logClient('E', 'feedback', t(`反馈提交过程出错：{__p0__}`, { __p0__: errorText(error) }));
+				await showMessage({ title: t("反馈未提交"), message: errorText(error) });
 			} finally {
 				setBusy(false);
 			}
@@ -235,46 +236,46 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 		{ className: css.fbWrap },
 		React.createElement('div', { className: css.fbRow },
 			React.createElement(SegmentedControl, {
-				id: 'ggg-fb-type', label: '类型', value: type,
+				id: 'ggg-fb-type', label: t("类型"), value: type,
 				onChange: (next: string) => { setType(next === 'suggestion' ? 'suggestion' : next === 'other' ? 'other' : 'bug'); },
 				options: TYPE_OPTIONS,
 			}),
 		),
-		feedbackField('标题', React.createElement(Input, {
-			value: title, placeholder: '一句话说明问题或建议',
+		feedbackField(t("标题"), React.createElement(Input, {
+			value: title, placeholder: t("一句话说明问题或建议"),
 			onChange: (event: React.ChangeEvent<HTMLInputElement>) => { setTitle(event.target.value); },
 		})),
-		feedbackField('描述', React.createElement('textarea', {
+		feedbackField(t("描述"), React.createElement('textarea', {
 			className: css.fbTextarea, value: description, rows: 5,
-			placeholder: '期望的行为、实际的行为、复现步骤',
+			placeholder: t("期望的行为、实际的行为、复现步骤"),
 			onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => { setDescription(event.currentTarget.value); },
 		})),
 		feedbackBlock('', React.createElement(Checkbox, {
-			checked: attachLogs, label: '附带日志文件',
+			checked: attachLogs, label: t("附带日志文件"),
 			onChange: setAttachLogs,
-		}), feedbackNote('日志以 logcat threadtime 格式记录，每次启动一个文件，单份写满 60000 字符时另起一份。提交的是脱敏后的文本副本，磁盘上的原始日志不变。')),
-		attachLogs && feedbackBlock('日志范围', React.createElement(SegmentedControl, {
-			id: 'ggg-fb-log-days', label: '日志范围', value: String(logDays),
+		}), feedbackNote(t("日志以 logcat threadtime 格式记录，每次启动一个文件，单份写满 60000 字符时另起一份。提交的是脱敏后的文本副本，磁盘上的原始日志不变。"))),
+		attachLogs && feedbackBlock(t("日志范围"), React.createElement(SegmentedControl, {
+			id: 'ggg-fb-log-days', label: t("日志范围"), value: String(logDays),
 			onChange: (next: string) => { setLogDays(Number(next)); },
 			options: LOG_DAY_OPTIONS,
-		}), feedbackNote(`将提交最近 ${String(logDays)} 天内的 ${String(shownFiles.length)} 份日志。`)),
+		}), feedbackNote(t(`将提交最近 {__p0__} 天内的 {__p1__} 份日志。`, { __p0__: String(logDays), __p1__: String(shownFiles.length) }))),
 		attachLogs && feedbackBlock('', React.createElement(Checkbox, {
-			checked: disableRedaction, label: '停用脱敏（提交原始内容）',
+			checked: disableRedaction, label: t("停用脱敏（提交原始内容）"),
 			onChange: setDisableRedaction,
-		}), feedbackNote('默认屏蔽 URL 中的账号口令、令牌串与系统用户名，替换为 <url-credential>、<token>、<user>。本地路径不处理。'),
-			!disableRedaction && feedbackField('豁免字符串（每行一条，原样保留）', React.createElement('textarea', {
+		}), feedbackNote(t("默认屏蔽 URL 中的账号口令、令牌串与系统用户名，替换为 <url-credential>、<token>、<user>。本地路径不处理。")),
+			!disableRedaction && feedbackField(t("豁免字符串（每行一条，原样保留）"), React.createElement('textarea', {
 				className: css.fbTextarea, value: exemptions, rows: 2,
-				placeholder: '确需保留的关键信息，逐行填写',
+				placeholder: t("确需保留的关键信息，逐行填写"),
 				onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => { setExemptions(event.currentTarget.value); },
 			})),
 		),
-		feedbackBlock('日志位置',
+		feedbackBlock(t("日志位置"),
 			React.createElement('button', {
 				type: 'button', className: css.fbPathLink,
 				disabled: info === null || info === undefined || info.logDir === '' || onRevealPath === undefined,
-				title: info !== null && info !== undefined && info.logDir !== '' ? `在文件管理器中打开：${info.logDir}` : undefined,
+				title: info !== null && info !== undefined && info.logDir !== '' ? t(`在文件管理器中打开：{__p0__}`, { __p0__: info.logDir }) : undefined,
 				onClick: () => { if (info !== null && info !== undefined && info.logDir !== '') void revealPath(info.logDir); },
-			}, info === undefined ? '（读取中）' : info === null ? '（读取失败）' : info.logDir === '' ? '（不可用）' : info.logDir),
+			}, info === undefined ? t("（读取中）") : info === null ? t("（读取失败）") : info.logDir === '' ? t("（不可用）") : info.logDir),
 			logRows.length > 0 && React.createElement('div', { className: changesCss.logTree },
 				...logRows.map((row) => {
 					if (row.kind === 'folder') {
@@ -291,12 +292,12 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 					});
 				}),
 			),
-			info !== null && info !== undefined && info.files.length === 0 && feedbackNote('该目录下还没有日志文件'),
-			info !== null && info !== undefined && info.files.length > 0 && shownFiles.length === 0 && feedbackNote(`最近 ${String(logDays)} 天内没有日志文件`),
+			info !== null && info !== undefined && info.files.length === 0 && feedbackNote(t("该目录下还没有日志文件")),
+			info !== null && info !== undefined && info.files.length > 0 && shownFiles.length === 0 && feedbackNote(t(`最近 {__p0__} 天内没有日志文件`, { __p0__: String(logDays) })),
 		),
 		React.createElement('div', { className: css.fbActions },
 			React.createElement(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: submit },
-				busy ? '提交中…' : '提交反馈'),
+				busy ? t("提交中…") : t("提交反馈")),
 		),
 	);
 }

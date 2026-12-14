@@ -40,21 +40,15 @@ export function fakeConnection() {
 }
 
 /**
- * 经真实 RPC 处理器发一条命令。
+ * 直接调用宿主命令分派器。
  *
- * @param fake - {@link fakeConnection} 的结果。
- * @param channel - RPC 通道。
+ * @param _fake - 旧接入面替身，保留参数形状。
+ * @param _channel - 旧通道名，保留参数形状。
  * @param message - 命令载荷，必须含 `command`。
- * @param peer - 代表调用方的 Peer；省略时按 owner 处理。
  * @returns 命令结果载荷。
  */
-export async function callCommand(fake, channel, message, peer = { principal: { kind: 'owner' } }) {
-	const handler = fake.rpcHandlers.get(channel);
-	if (handler === undefined) throw new Error(`没有注册 RPC 通道 ${channel}`);
+export async function callCommand(_fake, _channel, message) {
+	const { handleApi } = await import('../lib/src/source-control/routes.js');
 	const { command, ...rest } = message;
-	const controller = new AbortController();
-	const result = await handler(command, rest, controller.signal, peer);
-	// Connection 的信封：通道级拒绝变成一个错误对象，业务载荷原样交出。
-	if (result.ok !== true) throw new Error(result.error.message);
-	return result.value;
+	return handleApi(command, rest, new AbortController().signal);
 }

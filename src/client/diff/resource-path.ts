@@ -7,6 +7,7 @@
  */
 
 import { slashPath } from '../shared/path-key.ts';
+import { t } from '../i18n.ts';
 
 /** 地址前缀（scope 为 session）。 */
 const FILE_ADDRESS_PREFIX = 'dsh-resource://file/session/';
@@ -157,15 +158,15 @@ export function parseGitDiffAddress(address: unknown): GitDiffAddress | null {
 /** 差异页标题的文案。文案归此处，调用方与测试都按引用取用。 */
 export const DIFF_TITLE_TEXT = {
 	/** 工作区未暂存的改动。 */
-	worktree: '更改',
+	worktree: t("更改"),
 	/** 工作区已暂存的改动。 */
-	staged: '暂存的更改',
+	staged: t("暂存的更改"),
 	/** 未提交伪提交在标题里的代替名。 */
-	worktreeHash: '工作区',
+	worktreeHash: t("工作区"),
 	/** 单个提交；`{hash}` 为短哈希。 */
-	commit: '提交 {hash}',
+	commit: t("提交 {hash}"),
 	/** 两个提交的对比；`{base}` 与 `{hash}` 为两侧短哈希。 */
-	compare: '对比 {base} → {hash}',
+	compare: t("对比 {base} → {hash}"),
 } as const;
 
 /**

@@ -14,12 +14,12 @@ import { interfaceLanguage, needsTranslationMemo } from '../language.ts';
 import type { UseCommitStatsResult } from '../use-commit-stats.ts';
 import type { BusyFlags, Commit, CommitCacheMaps, CommitFile, PanelPhase, RefInfo, RepoNode, Settings } from '../../shared/types.ts';
 import { iconButton, stopThen } from './icon-button.ts';
+import { t } from '../../i18n.ts';
+import { WorkspaceEmpty, refreshButton, SectionHead, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
 /** 进入提交对比用的修饰键名，按平台显示：macOS 用 ⌘、其余用 Ctrl。 */
 const COMPARE_MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent)
 	? '⌘'
 	: 'Ctrl';
-
-import { WorkspaceEmpty, refreshButton, SectionHead, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
 
 
 export interface GraphSectionProps extends CommitCacheMaps, SectionEmptyFields, Pick<
@@ -145,10 +145,10 @@ function GraphSectionView({
 			// 对比模式在文件列表前标出方向：旧 → 新。
 			detail.compareWith !== null
 				? React.createElement('div', { className: css.detailCompare },
-					'对比 ' + detail.compareWith.hash.slice(0, 7) + ' → ' + commit.hash.slice(0, 7))
+					t('对比 {range}', { range: detail.compareWith.hash.slice(0, 7) + ' → ' + commit.hash.slice(0, 7) }))
 				// 未进入对比时提示入口：按住修饰键点击另一提交即可对比。
 				: React.createElement('div', { className: css.detailCompareHint },
-					'按住 ' + COMPARE_MODIFIER + ' 点击另一个提交可对比两者'),
+					t('按住 {modifier} 点击另一个提交可对比两者', { modifier: COMPARE_MODIFIER })),
 			React.createElement(CommitDetail, {
 				files: detail.files,
 				busy: busy.read,
@@ -173,7 +173,7 @@ function GraphSectionView({
 			return React.createElement(WorkspaceEmpty, { empty, busy: emptyBusy, onAction: onEmptyAction, fill: false, style: { height } });
 		}
 		if (phase === 'loading' && commitCount === 0) {
-			return React.createElement('div', { className: shared.empty, style: { height } }, '正在加载提交图…');
+			return React.createElement('div', { className: shared.empty, style: { height } }, t('正在加载提交图…'));
 		}
 		return React.createElement('div', {
 			ref: graphScrollRef,
@@ -217,11 +217,11 @@ function GraphSectionView({
 		// 拖拽手柄落在工作区与图形的分界线上（图形标题之前）。
 		open && React.createElement('div', {
 			className: shared.secResize,
-			title: '拖动调整图形区高度',
+			title: t('拖动调整图形区高度'),
 			onPointerDown: onResizeStart,
 		}),
 		React.createElement(SectionHead, {
-			title: '图形',
+			title: t('图形'),
 			open,
 			onToggle: onToggleSection,
 			refreshing,
@@ -231,9 +231,9 @@ function GraphSectionView({
 				type: 'button',
 				className: cx(css.iconBtn, css.headAction, graphTranslated && css.actionOn),
 				title: graphTranslated
-					? '取消翻译提交标题'
-					: (translating ? `正在翻译 ${graphTranslating.done}/${graphTranslating.total}` : '翻译可见的提交标题'),
-				'aria-label': graphTranslated ? '取消翻译' : '翻译可见的提交标题',
+					? t('取消翻译提交标题')
+					: (translating ? t('正在翻译 {done}/{total}', { done: graphTranslating.done, total: graphTranslating.total }) : t('翻译可见的提交标题')),
+				'aria-label': graphTranslated ? t('取消翻译') : t('翻译可见的提交标题'),
 				'data-translated': graphTranslated ? '1' : undefined,
 				'data-translating': translating ? '1' : undefined,
 				// 进行中再点即取消；否则按当前状态发起或撤销。
@@ -248,11 +248,11 @@ function GraphSectionView({
 					React.createElement('span', null, selectedNode.name),
 				),
 				React.createElement('button', {
-					type: 'button', className: cx(css.iconBtn, filterActive && css.actionOn), title: '筛选分支与标签',
+					type: 'button', className: cx(css.iconBtn, filterActive && css.actionOn), title: t('筛选分支与标签'),
 					onClick: stopThen(onOpenFilter),
 				}, React.createElement(GitGraphIcon, { size: 14 }), filterSummary),
-				iconButton({ title: '转到当前历史记录', onClick: onGoToHead, children: React.createElement(IconGoalOutlineRegular, { size: 14 }) }),
-				iconButton({ title: '从所有远程抓取', disabled: busy.network, onClick: onFetch, children: React.createElement(IconDownloadOutlineRegular, { size: 14 }) }),
+				iconButton({ title: t('转到当前历史记录'), onClick: onGoToHead, children: React.createElement(IconGoalOutlineRegular, { size: 14 }) }),
+				iconButton({ title: t('从所有远程抓取'), disabled: busy.network, onClick: onFetch, children: React.createElement(IconDownloadOutlineRegular, { size: 14 }) }),
 				refreshButton(busy.read, refreshing, lastRefresh, onRefresh),
 			),
 		}),

@@ -4,6 +4,7 @@
 import React from 'react';
 import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { iconButton } from './icon-button.ts';
+import { t } from '../../i18n.ts';
 
 /**
  * 刷新图标按钮。
@@ -37,6 +38,6 @@ export function refreshIconButton(title: string, refreshing: boolean, disabled: 
  * @returns 按钮元素。
  */
 export function refreshButton(disabled: boolean, refreshing: boolean, lastRefresh: string, onRefresh: () => void): React.ReactElement {
-	const title = lastRefresh === '' ? '刷新' : '刷新（上次刷新：' + lastRefresh + '）';
+	const title = lastRefresh === '' ? t("刷新") : t("刷新（上次刷新：") + lastRefresh + '）';
 	return refreshIconButton(title, refreshing, disabled, onRefresh);
 }

@@ -21,7 +21,8 @@ import { recordCommandCost } from './api/cost.js';
 import { createRefreshScope, runInRefreshScope, type RefreshScope } from './api/refresh-scope.js';
 import { collectDiff } from './commit-diff.js';
 import { buildCommitRequest, droppedNotice } from './ai-commit-request.js';
-import { badRequestPayload, coalesceKeyOf, jsonResponse, openSseStream, readJsonBody, type SseChannel } from './api/http.js';
+import { badRequestPayload, coalesceKeyOf } from './api/http.js';
+import type { AiCommitFrame, AiCommitGenerateRequest, AiModelsResult } from '../remote-types.js';
 import { COALESCE_TIMEOUT_MS, waitCoalesced } from './api/coalesce.js';
 import { broadcastRepositoryTree, broadcastRepositoryWrite, handleEvents, setEventStreamPolicy } from './api/events.js';
 import { setDiscoverMaxDepth } from './api/defaults.js';
@@ -73,13 +74,13 @@ const REPO_PATH_CACHE_LIMIT = 256;
  * 「按仓库取计数器再算差值」—— 并发轮次的时间窗重叠时会互相把对方的子进程算进来，而单命令
  * 轮次在收尾后才取基线，差值恒为零。
  *
- * @param command - 命令名，即 RPC 通道上的 endpoint。
+ * @param command - 命令名。
  * @param payload - 命令参数；不是对象时按空参数处理。
  * @param signal - 调用方中止信号；中止时该轮起的子进程与文件系统读一并停下。
  * @param aiDeps - AI 与翻译依赖面；翻译服务可选装载，缺失时相关命令降级。
  * @returns 命令结果载荷。
  */
-async function handleApi(command: string, payload: unknown, signal: AbortSignal, aiDeps?: AiCommitDeps): Promise<Record<string, unknown>> {
+export async function handleApi(command: string, payload: unknown, signal: AbortSignal, aiDeps?: AiCommitDeps): Promise<Record<string, unknown>> {
 	const scope = createRefreshScope(signal);
 	return runInRefreshScope(scope, () => handleApiInScope(command, payload, aiDeps, scope));
 }
@@ -267,34 +268,15 @@ export interface RoutePolicy {
 	readonly discoverMaxDepth: number;
 }
 
-/** 一个已认证 Peer 的最小面：本插件只关心它是否为 owner。 */
-export interface GgPeerLike {
-	readonly principal?: { readonly kind?: string };
-}
-
-/** Connection 的 RPC 结果信封：`ok` 只有在业务载荷被接受时才为真。 */
-export type GgRpcResult =
-	| { readonly ok: true; readonly value: unknown }
-	| { readonly ok: false; readonly error: { readonly code: string; readonly message: string; readonly details: object } };
-
 /**
- * 宿主提供的接入面。
- *
- * 由 `ctx.connection` 提供：精确 Fetch 路由与 RPC 通道都按 owner Peer 准入，载体负责认证。
- * RPC 处理器的返回值必须是 {@link GgRpcResult}，Connection 用它构造并校验响应信封。
+ * 宿主提供的 Connection 接入面。本插件只注册事件流这一条精确 Fetch 路由。
  */
 export interface GgRouteContext {
 	readonly fetch: { register(route: GgFetchRoute): () => unknown };
-	readonly rpc: { handle(channel: string, handler: (endpoint: string, payload: unknown, signal: AbortSignal, peer: GgPeerLike | undefined) => Promise<GgRpcResult>): () => unknown };
 }
 
-/** 命令 RPC 通道；与客户端 `connection.rpc.call` 的第一个参数一致。 */
-export const API_CHANNEL = '/source-control';
-
-/** 事件流与 AI 提交信息的精确 Fetch 路由。 */
+/** 事件流的精确 Fetch 路由。 */
 export const EVENTS_PATH = '/api/source-control/events';
-export const AI_MODELS_PATH = '/api/source-control/ai-models';
-export const AI_COMMIT_PATH = '/api/source-control/ai-commit';
 
 
 /**
@@ -489,14 +471,14 @@ export function asToolEvents(ctx: unknown): ToolEventsLike {
 }
 
 /**
- * 把命令集、事件流与 AI 提交信息注册到宿主接入面。
+ * 把事件流注册到宿主接入面，并登记仓库监视。
  *
  * @param connection - 宿主接入面，由 `ctx.connection` 提供。
- * @param aiDeps - AI 与翻译依赖面。
  * @param ctx - 事件订阅面，用于仓库监视。
+ * @param policy - 路由与监视策略。
  * @returns 撤销全部注册的函数。
  */
-export function registerGgRoutes(connection: GgRouteContext, aiDeps?: AiCommitDeps, ctx?: ToolEventsLike, policy?: RoutePolicy): Array<() => void> {
+export function registerGgRoutes(connection: GgRouteContext, ctx?: ToolEventsLike, policy?: RoutePolicy): Array<() => void> {
 	const disposers: Array<() => void> = [];
 	if (policy !== undefined) {
 		setEventStreamPolicy({ maxStreams: policy.maxEventStreams, heartbeatMs: policy.eventStreamHeartbeatMs });
@@ -559,213 +541,166 @@ export function registerGgRoutes(connection: GgRouteContext, aiDeps?: AiCommitDe
 	// 事件流（GET）：面板据此即时反映别处的写操作。
 	registerFetchRoute(EVENTS_PATH, ['GET'], (request) => Promise.resolve(handleEvents(request)));
 
-	/*
-	 * 命令通道（RPC）：前端面板与宿主之间的唯一取数通道。命令面能起子进程与改仓库，只对 owner 开放。
-	 *
-	 * 返回值是 Connection 的 RPC 结果信封：命令自身的成败放在 `value` 里（载荷带 `error` 文本），
-	 * 通道级拒绝才用 `ok: false`。信封由 Connection 的响应解析器校验，载荷不能直接当返回值。
-	 */
-	disposers.push(connection.rpc.handle(API_CHANNEL, async (endpoint, payload, signal, peer) => {
-		if (peer?.principal?.kind !== 'owner') {
-			logWarn('api', `拒绝非 owner Peer 的命令请求：${endpoint}`);
-			return {
-				ok: false,
-				error: { code: 'source-control/forbidden', message: '源代码管理命令仅对宿主 owner 开放', details: {} },
-			};
-		}
-		return { ok: true, value: await handleApi(endpoint, payload, signal, aiDeps) };
-	}));
-
-	// AI 模型目录（GET）：供应商列表 + 每供应商的模型 id。
-	registerFetchRoute(AI_MODELS_PATH, ['GET'], async () => {
-		const llm = aiDeps?.getLlm?.() as { listProviders?: () => unknown[]; listModels?: (p: string) => Promise<unknown[]> } | undefined;
-		if (!llm || typeof llm.listProviders !== 'function') {
-			logWarn('ai', 'LLM 服务不可用，无法提供模型目录');
-			return jsonResponse(200, { providers: [], modelsByProvider: {} });
-		}
-		const providers: Array<{ id: string; name: string }> = [];
-		try {
-			const raw = llm.listProviders();
-			for (const p of (Array.isArray(raw) ? raw : [])) {
-				const id = (p as { id?: string }).id ?? '';
-				if (id.length > 0) providers.push({ id, name: (p as { name?: string }).name ?? id });
-			}
-		} catch { /* 目录不可用 */ }
-		const modelsByProvider: Record<string, string[]> = {};
-		for (const p of providers) {
-			try {
-				const list = typeof llm.listModels === 'function' ? await llm.listModels(p.id) : [];
-				modelsByProvider[p.id] = (Array.isArray(list) ? list : [])
-					.map((m) => (m as { id?: string }).id ?? '')
-					.filter((id) => id.length > 0);
-			} catch { modelsByProvider[p.id] = []; }
-		}
-		const fallback = getAgentDefaultSelection(aiDeps?.getAgentDefaultModel);
-		return jsonResponse(200, { providers, modelsByProvider, fallback });
-	});
-
-	// AI 提交信息生成（POST，SSE 流式）：取暂存 diff → 调 llm.stream → 逐 chunk 推送。
-	registerFetchRoute(AI_COMMIT_PATH, ['POST'], async (httpRequest) => {
-		/*
-		 * 请求体解析与流前准备分别处理：请求体不是 JSON 时回 400，准备阶段的意外失败回 500，
-		 * 两者都带 `error` 文本。响应一旦是 SSE，失败就只能以帧播报，客户端读不到状态码。
-		 */
-		let body: Record<string, unknown>;
-		try {
-			body = await readJsonBody(httpRequest);
-		} catch (error) {
-			logWarn('ai', `AI 提交信息请求体读取失败：${errorText(error)}`);
-			return jsonResponse(400, { error: '请求体不是 JSON 对象' });
-		}
-		const repo = typeof body.repo === 'string' ? body.repo : '';
-		if (!repo) return jsonResponse(400, { error: '缺少 repo' });
-		const llm = aiDeps?.getLlm?.() as { stream?: (opts: unknown) => AsyncIterable<{ content?: string }> } | undefined;
-		if (!llm || typeof llm.stream !== 'function') return jsonResponse(503, { error: 'llm 服务不可用' });
-		// 取到局部：闭包里读属性会丢掉上一行的类型收窄。
-		const streamOf = llm.stream.bind(llm);
-
-		// 模型解析：请求指定 > agent 默认（附警告）
-		let provider = typeof body.provider === 'string' ? body.provider : '';
-		let model = typeof body.model === 'string' ? body.model : '';
-		let warning = '';
-		if (provider === '' || model === '') {
-			const fallback = getAgentDefaultSelection(aiDeps?.getAgentDefaultModel);
-			if (fallback !== null) { provider = fallback.provider; model = fallback.model; warning = '未配置专用模型，使用当前会话模型'; }
-			else return jsonResponse(400, { error: '未配置模型且无法获取当前会话模型' });
-		}
-
-		// 修补上一次提交时，把上一提交的改动一并纳入 diff。
-		const amend = body.amend === true;
-		let collected: Awaited<ReturnType<typeof collectDiff>>;
-		try {
-			collected = await collectDiff(repo, amend);
-		} catch (error) {
-			const message = errorText(error);
-			logError('ai', `读取待提交改动失败：${message}`);
-			return jsonResponse(500, { error: message });
-		}
-		/*
-		 * 只有二进制改动时 diff 为空，但仍可生成：文件名已进入提示词，
-		 * 这类提交（换图、换资源）同样需要一条提交信息。
-		 */
-		if (collected.diff.trim() === '' && collected.binary.length === 0) {
-			return jsonResponse(400, { error: amend ? '无 diff 可生成提交信息（上一次提交与工作区均无改动）' : '无 diff 可生成提交信息（暂存区与工作区均为空）' });
-		}
-
-		logInfo('ai', `开始生成提交信息：${provider}/${model}${amend ? '（修补）' : ''}，diff ${String(collected.diff.length)} 字符，二进制 ${String(collected.binary.length)} 个，合并入 ${String(collected.merged.length)} 个提交，丢弃 ${String(collected.dropped.length)} 个文件`);
-		const rules = typeof body.rules === 'string' ? body.rules.trim() : '';
-		// 语言由前端给出（取自 DSH 当前界面语言）；空串时提示词与以往一致。
-		const language = typeof body.language === 'string' ? body.language.trim() : '';
-		const systemPrompt = AI_COMMIT_PROMPTS.system
-			+ languageDirective(language)
-			+ (rules.length > 0 ? '\n\n' + rules : '');
-		const off = await canDisableReasoning(llm, provider, model);
-		const commitRequest = buildCommitRequest(collected, amend);
-		/*
-		 * 不传 maxTokens：输出上限取模型的适配器默认值。推理 token 与正文共用该上限，
-		 * 写死一个小值会让带默认思考的模型在正文中途被截停。
-		 */
-		const streamOpts: Record<string, unknown> = {
-			provider,
-			model,
-			system: systemPrompt,
-			messages: [{ role: 'user', content: [{ type: 'text', text: commitRequest }] }],
-			temperature: 0,
-		};
-		if (off) streamOpts.reasoningEffort = 'off';
-
-		/**
-		 * 逐块生成并推送；失败以 `error` 帧播报后正常结束流。
-		 *
-		 * @param sse - 共享 SSE 通道。
-		 */
-		const generate = async (sse: SseChannel): Promise<void> => {
-			if (warning !== '') sse.write('warning', warning);
-			const dropped = droppedNotice(collected.dropped);
-			if (dropped !== '') {
-				sse.write('warning', dropped);
-				logWarn('ai', dropped);
-			}
-
-			const startTime = Date.now();
-			/*
-			 * 首个输出增量到达的时刻，作为 tok/s 的计时起点。
-			 *
-			 * 起点不含请求上传与提示词处理时间。`text-delta` 与 `reasoning-delta` 都算
-			 * 输出：`usage.outputTokens` 包含推理 token。
-			 */
-			let firstOutputTime: number | null = null;
-			/** 适配器给出的终止结束原因；未收到 finish 时为 null。原样透传，不在此处解释。 */
-			let finishReason = null as null | Record<string, unknown>;
-			let usage: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } | null = null;
-			try {
-				const stream = streamOf(streamOpts) as AsyncIterable<{ type?: string; text?: string; reason?: { kind?: string; failure?: { code?: string; status?: number; message?: string } }; usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } }>;
-				for await (const chunk of stream) {
-					const delta = chunk.type === 'text-delta' || chunk.type === 'reasoning-delta'
-						? chunk.text
-						: undefined;
-					if (typeof delta === 'string' && delta.length > 0) {
-						// 首个增量即计时起点：`usage.outputTokens` 包含推理 token，两类增量都算输出。
-						if (firstOutputTime === null) firstOutputTime = Date.now();
-						if (chunk.type === 'text-delta') sse.write('chunk', delta);
-					} else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage;
-					else if (chunk.type === 'finish' && chunk.reason !== undefined) {
-						/*
-						 * 记下任何一种终止结束原因，不只挑错误那一档：适配器可合并扩展枚举，
-						 * 在此按已知取值分类会给新增取值套上错误含义。异常结束统一在流结束后播报。
-						 */
-						finishReason = chunk.reason;
-					}
-				}
-				const endTime = Date.now();
-				const totalSec = (endTime - startTime) / 1000;
-				/*
-				 * 时长拆两段：`elapsed` 为解码时长（总时长扣除首 token 延迟），
-				 * `ttft` 为首 token 延迟。全程无输出时 ttft 为 0、elapsed 为总时长。
-				 */
-				const ttftSec = firstOutputTime === null ? 0 : (firstOutputTime - startTime) / 1000;
-				const elapsedSec = totalSec - ttftSec;
-				const outTok = usage?.outputTokens ?? 0;
-				const tps = elapsedSec > 0 && outTok > 0 ? Math.round(outTok / elapsedSec) : 0;
-				if (finishReason !== null && finishReason.kind !== 'stop') {
-					/*
-					 * 非正常结束一律播报：结束原因由适配器定义且可扩展，这里只把其中的字符串原样
-					 * 拼出来，不按已知取值套含义，新增原因也能显示。错误档走错误通道，其余走告警行。
-					 */
-					const detail = finishReasonText(finishReason);
-					if (finishReason.kind === 'error') sse.write('error', detail);
-					else {
-						sse.write('warning', `生成被模型终止（${detail}），结果可能不完整`);
-						logWarn('ai', `生成被模型终止（${detail}），共 ${String(outTok)} token`);
-					}
-				}
-				sse.write('stats', {
-					tps,
-					elapsed: elapsedSec.toFixed(1) + 's',
-					ttft: ttftSec.toFixed(1) + 's',
-					inputTokens: usage?.inputTokens ?? 0,
-					outputTokens: outTok,
-					cacheReadTokens: usage?.cacheReadTokens ?? 0,
-					cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
-				});
-				sse.write('done', '');
-				logInfo('ai', `AI 提交信息生成完成：${provider}/${model}，${String(outTok)} token，${String(tps)} tok/s，耗时 ${totalSec.toFixed(1)}s`);
-			} catch (e) {
-				const message = e instanceof Error ? e.message : String(e);
-				logError('ai', `生成提交信息失败（${provider}/${model}）：${message}`);
-				sse.write('error', message);
-			}
-			sse.close();
-		};
-
-		/*
-		 * 帧格式与关闭语义由共享的 SSE 通道负责；这里只决定写什么：告警行、正文增量、统计与终止原因。
-		 */
-		const { response } = openSseStream(
-			(sse) => { void generate(sse); },
-		);
-		return response;
-	});
+	logInfo('source-control', '事件流已注册；一元命令与 AI 提交信息走 Typert Remote');
 
 	return disposers;
+}
+
+/**
+ * 读取 AI 模型目录。
+ *
+ * @param aiDeps - AI 依赖面。
+ * @returns 供应方、模型 id 与默认模型选择。
+ */
+export async function collectAiModels(aiDeps?: AiCommitDeps): Promise<AiModelsResult> {
+	const llm = aiDeps?.getLlm?.() as { listProviders?: () => unknown[]; listModels?: (p: string) => Promise<unknown[]> } | undefined;
+	const result: AiModelsResult = {
+		providers: [],
+		modelsByProvider: {},
+		fallback: getAgentDefaultSelection(aiDeps?.getAgentDefaultModel),
+	};
+	if (!llm || typeof llm.listProviders !== 'function') {
+		logWarn('ai', 'LLM 服务不可用，无法提供模型目录');
+		return result;
+	}
+	try {
+		const raw = llm.listProviders();
+		for (const p of (Array.isArray(raw) ? raw : [])) {
+			const id = (p as { id?: string }).id ?? '';
+			if (id.length > 0) result.providers.push({ id, name: (p as { name?: string }).name ?? id });
+		}
+	} catch { /* 目录不可用 */ }
+	for (const p of result.providers) {
+		try {
+			const list = typeof llm.listModels === 'function' ? await llm.listModels(p.id) : [];
+			result.modelsByProvider[p.id] = (Array.isArray(list) ? list : [])
+				.map((m) => (m as { id?: string }).id ?? '')
+				.filter((id) => id.length > 0);
+		} catch { result.modelsByProvider[p.id] = []; }
+	}
+	return result;
+}
+
+/**
+ * 流式生成 AI 提交信息。
+ *
+ * @param request - 生成请求。
+ * @param aiDeps - AI 依赖面。
+ * @param signal - 取消信号。
+ * @returns 告警、正文增量、统计与终止帧。
+ */
+function isAborted(signal: AbortSignal): boolean {
+	return signal.aborted;
+}
+
+export async function* generateAiCommit(
+	request: AiCommitGenerateRequest,
+	aiDeps: AiCommitDeps | undefined,
+	signal: AbortSignal,
+): AsyncGenerator<AiCommitFrame> {
+	const repo = request.repo;
+	if (!repo) {
+		yield { type: 'error', message: '缺少 repo' };
+		return;
+	}
+	const llm = aiDeps?.getLlm?.() as { stream?: (opts: unknown) => AsyncIterable<{ content?: string }> } | undefined;
+	if (!llm || typeof llm.stream !== 'function') {
+		yield { type: 'error', message: 'llm 服务不可用' };
+		return;
+	}
+	const streamOf = llm.stream.bind(llm);
+	let provider = request.provider;
+	let model = request.model;
+	let warning = '';
+	if (provider === '' || model === '') {
+		const fallback = getAgentDefaultSelection(aiDeps?.getAgentDefaultModel);
+		if (fallback !== null) { provider = fallback.provider; model = fallback.model; warning = '未配置专用模型，使用当前会话模型'; }
+		else { yield { type: 'error', message: '未配置模型且无法获取当前会话模型' }; return; }
+	}
+	const amend = request.amend;
+	let collected: Awaited<ReturnType<typeof collectDiff>>;
+	try {
+		collected = await collectDiff(repo, amend);
+	} catch (error) {
+		const message = errorText(error);
+		logError('ai', `读取待提交改动失败：${message}`);
+		yield { type: 'error', message };
+		return;
+	}
+	if (isAborted(signal)) return;
+	if (collected.diff.trim() === '' && collected.binary.length === 0) {
+		yield { type: 'error', message: amend ? '无 diff 可生成提交信息（上一次提交与工作区均无改动）' : '无 diff 可生成提交信息（暂存区与工作区均为空）' };
+		return;
+	}
+	logInfo('ai', `开始生成提交信息：${provider}/${model}${amend ? '（修补）' : ''}，diff ${String(collected.diff.length)} 字符，二进制 ${String(collected.binary.length)} 个，合并入 ${String(collected.merged.length)} 个提交，丢弃 ${String(collected.dropped.length)} 个文件`);
+	const rules = request.rules.trim();
+	const language = request.language.trim();
+	const systemPrompt = AI_COMMIT_PROMPTS.system
+		+ languageDirective(language)
+		+ (rules.length > 0 ? '\n\n' + rules : '');
+	const off = await canDisableReasoning(llm, provider, model);
+	const commitRequest = buildCommitRequest(collected, amend);
+	const streamOpts: Record<string, unknown> = {
+		provider,
+		model,
+		system: systemPrompt,
+		messages: [{ role: 'user', content: [{ type: 'text', text: commitRequest }] }],
+		temperature: 0,
+	};
+	if (off) streamOpts.reasoningEffort = 'off';
+	if (warning !== '') yield { type: 'warning', message: warning };
+	const dropped = droppedNotice(collected.dropped);
+	if (dropped !== '') {
+		yield { type: 'warning', message: dropped };
+		logWarn('ai', dropped);
+	}
+	const startTime = Date.now();
+	let firstOutputTime: number | null = null;
+	let finishReason = null as null | Record<string, unknown>;
+	let usage: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } | null = null;
+	try {
+		const stream = streamOf(streamOpts) as AsyncIterable<{ type?: string; text?: string; reason?: { kind?: string; failure?: { code?: string; status?: number; message?: string } }; usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } }>;
+		for await (const chunk of stream) {
+			if (isAborted(signal)) return;
+			const delta = chunk.type === 'text-delta' || chunk.type === 'reasoning-delta' ? chunk.text : undefined;
+			if (typeof delta === 'string' && delta.length > 0) {
+				if (firstOutputTime === null) firstOutputTime = Date.now();
+				if (chunk.type === 'text-delta') yield { type: 'chunk', text: delta };
+			} else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage;
+			else if (chunk.type === 'finish' && chunk.reason !== undefined) finishReason = chunk.reason;
+		}
+		const endTime = Date.now();
+		const totalSec = (endTime - startTime) / 1000;
+		const ttftSec = firstOutputTime === null ? 0 : (firstOutputTime - startTime) / 1000;
+		const elapsedSec = totalSec - ttftSec;
+		const outTok = usage?.outputTokens ?? 0;
+		const tps = elapsedSec > 0 && outTok > 0 ? Math.round(outTok / elapsedSec) : 0;
+		if (finishReason !== null && finishReason.kind !== 'stop') {
+			const detail = finishReasonText(finishReason);
+			if (finishReason.kind === 'error') yield { type: 'error', message: detail };
+			else {
+				yield { type: 'warning', message: `生成被模型终止（${detail}），结果可能不完整` };
+				logWarn('ai', `生成被模型终止（${detail}），共 ${String(outTok)} token`);
+			}
+		}
+		yield {
+			type: 'stats',
+			stats: {
+				tps,
+				elapsed: elapsedSec.toFixed(1) + 's',
+				ttft: ttftSec.toFixed(1) + 's',
+				inputTokens: usage?.inputTokens ?? 0,
+				outputTokens: outTok,
+				cacheReadTokens: usage?.cacheReadTokens ?? 0,
+				cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
+			},
+		};
+		yield { type: 'done' };
+		logInfo('ai', `AI 提交信息生成完成：${provider}/${model}，${String(outTok)} token，${String(tps)} tok/s，耗时 ${totalSec.toFixed(1)}s`);
+	} catch (e) {
+		if (isAborted(signal)) return;
+		const message = e instanceof Error ? e.message : String(e);
+		logError('ai', `生成提交信息失败（${provider}/${model}）：${message}`);
+		yield { type: 'error', message };
+	}
 }

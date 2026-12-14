@@ -1,8 +1,9 @@
 /**
  * AI 模型目录、流式提交信息生成与翻译。
  */
-import { AI_COMMIT_PATH, AI_MODELS_PATH, callApi, routeUrl } from './http.ts';
-import { readStreamText } from './stream.ts';
+import { callApi } from './http.ts';
+import { isRemoteFailure, sourceControlRemote } from './remote.ts';
+import { t } from '../i18n.ts';
 
 /** AI 模型目录。 */
 export interface AiModelCatalog {
@@ -17,9 +18,10 @@ export interface AiModelCatalog {
  * @returns 供应商列表、每供应商的模型 id 与兜底模型。
  */
 export async function fetchAiModels(): Promise<AiModelCatalog> {
-	const res = await fetch(routeUrl(AI_MODELS_PATH), { method: 'GET' });
-	if (!res.ok) throw new Error(`宿主返回 ${res.status}`);
-	return await res.json() as AiModelCatalog;
+	const namespace = await sourceControlRemote();
+	const result = await namespace.models();
+	if (isRemoteFailure(result)) throw new Error(result.error.message ?? t("宿主拒绝了模型目录请求"));
+	return result.value;
 }
 
 /** 流式生成提交信息的回调。 */
@@ -80,32 +82,19 @@ export async function generateCommitMessage(
 	cwd: string, provider: string, model: string, rules: string,
 	handlers: CommitMessageHandlers, amend = false, language = '',
 ): Promise<void> {
-	const res = await fetch(routeUrl(AI_COMMIT_PATH), {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ repo: cwd, provider, model, rules, amend, language }),
-		signal: handlers.signal,
-	});
-	if (!res.ok) {
-		const json = await res.json().catch(() => ({})) as { error?: string };
-		throw new Error(json.error || `宿主返回 ${res.status}`);
-	}
-	let buffer = '';
-	await readStreamText(res.body as ReadableStream<Uint8Array>, (text) => {
-		buffer += text;
-		const lines = buffer.split('\n');
-		buffer = lines.pop() ?? '';
-		let event = '';
-		for (const line of lines) {
-			if (line.startsWith('event: ')) { event = line.slice(7).trim(); }
-			else if (line.startsWith('data: ') && event !== '') {
-				const data = JSON.parse(line.slice(6));
-				if (event === 'chunk') handlers.onChunk(data as string);
-				else if (event === 'warning') handlers.onWarning?.(data as string);
-				else if (event === 'error') handlers.onError?.(data as string);
-				else if (event === 'stats') handlers.onStats?.(data);
-				event = '';
+	const namespace = await sourceControlRemote();
+	const stream = namespace.commit({ repo: cwd, provider, model, amend, rules, language }, handlers.signal);
+	try {
+		for await (const frame of stream) {
+			switch (frame.type) {
+				case 'chunk': handlers.onChunk(frame.text); break;
+				case 'warning': handlers.onWarning?.(frame.message); break;
+				case 'error': handlers.onError?.(frame.message); break;
+				case 'stats': handlers.onStats?.(frame.stats); break;
+				case 'done': break;
 			}
 		}
-	});
+	} finally {
+		stream.dispose?.();
+	}
 }

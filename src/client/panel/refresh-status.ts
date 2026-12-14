@@ -6,29 +6,30 @@
  * 纯函数、无 React 依赖，可直接单测。
  */
 import type { BackgroundFlags, BackgroundRefresh, BackgroundScope, PanelState } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /** 相对时间与刷新告知的文案。文案归此处，调用方与测试都按引用取用。 */
 export const REFRESH_TEXT = {
 	/** 一分钟以内。 */
-	justNow: '刚刚',
+	justNow: t("刚刚"),
 	/** 分钟档模板；`{n}` 为分钟数。 */
-	minutesAgo: '{n} 分钟前',
+	minutesAgo: t("{n} 分钟前"),
 	/** 小时档模板；`{n}` 为小时数。 */
-	hoursAgo: '{n} 小时前',
+	hoursAgo: t("{n} 小时前"),
 	/** 天档模板；`{n}` 为天数。 */
-	daysAgo: '{n} 天前',
+	daysAgo: t("{n} 天前"),
 	/** 月档模板；`{n}` 为月数。 */
-	monthsAgo: '{n} 个月前',
+	monthsAgo: t("{n} 个月前"),
 	/** 年档模板；`{n}` 为年数。 */
-	yearsAgo: '{n} 年前',
+	yearsAgo: t("{n} 年前"),
 	/** 告知前缀。 */
-	noticePrefix: '已更新：',
+	noticePrefix: t("已更新："),
 	/** 工作区计数的名称与单位。 */
-	entriesLabel: '工作区',
-	entriesUnit: '个改动',
+	entriesLabel: t("工作区"),
+	entriesUnit: t("个改动"),
 	/** 提交图计数的名称与单位。 */
-	commitsLabel: '提交图',
-	commitsUnit: '个提交',
+	commitsLabel: t("提交图"),
+	commitsUnit: t("个提交"),
 } as const;
 
 let nextBackgroundOwner = 0;

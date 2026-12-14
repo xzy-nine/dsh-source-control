@@ -31,7 +31,7 @@ test('注册策略把配置送达事件流、仓库判定 TTL 与发现深度', 
 	const { getDiscoverMaxDepth } = await import(lib('api/defaults.js'));
 	const events = await import(lib('api/events.js'));
 	const fake = fakeConnection();
-	const disposers = registerGgRoutes(fake.connection, undefined, undefined, {
+	const disposers = registerGgRoutes(fake.connection, undefined, {
 		maxEventStreams: 3,
 		eventStreamHeartbeatMs: 1234,
 		repoPathTtlMs: 777,

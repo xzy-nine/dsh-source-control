@@ -10,6 +10,7 @@ import { GitGraphIcon } from '../ui/plugin-icon.ts';
 import type { RefItem } from '../shared/types.ts';
 import css from '../css/ref-filter-dialog.module.css';
 import { cx } from '../css/cx.ts';
+import { t } from '../i18n.ts';
 
 /**
  * 一条快捷选项：勾选框 + 名称 + 说明。
@@ -61,18 +62,18 @@ export function RefFilterDialog({ refs, selected, search, onSearch, onToggle, on
 				'div',
 				{ className: css.filterTop },
 				React.createElement('input', {
-					type: 'text', className: css.filterSearch, placeholder: '搜索分支、标签…',
+					type: 'text', className: css.filterSearch, placeholder: t("搜索分支、标签…"),
 					value: search, onChange: (event: React.ChangeEvent<HTMLInputElement>) => { onSearch(event.currentTarget.value); },
 				}),
 				React.createElement('span', { className: css.filterBadge }, `${selected.size}`),
-				React.createElement(Button, { variant: 'primary', size: 'sm', onClick: onClose }, '确定'),
+				React.createElement(Button, { variant: 'primary', size: 'sm', onClick: onClose }, t("确定")),
 			),
 			// 快捷选项
 			React.createElement(
 				'div',
 				{ className: css.filterQuick },
-				quickFilterItem(allChecked, () => { onSelectAll(!allChecked); }, '全部', '显示所有分支与标签'),
-				quickFilterItem(autoChecked, onToggleAuto, '自动', '当前分支、上游与分叉来源分支'),
+				quickFilterItem(allChecked, () => { onSelectAll(!allChecked); }, t("全部"), t("显示所有分支与标签")),
+				quickFilterItem(autoChecked, onToggleAuto, t("自动"), t("当前分支、上游与分叉来源分支")),
 			),
 			// 引用列表
 			React.createElement(

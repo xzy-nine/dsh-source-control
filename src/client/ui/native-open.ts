@@ -15,6 +15,7 @@ import css from '../css/native-open.module.css';
 import type {
 	DesktopFileOpenRequest, DesktopFileOpenValue, NativeFileApplication,
 } from '@deepseek-ai/dsh-api-workspace-files/types';
+import { t } from '../i18n.ts';
 
 /**
  * Remote 调用的回投值。
@@ -100,10 +101,10 @@ export function NativeOpenControl({ ctx, path }: { ctx: unknown; path: string })
 		void remote.open({ path, ...request }, new AbortController().signal)
 			.then((result) => {
 				if (result.ok === true) return;
-				logClient('W', 'open-in-app', `宿主拒绝原生打开 ${path}：${result.error?.code ?? 'unknown'}`);
+				logClient('W', 'open-in-app', t(`宿主拒绝原生打开 {__p0__}：{__p1__}`, { __p0__: path, __p1__: result.error?.code ?? 'unknown' }));
 			})
 			.catch((error: unknown) => {
-				logClient('W', 'open-in-app', `原生打开失败 ${path}：${errorText(error)}`);
+				logClient('W', 'open-in-app', t(`原生打开失败 {__p0__}：{__p1__}`, { __p0__: path, __p1__: errorText(error) }));
 			})
 			.finally(() => { setPending(false); });
 	}, [remote, path, pending]);
@@ -117,7 +118,7 @@ export function NativeOpenControl({ ctx, path }: { ctx: unknown; path: string })
 			? React.createElement(IconRightUpOutlineRegular, { size: 13 })
 			: React.createElement('img', { src: preferred.icon, width: 13, height: 13, alt: '', draggable: false, className: css.appIcon });
 	const hasMenu = loading || apps.length + 1 > 1;
-	const primaryLabel = revealDefault ? '在文件管理器中显示' : `用 ${preferred.name} 打开`;
+	const primaryLabel = revealDefault ? t("在文件管理器中显示") : t(`用 {__p0__} 打开`, { __p0__: preferred.name });
 	const main = React.createElement(Tooltip, {
 		label: primaryLabel, side: 'bottom', delayMs: 500,
 		children: React.createElement('button', {
@@ -132,7 +133,7 @@ export function NativeOpenControl({ ctx, path }: { ctx: unknown; path: string })
 	const chevron = hasMenu
 		? React.createElement('button', {
 			type: 'button', className: css.chevron, disabled,
-			'aria-haspopup': 'menu', 'aria-expanded': menuOpen && !disabled, 'aria-label': '更多打开方式',
+			'aria-haspopup': 'menu', 'aria-expanded': menuOpen && !disabled, 'aria-label': t("更多打开方式"),
 			'data-open-path-more': '',
 			onClick: () => { setMenuOpen((value) => !value); },
 		}, React.createElement(IconChevronDownOutlineRegular, { size: 10 }))
@@ -147,12 +148,12 @@ export function NativeOpenControl({ ctx, path }: { ctx: unknown; path: string })
 			icon: app.icon === null
 				? React.createElement(IconRightUpOutlineRegular)
 				: React.createElement('img', { src: app.icon, width: 14, height: 14, alt: '', draggable: false, className: css.appIcon }),
-			label: app.id === preferred?.id ? `${app.name}（默认）` : app.name,
+			label: app.id === preferred?.id ? t(`{__p0__}（默认）`, { __p0__: app.name }) : app.name,
 		})),
 		footer: [{
 			id: 'reveal',
 			icon: React.createElement(IconFolderOpenOutlineRegular),
-			label: revealDefault ? '在文件管理器中显示（默认）' : '在文件管理器中显示',
+			label: revealDefault ? t("在文件管理器中显示（默认）") : t("在文件管理器中显示"),
 		}],
 		onSelect: (id: string) => {
 			if (id === 'reveal') { run({ action: 'reveal' }); return; }

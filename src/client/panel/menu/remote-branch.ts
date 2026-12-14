@@ -7,6 +7,7 @@ import { remoteNameOfBranch } from '../github.ts';
 import {
 	branchFromRemoteItem, confirmThenRun, copyRefNameItem, dangerConfirmItem, deleteRemoteBranchClick, remoteRefOf, runHistory, shortBranchName, titledItem, withRefName, type MenuBuilders, type RefMenuTarget,
 } from './shared.ts';
+import { t } from '../../i18n.ts';
 
 /**
  * 取远程分支目标所属的远程名。
@@ -22,15 +23,15 @@ function remoteOfRef(ref: RefMenuTarget): string {
 }
 
 export const BUILDERS: MenuBuilders = {
-	checkoutRemoteBranch: (ctx, meta) => branchFromRemoteItem(ctx, meta, '检出远程分支', (ref, localName) => {
+	checkoutRemoteBranch: (ctx, meta) => branchFromRemoteItem(ctx, meta, t("检出远程分支"), (ref, localName) => {
 		runHistory(ctx, () => checkoutBranch(ctx.repo, localName, ref.name), checkoutFailureText)();
 	}, 'feature/xxx'),
-	fetchIntoLocalBranch: (ctx, meta) => branchFromRemoteItem(ctx, meta, '创建本地分支', (ref, localName) => {
+	fetchIntoLocalBranch: (ctx, meta) => branchFromRemoteItem(ctx, meta, t("创建本地分支"), (ref, localName) => {
 		runHistory(ctx, () => fetchIntoLocalBranch(ctx.repo, remoteOfRef(ref), shortBranchName(ref.name), localName, false))();
 	}),
 	mergeRemoteIntoCurrent: withRefName((ctx, meta, name) => titledItem(meta.title,
 		confirmThenRun(
-			{ title: '合并', message: `把 ${name} 合并进当前分支？`, confirmLabel: '合并', danger: true },
+			{ title: t("合并"), message: t(`把 {__p0__} 合并进当前分支？`, { __p0__: name }), confirmLabel: t("合并"), danger: true },
 			runHistory(ctx, () => merge(ctx.repo, remoteRefOf(name)), checkoutFailureText),
 		))),
 	deleteRemoteBranch: (ctx, meta) => {
@@ -41,7 +42,7 @@ export const BUILDERS: MenuBuilders = {
 		if (remote === '') return null;
 		return dangerConfirmItem(
 			meta,
-			{ title: '删除远程分支', message: `确定删除远程分支 ${ref.name}？`, checkboxLabel: '我已知晓并继续' },
+			{ title: t("删除远程分支"), message: t(`确定删除远程分支 {__p0__}？`, { __p0__: ref.name }), checkboxLabel: t("我已知晓并继续") },
 			deleteRemoteBranchClick(ctx, ref.name, remote),
 		);
 	},

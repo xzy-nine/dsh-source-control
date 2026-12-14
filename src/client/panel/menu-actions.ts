@@ -6,6 +6,7 @@
  * 那里补一个同 id 的处理函数。
  */
 import source from './menu-actions.json' with { type: 'json' };
+import { t } from '../i18n.ts';
 
 /** 一项操作的元数据：JSON 条目补齐缺省后的形状。 */
 export interface MenuActionMeta {
@@ -67,7 +68,12 @@ export const MENU_ACTIONS: readonly MenuActionMeta[] = source.actions.map((actio
 	danger: action.danger === true,
 }));
 
-/** 提交行菜单里与注册表无关的固定文案。 */
-export const COMMIT_MENU: CommitMenuTexts = source.commitMenuTexts;
+/** 提交行菜单里与注册表无关的固定文案；读取时按活动语言翻译。 */
+export const COMMIT_MENU: CommitMenuTexts = new Proxy(source.commitMenuTexts, {
+	get(target, key, receiver) {
+		const value = Reflect.get(target, key, receiver) as unknown;
+		return typeof value === 'string' ? t(value) : value;
+	},
+});
 
 export { fillTemplate as fillText } from '../../shared/fill-template.ts';

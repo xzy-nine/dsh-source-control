@@ -8,6 +8,7 @@
 import type { Commit, RefItem } from '../shared/types.ts';
 import { normalizePath } from '../shared/path-key.ts';
 import { idsOf, refIdOf } from '../shared/ref-id.ts';
+import { t } from '../i18n.ts';
 export { refIdOf };
 
 /** 引用筛选的三种模式：全部、自动、手选。 */
@@ -208,11 +209,11 @@ export function filterBranchesOf(filter: RefFilter, context: AutoFilterContext):
 /** 筛选按钮的摘要文案。文案归此处，调用方与测试都按引用取用。 */
 export const REF_FILTER_TEXT = {
 	/** 不筛选。 */
-	all: '全部',
+	all: t("全部"),
 	/** 自动模式。 */
-	auto: '自动',
+	auto: t("自动"),
 	/** 手选多项时的数量摘要；`{n}` 为选中数量。 */
-	count: '{n} 个',
+	count: t("{n} 个"),
 } as const;
 
 /**

@@ -7,6 +7,7 @@ import type { Commit, RefItem, Remote, RepoNode, RepoSync, WorkingTreeEntry } fr
 import type { StashEntry } from '../../shared/stash.ts';
 import { recordListOf } from '../../shared/record-list.ts';
 import { callApi, requireApi } from './http.ts';
+import { t } from '../i18n.ts';
 
 /**
  * 给一条请求体附上刷新编号。
@@ -382,7 +383,7 @@ export async function loadGraph(cwd: string, {
 	};
 }
 /** 引用类型到展示词。 */
-const REF_KIND: Record<'branch' | 'remote' | 'tag', string> = { branch: '分支', remote: '远程', tag: '标记' };
+const REF_KIND: Record<'branch' | 'remote' | 'tag', string> = { branch: t("分支"), remote: t("远程"), tag: t("标记") };
 
 /**
  * 读取仓库的全部引用，供引用筛选弹窗与手选校验使用。

@@ -12,6 +12,7 @@ import type { RepoNode, RepoSync } from '../shared/types.ts';
 import css from '../css/repo-row.module.css';
 import shared from '../css/shared.module.css';
 import { cx } from '../css/cx.ts';
+import { t } from '../i18n.ts';
 
 /**
  * 存储库树里一行的交互回调。
@@ -84,16 +85,16 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 			onClick: (event: React.MouseEvent<HTMLSpanElement>) => { if (onBranchClick !== undefined && !isDetached) { event.stopPropagation(); onBranchClick(node, event); } },
 		}, refText),
 		node.shallowClone && React.createElement('span', {
-			className: css.repoShallow, title: '浅克隆：历史被截断，右键可恢复完整历史',
-		}, '浅'),
+			className: css.repoShallow, title: t("浅克隆：历史被截断，右键可恢复完整历史"),
+		}, t("浅")),
 		sync !== undefined && (sync.ahead > 0 || sync.behind > 0) && React.createElement(
 			'span',
-			{ className: css.repoSync, title: `领先 ${sync.ahead}、落后 ${sync.behind}` },
+			{ className: css.repoSync, title: t(`领先 {__p0__}、落后 {__p1__}`, { __p0__: sync.ahead, __p1__: sync.behind }) },
 			sync.behind > 0 && React.createElement('span', null, `↓${sync.behind}`),
 			sync.ahead > 0 && React.createElement('span', null, `↑${sync.ahead}`),
 		),
 		React.createElement('button', {
-			type: 'button', className: css.repoMore, title: '更多操作',
+			type: 'button', className: css.repoMore, title: t("更多操作"),
 			onClick: (event: React.MouseEvent<HTMLButtonElement>) => { event.stopPropagation(); onMoreActions?.(node, event); },
 		}, React.createElement(IconEllipsisOutlineRegular, { size: 14 })),
 	);

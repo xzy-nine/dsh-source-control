@@ -1,6 +1,7 @@
 /**
  * 提交层面的两项通用操作：创建 Pull Request 与从引用创建归档。
  */
+import { t } from '../../i18n.ts';
 import { withRefName, type MenuBuilders } from './shared.ts';
 
 export const BUILDERS: MenuBuilders = {
@@ -15,7 +16,7 @@ export const BUILDERS: MenuBuilders = {
 		};
 	},
 	createArchiveFromRef: withRefName((ctx, meta, name) => {
-		const kind = ctx.ref?.type === 'tag' ? '标签' : '分支';
+		const kind = ctx.ref?.type === 'tag' ? t("标签") : t("分支");
 		return { title: meta.title, onClick: () => { void ctx.deps.handleCreateArchive(name, `${kind} ${name}`); } };
 	}),
 };

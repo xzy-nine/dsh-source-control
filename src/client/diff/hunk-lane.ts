@@ -10,6 +10,7 @@
 
 import { rowNumber, selectableRows } from './line-range.ts';
 import type { FileHunk } from '../api/merge.ts';
+import { t } from '../i18n.ts';
 
 /** 一个块在轨道上的落位；单位是相对差异正文顶部的像素。 */
 export interface HunkSlot {
@@ -178,7 +179,7 @@ export function scrollToHunk(host: Element | null, hunks: readonly FileHunk[], i
  */
 export function hunkLineText(hunk: FileHunk): string {
 	const { from, to } = changedSpan(hunk);
-	return from === to ? `第 ${String(from)} 行` : `第 ${String(from)}-${String(to)} 行`;
+	return from === to ? t(`第 {__p0__} 行`, { __p0__: String(from) }) : t(`第 {__p0__}-{__p1__} 行`, { __p0__: String(from), __p1__: String(to) });
 }
 /**
  * 两组落位是否等价。

@@ -5,6 +5,7 @@
  * 拉丁字母在中文界面下算「非当前语言」。这足以决定是否需要翻译，且不引入额外依赖。
  */
 import { forKey } from '../shared/cache.ts';
+import { interfaceLocale } from '../i18n.ts';
 
 /** 翻译判定缓存的条目上限。 */
 const TRANSLATION_JUDGE_CACHE_LIMIT = 1024;
@@ -120,15 +121,10 @@ export function splitCommitPrefix(line: string): CommitLineParts {
 /**
  * 当前界面语言标签。
  *
- * DSH 的语言服务把活动语言同步到 `<html lang>`（`zh` 写成 `zh-CN`），因此直接读它；
- * 读取不到时按英文处理。
- *
- * @returns 语言标签，如 `zh-CN`、`en`。
+ * @returns 宿主 locale 的活动语言；服务缺席时取文档语言。
  */
 export function interfaceLanguage(): string {
-	if (typeof document === 'undefined') return 'en';
-	const lang = document.documentElement.lang;
-	return lang === '' ? 'en' : lang;
+	return interfaceLocale();
 }
 
 /** 翻译入口的判定事实。 */

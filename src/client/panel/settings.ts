@@ -23,8 +23,23 @@ import { RemoteConfigSection } from './settings-remote.ts';
 import { IssueLinkingForm, UserDetailsForm } from './settings-details.ts';
 import type { SettingsTab, UserDetails } from './settings-types.ts';
 import css from '../css/settings.module.css';
+import { t } from '../i18n.ts';
 
 export { ORDERING, DATE_FORMAT_TYPE, REMOTE_PROTOCOLS, defaultSettings, loadSettings, saveSettings, formatDate } from './settings-model.ts';
+
+/**
+ * 构造一行开关设置。
+ *
+ * @param label - 文案键。
+ * @param checked - 当前值。
+ * @param onChange - 变更回调。
+ * @returns 设置行元素。
+ */
+function toggleRow(label: string, checked: boolean, onChange: (value: boolean) => void): React.ReactElement {
+	return React.createElement(ToggleRow, { label: t(label), checked, onChange });
+}
+
+
 export type { UserDetails, SettingsTab } from './settings-types.ts';
 
 /** 页签对应的面板 id。 */
@@ -121,108 +136,52 @@ export function SettingsPanel({
 	const generalSections = [
 		React.createElement(Section, { title: 'General', key: 'general' },
 			React.createElement(SelectRow, {
-				label: '提交排序',
+				label: t('提交排序'),
 				options: ORDERING.map((option) => ({ value: option.value, label: option.label, title: option.title })),
 				value: settings.commitOrdering,
 				onChange: (value) => { patch({ commitOrdering: value }); },
 			}),
 			React.createElement(SelectRow, {
-				label: '日期格式',
+				label: t('日期格式'),
 				options: DATE_FORMAT_TYPE,
 				value: String(settings.dateFormat.type),
 				onChange: (type) => { patch({ dateFormat: { ...settings.dateFormat, type: Number(type) } }); },
 			}),
-			React.createElement(ToggleRow, {
-				label: '使用 ISO 日期格式',
-				checked: settings.dateFormat.iso,
-				onChange: (iso) => { patch({ dateFormat: { ...settings.dateFormat, iso } }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '显示贮藏',
-				checked: settings.showStashes,
-				onChange: (showStashes) => { patch({ showStashes }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '显示标签',
-				checked: settings.showTags,
-				onChange: (showTags) => { patch({ showTags }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '显示远程分支',
-				checked: settings.showRemoteBranches,
-				onChange: (showRemoteBranches) => { patch({ showRemoteBranches }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '只跟随第一个父提交',
-				checked: settings.onlyFollowFirstParent,
-				onChange: (onlyFollowFirstParent) => { patch({ onlyFollowFirstParent }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '包含 reflog 提到的提交',
-				checked: settings.includeCommitsMentionedByReflogs,
-				onChange: (includeCommitsMentionedByReflogs) => { patch({ includeCommitsMentionedByReflogs }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: 'Markdown 渲染提交信息',
-				checked: settings.markdown,
-				onChange: (markdown) => { patch({ markdown }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '显示作者头像',
-				checked: settings.showAvatars,
-				onChange: (showAvatars) => { patch({ showAvatars }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '静音合并提交',
-				checked: settings.muteMergeCommits,
-				onChange: (muteMergeCommits) => { patch({ muteMergeCommits }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '抓取时修剪已删除远程分支',
-				checked: settings.fetchAndPrune,
-				onChange: (fetchAndPrune) => { patch({ fetchAndPrune }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '抓取时修剪远程标签',
-				checked: settings.fetchAndPruneTags,
-				onChange: (fetchAndPruneTags) => { patch({ fetchAndPruneTags }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '文件改动时自动刷新',
-				checked: settings.autoRefresh,
-				onChange: (autoRefresh) => { patch({ autoRefresh }); },
-			}),
-			React.createElement(ToggleRow, {
-				label: '自动抓取远程',
-				checked: settings.autoFetch,
-				onChange: (autoFetch) => { patch({ autoFetch }); },
-			}),
+			toggleRow(t("使用 ISO 日期格式"), settings.dateFormat.iso, (iso) => { patch({ dateFormat: { ...settings.dateFormat, iso } }); }),
+			toggleRow(t("显示贮藏"), settings.showStashes, (showStashes) => { patch({ showStashes }); }),
+			toggleRow(t("显示标签"), settings.showTags, (showTags) => { patch({ showTags }); }),
+			toggleRow(t("显示远程分支"), settings.showRemoteBranches, (showRemoteBranches) => { patch({ showRemoteBranches }); }),
+			toggleRow(t("只跟随第一个父提交"), settings.onlyFollowFirstParent, (onlyFollowFirstParent) => { patch({ onlyFollowFirstParent }); }),
+			toggleRow(t("包含 reflog 提到的提交"), settings.includeCommitsMentionedByReflogs, (includeCommitsMentionedByReflogs) => { patch({ includeCommitsMentionedByReflogs }); }),
+			toggleRow(t("Markdown 渲染提交信息"), settings.markdown, (markdown) => { patch({ markdown }); }),
+			toggleRow(t("显示作者头像"), settings.showAvatars, (showAvatars) => { patch({ showAvatars }); }),
+			toggleRow(t("静音合并提交"), settings.muteMergeCommits, (muteMergeCommits) => { patch({ muteMergeCommits }); }),
+			toggleRow(t("抓取时修剪已删除远程分支"), settings.fetchAndPrune, (fetchAndPrune) => { patch({ fetchAndPrune }); }),
+			toggleRow(t("抓取时修剪远程标签"), settings.fetchAndPruneTags, (fetchAndPruneTags) => { patch({ fetchAndPruneTags }); }),
+			toggleRow(t("文件改动时自动刷新"), settings.autoRefresh, (autoRefresh) => { patch({ autoRefresh }); }),
+			toggleRow(t("自动抓取远程"), settings.autoFetch, (autoFetch) => { patch({ autoFetch }); }),
 			React.createElement(NumberRow, {
-				label: '自动抓取间隔（秒）',
+				label: t('自动抓取间隔（秒）'),
 				value: settings.autoFetchPeriod,
 				min: AUTO_FETCH_PERIOD_SECONDS_MIN,
 				max: AUTO_FETCH_PERIOD_SECONDS_MAX,
 				onChange: (autoFetchPeriod) => { patch({ autoFetchPeriod }); },
 			}),
 			React.createElement(NumberRow, {
-				label: '校对间隔（秒）',
+				label: t('校对间隔（秒）'),
 				value: settings.pollIdleSeconds,
 				min: FALLBACK_POLL_SECONDS_MIN,
 				max: FALLBACK_POLL_SECONDS_MAX,
 				onChange: (pollIdleSeconds) => { patch({ pollIdleSeconds }); },
 			}),
 			React.createElement(NumberRow, {
-				label: '提交信息缓存清理（秒）',
+				label: t('提交信息缓存清理（秒）'),
 				value: settings.cleanupSeconds,
 				min: CLEANUP_PERIOD_SECONDS_MIN,
 				max: CLEANUP_PERIOD_SECONDS_MAX,
 				onChange: (cleanupSeconds) => { patch({ cleanupSeconds }); },
 			}),
-			React.createElement(ToggleRow, {
-				label: '加载仓库后滚动到 HEAD',
-				checked: settings.onRepoLoadScrollToHead,
-				onChange: (onRepoLoadScrollToHead) => { patch({ onRepoLoadScrollToHead }); },
-			}),
+			toggleRow(t("加载仓库后滚动到 HEAD"), settings.onRepoLoadScrollToHead, (onRepoLoadScrollToHead) => { patch({ onRepoLoadScrollToHead }); }),
 		),
 		React.createElement(Section, { title: 'Issue Linking', key: 'issue' },
 			React.createElement(IssueLinkingForm, {
@@ -230,7 +189,7 @@ export function SettingsPanel({
 				onChange: (issueLinkingConfig) => { patch({ issueLinkingConfig }); },
 			}),
 		),
-		React.createElement(Section, { title: 'AI 提交信息', key: 'ai', anchor: AI_SECTION_ANCHOR },
+		React.createElement(Section, { title: t('AI 提交信息'), key: 'ai', anchor: AI_SECTION_ANCHOR },
 			React.createElement(AiModelConfigSection, {
 				provider: settings.aiCommitProvider,
 				model: settings.aiCommitModel,
@@ -251,11 +210,11 @@ export function SettingsPanel({
 				onCheckSsh,
 			}),
 		),
-		React.createElement(Section, { title: '仓库配置', key: 'export' },
+		React.createElement(Section, { title: t('仓库配置'), key: 'export' },
 			React.createElement(Button, {
 				variant: 'outline', size: 'sm',
 				onClick: () => { onExportConfig?.(); },
-			}, '导出仓库配置'),
+			}, t('导出仓库配置')),
 		),
 	];
 	return React.createElement(
@@ -264,23 +223,23 @@ export function SettingsPanel({
 		React.createElement('div', { className: css.settingsBackdrop, onClick: onClose }),
 		React.createElement(
 			'div',
-			{ className: css.settings, role: 'dialog', 'aria-label': '源代码管理设置' },
+			{ className: css.settings, role: 'dialog', 'aria-label': t('源代码管理设置') },
 			React.createElement('div', { className: css.settingsHead },
-				'设置',
+				t('设置'),
 				React.createElement(Button, {
-					variant: 'toolbar', size: 'sm', title: '关闭',
+					variant: 'toolbar', size: 'sm', title: t('关闭'),
 					onClick: onClose,
 				}, React.createElement(IconCloseOutlineRegular, { size: 14 })),
 			),
 			React.createElement(SegmentedTabs, {
-				label: '设置范围',
+				label: t('设置范围'),
 				value: tab,
 				onChange: (value: SettingsTab) => { setTab(value); },
 				items: [
-					{ value: 'repo', label: '仓库设置', id: 'ggg-set-tab-repo', panelId: 'ggg-set-panel-repo' },
-					{ value: 'global', label: '全局设置', id: 'ggg-set-tab-global', panelId: 'ggg-set-panel-global' },
-					{ value: 'feedback', label: '反馈', id: 'ggg-set-tab-feedback', panelId: 'ggg-set-panel-feedback' },
-					{ value: 'debug', label: '调试信息', id: 'ggg-set-tab-debug', panelId: 'ggg-set-panel-debug' },
+					{ value: 'repo', label: t('仓库设置'), id: 'ggg-set-tab-repo', panelId: 'ggg-set-panel-repo' },
+					{ value: 'global', label: t('全局设置'), id: 'ggg-set-tab-global', panelId: 'ggg-set-panel-global' },
+					{ value: 'feedback', label: t('反馈'), id: 'ggg-set-tab-feedback', panelId: 'ggg-set-panel-feedback' },
+					{ value: 'debug', label: t('调试信息'), id: 'ggg-set-tab-debug', panelId: 'ggg-set-panel-debug' },
 				],
 			}),
 			React.createElement('div', {

@@ -5,6 +5,7 @@ import { applyStash, branchFromStash, dropStash, popStash, throwIfError } from '
 import {
 	copyRefNameItem, dangerConfirmItem, runHistory, textThenRun, withRefName, type MenuBuilder, type MenuBuilders, type MenuContext,
 } from './shared.ts';
+import { t } from '../../i18n.ts';
 
 /**
  * 对贮藏执行一次 git 操作。
@@ -26,13 +27,13 @@ export const BUILDERS: MenuBuilders = {
 	popStash: stashAction((ctx, selector) => popStash(ctx.repo, selector, false)),
 	branchFromStash: withRefName((ctx, meta, selector) => ({
 		title: meta.title,
-		onClick: textThenRun({ title: '从贮藏创建分支', label: '新分支名', placeholder: 'feature/xxx' }, (newName) => {
+		onClick: textThenRun({ title: t("从贮藏创建分支"), label: t("新分支名"), placeholder: 'feature/xxx' }, (newName) => {
 			void ctx.deps.run('history', async () => { throwIfError(await branchFromStash(ctx.repo, selector, newName)); });
 		}),
 	})),
 	dropStash: withRefName((ctx, meta, selector) => dangerConfirmItem(
 		meta,
-		{ title: '丢弃贮藏', message: `确定丢弃贮藏 ${selector}？`, checkboxLabel: '我已知晓并继续' },
+		{ title: t("丢弃贮藏"), message: t(`确定丢弃贮藏 {__p0__}？`, { __p0__: selector }), checkboxLabel: t("我已知晓并继续") },
 		() => { void ctx.deps.run('history', async () => { throwIfError(await dropStash(ctx.repo, selector)); }); },
 	)),
 	copyStashSelector: copyRefNameItem,

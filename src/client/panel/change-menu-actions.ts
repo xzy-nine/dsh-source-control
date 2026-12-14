@@ -5,6 +5,7 @@
  * 与类型声明，不含任何行为。菜单项由 change-menu.ts 按 id 绑定处理函数后构建。
  */
 import source from './change-menu-actions.json' with { type: 'json' };
+import { t } from '../i18n.ts';
 
 /** 菜单目标：文件夹行、文件行、分组标题行。 */
 export type ChangeMenuTarget = 'folder' | 'file' | 'group';
@@ -48,7 +49,7 @@ export function groupOf(meta: ChangeMenuActionMeta, target: ChangeMenuTarget): s
  * @returns 名称模板；含 `{count}` 占位符时由调用方代入。
  */
 export function titleOf(meta: ChangeMenuActionMeta, target: ChangeMenuTarget): string {
-	return meta.titles[target] ?? meta.title;
+	return t(meta.titles[target] ?? meta.title);
 }
 
 /** 注册表元数据；数组顺序即三个目标菜单里的呈现顺序。 */

@@ -293,7 +293,7 @@ serial('tools/result 的嵌套调用不单独计数', async () => {
 			},
 		};
 		const fake = fakeConnection();
-		disposers.push(...registerGgRoutes(fake.connection, undefined, ctx));
+		disposers.push(...registerGgRoutes(fake.connection, ctx));
 		const onResult = listeners.get('tools/result');
 		assert.equal(typeof onResult, 'function', '应订阅 tools/result');
 

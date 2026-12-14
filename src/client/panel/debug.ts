@@ -11,6 +11,7 @@ import type { DebugInfo } from '../../shared/debug-info.ts';
 import { errorText } from '../../shared/error-text.ts';
 import { Section } from './settings-rows.ts';
 import css from '../css/settings.module.css';
+import { t } from '../i18n.ts';
 
 /**
  * 一行「名称 —— 值」。
@@ -74,75 +75,75 @@ export function DebugTab({ cwd }: DebugTabProps): React.ReactElement {
 			.catch((error: unknown) => {
 				if (cancelled) return;
 				setInfo(null);
-				logClient('W', 'debug', `读取调试信息失败：${errorText(error)}`);
+				logClient('W', 'debug', t(`读取调试信息失败：{__p0__}`, { __p0__: errorText(error) }));
 			});
 		return () => { cancelled = true; };
 	}, [cwd, serial]);
 
 	const reload = (): void => { setSerial((value) => value + 1); };
-	if (info === undefined) return React.createElement('div', { className: css.dbgWrap }, React.createElement('div', { className: css.fbNote }, '读取中…'));
+	if (info === undefined) return React.createElement('div', { className: css.dbgWrap }, React.createElement('div', { className: css.fbNote }, t("读取中…")));
 	if (info === null) {
 		return React.createElement('div', { className: css.dbgWrap },
-			React.createElement('div', { className: css.fbNote }, '读取失败。宿主日志里会有这一条记录。'),
-			React.createElement('div', { className: css.fbActions }, React.createElement(Button, { onClick: reload }, '重试')),
+			React.createElement('div', { className: css.fbNote }, t("读取失败。宿主日志里会有这一条记录。")),
+			React.createElement('div', { className: css.fbActions }, React.createElement(Button, { onClick: reload }, t("重试"))),
 		);
 	}
 
 	const workspaceBlocks = info.workspaces.map((workspace) => React.createElement('div', { className: css.dbgBlock, key: workspace.root },
 		React.createElement('div', { className: css.dbgRow },
-			React.createElement('span', { className: workspace.active ? css.dbgLive : css.dbgIdle }, workspace.active ? '显示中' : '已切走'),
-			React.createElement('span', { className: css.dbgNote }, `${String(workspace.repos.length)} 个仓库`),
+			React.createElement('span', { className: workspace.active ? css.dbgLive : css.dbgIdle }, workspace.active ? t("显示中") : t("已切走")),
+			React.createElement('span', { className: css.dbgNote }, t(`{__p0__} 个仓库`, { __p0__: String(workspace.repos.length) })),
 		),
 		dbgPath(workspace.root),
 		...workspace.repos.map((repo) => React.createElement('div', { className: css.dbgPath, key: repo }, `· ${repo}`)),
 	));
 	const unsafeBlocks = info.unsafe.map((item) => React.createElement('div', { className: css.dbgBlock, key: item.repo },
 		dbgPath(item.repo),
-		dbgPath(`建议目录：${item.directory}`),
+		dbgPath(t(`建议目录：{__p0__}`, { __p0__: item.directory })),
 	));
 
 	return React.createElement('div', { className: css.dbgWrap },
-		React.createElement(Section, { title: '子进程' },
-			dbgRow({ label: '在跑总数', value: String(info.children.total) }),
-			info.children.longestMs === null ? null : dbgRow({ label: '最长已持续', value: durationText(info.children.longestMs) }),
+		React.createElement(Section, { title: t("子进程") },
+			dbgRow({ label: t("在跑总数"), value: String(info.children.total) }),
+			info.children.longestMs === null ? null : dbgRow({ label: t("最长已持续"), value: durationText(info.children.longestMs) }),
 			...info.children.groups.map((group) => dbgRow({ label: group.command, value: String(group.count) })),
-			info.children.total === 0 ? React.createElement('div', { className: css.fbNote }, '当前没有在跑的子进程。') : null,
+			info.children.total === 0 ? React.createElement('div', { className: css.fbNote }, t("当前没有在跑的子进程。")) : null,
 		),
-		React.createElement(Section, { title: '只读闸门' },
-			dbgRow({ label: '已占用', value: `${String(info.gate.running)} / ${String(info.gate.limit)}` }),
-			dbgRow({ label: '排队', value: String(info.gate.waiting) }),
-			dbgRow({ label: '写操作', value: info.idle ? '空闲' : '进行中' }),
+		React.createElement(Section, { title: t("只读闸门") },
+			dbgRow({ label: t("已占用"), value: `${String(info.gate.running)} / ${String(info.gate.limit)}` }),
+			dbgRow({ label: t("排队"), value: String(info.gate.waiting) }),
+			dbgRow({ label: t("写操作"), value: info.idle ? t("空闲") : t("进行中") }),
 		),
-		info.operations.length === 0 ? null : React.createElement(Section, { title: '在跑的 git 操作' },
+		info.operations.length === 0 ? null : React.createElement(Section, { title: t("在跑的 git 操作") },
 			...info.operations.map((operation, index) => React.createElement('div', { className: css.dbgBlock, key: `${operation.repo}${String(index)}` },
-				dbgRow({ label: operation.kind + (operation.readOnly ? '（只读）' : '（写）'), value: '' }),
+				dbgRow({ label: operation.kind + (operation.readOnly ? t("（只读）") : t("（写）")), value: '' }),
 				dbgPath(operation.repo),
 			)),
 		),
-		React.createElement(Section, { title: `被监视的工作区（${String(info.watchedWorkspaces)} 个）` },
+		React.createElement(Section, { title: t(`被监视的工作区（{__p0__} 个）`, { __p0__: String(info.watchedWorkspaces) }) },
 			info.workspaces.length === 0
-				? React.createElement('div', { className: css.fbNote }, '当前没有登记工作区。')
+				? React.createElement('div', { className: css.fbNote }, t("当前没有登记工作区。"))
 				: workspaceBlocks,
-			dbgRow({ label: '已登记仓库', value: String(info.repositories) }),
+			dbgRow({ label: t("已登记仓库"), value: String(info.repositories) }),
 		),
-		React.createElement(Section, { title: '目录所有权被拒' },
+		React.createElement(Section, { title: t("目录所有权被拒") },
 			info.unsafe.length === 0
-				? React.createElement('div', { className: css.fbNote }, '没有被拒绝的仓库。')
+				? React.createElement('div', { className: css.fbNote }, t("没有被拒绝的仓库。"))
 				: unsafeBlocks,
 		),
-		React.createElement(Section, { title: '宿主缓存' },
+		React.createElement(Section, { title: t("宿主缓存") },
 			...info.cache.stores.map((store) => dbgRow({
 				label: store.name, value: `${String(store.size)} / ${String(store.limit)}`,
 			})),
-			dbgRow({ label: '超大仓库', value: String(info.cache.oversized) }),
+			dbgRow({ label: t("超大仓库"), value: String(info.cache.oversized) }),
 		),
-		React.createElement(Section, { title: '日志' },
+		React.createElement(Section, { title: t("日志") },
 			dbgPath(info.logDir),
 			info.currentLogFile === null ? null : dbgPath(info.currentLogFile),
 		),
 		React.createElement('div', { className: css.dbgActions },
-			React.createElement(Button, { onClick: reload }, '刷新'),
-			React.createElement('span', { className: css.fbNote }, '数据取自宿主内存计数，这一页不发 git 命令。'),
+			React.createElement(Button, { onClick: reload }, t("刷新")),
+			React.createElement('span', { className: css.fbNote }, t("数据取自宿主内存计数，这一页不发 git 命令。")),
 		),
 	);
 }

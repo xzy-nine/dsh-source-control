@@ -6,19 +6,20 @@
  * 结局说明只是告诉他主操作已完成、哪一部分没有动。纯函数、无 React 依赖，可直接单测。
  */
 import type { DiscardReport, SubmoduleDiscardReport } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /** 丢弃结局提示的文案。文案归此处，调用方与测试都按引用取用。 */
 export const DISCARD_TEXT = {
 	/** 子模块被拒绝移动；`{name}` 为子模块路径。 */
-	blocked: '{name} 有未提交的改动，未能移动它指向的提交。',
+	blocked: t("{name} 有未提交的改动，未能移动它指向的提交。"),
 	/** 子模块尚未初始化；`{name}` 为子模块路径。 */
-	uninitialized: '{name} 尚未初始化，未移动它指向的提交。',
+	uninitialized: t("{name} 尚未初始化，未移动它指向的提交。"),
 	/** 子模块已移动但内部仍有改动；`{name}` 为子模块路径。 */
-	movedDirty: '{name} 只移动了它指向的提交，内部的未提交改动未清理。',
+	movedDirty: t("{name} 只移动了它指向的提交，内部的未提交改动未清理。"),
 	/** 子模块未移动但内部有改动；`{name}` 为子模块路径。 */
-	unchangedDirty: '{name} 内部有未提交的改动，未清理。',
+	unchangedDirty: t("{name} 内部有未提交的改动，未清理。"),
 	/** 未删除的嵌套仓库；`{names}` 为仓库路径列表。 */
-	skippedRepos: '{names} 内是独立仓库，未删除。',
+	skippedRepos: t("{names} 内是独立仓库，未删除。"),
 } as const;
 
 /** 一次丢弃的提示文本，按「用户是否需要处理」分开。 */

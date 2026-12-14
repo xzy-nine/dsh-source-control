@@ -58,6 +58,7 @@ import { PLUGIN_VERSION } from '../shared/version.ts';
 import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
 import css from '../css/panel.module.css';
 import shared from '../css/shared.module.css';
+import { t } from '../i18n.ts';
 
 /** 初始加载的提交数；切换仓库时回到该值。 */
 const INITIAL_MAX_COMMITS = 200;
@@ -441,8 +442,8 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		if (target === null) return;
 		const historyChanged = options?.historyChanged !== false;
 		// 用户意图：日志里只有 git 命令时，无法把「用户点了什么」和命令对上。
-		const intent = options?.intent ?? `${scope} 操作`;
-		logClient('I', 'action', `用户操作：${intent}（仓库 ${target}）`);
+		const intent = options?.intent ?? t(`{__p0__} 操作`, { __p0__: scope });
+		logClient('I', 'action', t(`用户操作：{__p0__}（仓库 {__p1__}）`, { __p0__: intent, __p1__: target }));
 		const startedAt = Date.now();
 		// 可停止的操作各带一个键：同仓库同影响面并行时，停止其中一次不能连带另一次。
 		const cancelKey = options?.cancellable === true ? `${target}\u0000${scope}\u0000${String(startedAt)}\u0000${String(Math.random()).slice(2, 10)}` : undefined;
@@ -461,7 +462,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		};
 		try {
 			await operation(cancelKey ?? '', reportPhase);
-			logClient('I', 'action', `操作完成：${intent}，耗时 ${String(Date.now() - startedAt)} ms`);
+			logClient('I', 'action', t(`操作完成：{__p0__}，耗时 {__p1__} ms`, { __p0__: intent, __p1__: String(Date.now() - startedAt) }));
 			if (optimistic !== undefined && target === workingTreePath) {
 				setState((previous) => ({ ...previous, entries: optimistic(previous.entries) }));
 			}
@@ -482,7 +483,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			await refresh('reconcile');
 		} catch (error) {
 			const message = errorText(error);
-			logClient('E', 'action', `操作失败：${intent}：${message}`);
+			logClient('E', 'action', t(`操作失败：{__p0__}：{__p1__}`, { __p0__: intent, __p1__: message }));
 			reportError(setState, message);
 		} finally {
 			setState((previous) => ({ ...previous, busy: removeBusy(previous.busy, target, scope, cancelKey) }));
@@ -503,9 +504,9 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		const entry = state.busy.find((item) => item.cancelKey === cancelKey);
 		const target = entry?.repo ?? workingTreePath;
 		if (target === null) return;
-		logClient('W', 'action', `用户停止操作：${cancelKey}`);
+		logClient('W', 'action', t(`用户停止操作：{__p0__}`, { __p0__: cancelKey }));
 		void cancelOperation(target, cancelKey).catch((error: unknown) => {
-			logClient('E', 'action', `停止操作失败：${errorText(error)}`);
+			logClient('E', 'action', t(`停止操作失败：{__p0__}`, { __p0__: errorText(error) }));
 		});
 	}, [state.busy, workingTreePath]);
 
@@ -573,11 +574,11 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			return;
 		}
 		setEmptyActionBusy(true);
-		logClient('I', 'action', `用户操作：${empty.actionKind === 'init-workspace' ? '初始化仓库' : '初始化子模块'}（${target}）`);
+		logClient('I', 'action', t(`用户操作：{__p0__}（{__p1__}）`, { __p0__: empty.actionKind === 'init-workspace' ? '初始化仓库' : '初始化子模块', __p1__: target }));
 		void (async () => {
 			try {
 				await perform();
-				showToast(empty.actionKind === 'init-workspace' ? '已初始化仓库' : '已初始化子模块', { tone: 'success' });
+				showToast(empty.actionKind === 'init-workspace' ? t("已初始化仓库") : t("已初始化子模块"), { tone: 'success' });
 			} catch (error) {
 				void showError(errorText(error));
 			} finally {
@@ -699,7 +700,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			await run('commit', async () => {
 				const report = await resolveConflictCommand(target, paths, action);
 				if (report.errors.length > 0) await notify(report.errors.join('\n'));
-			}, undefined, undefined, { historyChanged: false, intent: `${label}（${String(paths.length)} 个路径）` });
+			}, undefined, undefined, { historyChanged: false, intent: t(`{__p0__}（{__p1__} 个路径）`, { __p0__: label, __p1__: String(paths.length) }) });
 		})();
 	}, [run, workingTreePath, notify]);
 
@@ -717,7 +718,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		const target = workingTreePath;
 		if (target === null || onInsertText === undefined) return;
 		const accepted = onInsertText(mentionPathOf(cwd ?? '', target, path, folder));
-		if (!accepted) showToast('输入框当前不接受插入', { tone: 'info' });
+		if (!accepted) showToast(t("输入框当前不接受插入"), { tone: 'info' });
 	}, [cwd, workingTreePath, onInsertText]);
 
 	/** 中止停下的操作，把工作区恢复到操作前。已解决的冲突改动与未应用的拣选会一并丢弃，因此先确认。 */
@@ -725,14 +726,14 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		void (async () => {
 			const name = REPO_OPERATION_TEXT[operation];
 			const ok = await showCheckbox({
-				title: `取消${name}`,
-				message: `中止当前${name}，把工作区恢复到${name}前的状态。\n已解决的冲突改动会一并丢弃。`,
-				checkboxLabel: `确认取消${name}`, danger: true,
+				title: t(`取消{__p0__}`, { __p0__: name }),
+				message: t(`中止当前{__p0__}，把工作区恢复到{__p1__}前的状态。\n已解决的冲突改动会一并丢弃。`, { __p0__: name, __p1__: name }),
+				checkboxLabel: t(`确认取消{__p0__}`, { __p0__: name }), danger: true,
 			});
 			if (!ok) return;
 			await run('history', async () => {
 				await abortOperation(workingTreePath as string, operation);
-			}, undefined, undefined, { intent: `中止${name}` });
+			}, undefined, undefined, { intent: t(`中止{__p0__}`, { __p0__: name }) });
 		})();
 	}, [run, workingTreePath]);
 
@@ -740,16 +741,16 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	const handleStash = React.useCallback(() => {
 		void (async () => {
 			const label = await showText({
-				title: '贮藏改动',
-				message: '把当前所有改动（含未跟踪文件）存入贮藏。',
-				label: '贮藏信息（可选）',
-				placeholder: '例如：调试到一半',
+				title: t("贮藏改动"),
+				message: t("把当前所有改动（含未跟踪文件）存入贮藏。"),
+				label: t("贮藏信息（可选）"),
+				placeholder: t("例如：调试到一半"),
 			});
 			if (label === null) return;
 			await run('commit', async () => {
 				const error = await pushStash(workingTreePath as string, label, true);
 				if (error !== null) throw new Error(error);
-			}, undefined, undefined, { intent: '贮藏改动' });
+			}, undefined, undefined, { intent: t("贮藏改动") });
 		})();
 	}, [run, workingTreePath]);
 	/* 提交详情与选择：打开差异、选中提交、对比两个提交、滚动到 HEAD。 */
@@ -905,7 +906,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	const refreshAll = React.useCallback(() => {
 		// 主动刷新同时重读引用清单：外部增删分支或标签后，手选筛选需要重新校验。
 		setRefsRevision((previous) => previous + 1);
-		void run('read', () => refresh('full'), undefined, undefined, { intent: '主动刷新' });
+		void run('read', () => refresh('full'), undefined, undefined, { intent: t("主动刷新") });
 	}, [run, refresh]);
 	/** 追加一个提交窗口。 */
 	const loadMoreCommits = React.useCallback(() => {
@@ -915,7 +916,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	const fetchAll = React.useCallback(() => {
 		void run('network', async (cancelKey) => {
 			await fetchRepo(workingTreePath, null, settings.fetchAndPrune, settings.fetchAndPruneTags, null, cancelKey);
-		}, undefined, undefined, { intent: '从所有远程抓取', cancellable: true, label: '抓取' });
+		}, undefined, undefined, { intent: t("从所有远程抓取"), cancellable: true, label: t("抓取") });
 	}, [run, workingTreePath, settings.fetchAndPrune, settings.fetchAndPruneTags]);
 	/** 打开设置面板。 */
 	const openSettingsPanel = React.useCallback(() => { setSettingsTab('repo'); setSettingsOpen(true); }, []);
@@ -971,7 +972,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			await addSafeDirectory(repo, directory);
 			unsafeOfferedRef.current.delete(repo);
 			await refresh('full');
-		}, repo, undefined, { intent: '标记仓库为安全目录' });
+		}, repo, undefined, { intent: t("标记仓库为安全目录") });
 	}, [run, refresh]);
 
 	// 错误以弹窗呈现：状态变化即弹一条；同时记一条错误日志。
@@ -982,15 +983,15 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			unsafeOfferedRef.current.add(workingTreePath);
 			const repo = workingTreePath;
 			void showMessageWithLinks({
-				title: '仓库属于其他用户',
-				message: `git 拒绝读写这个仓库，因为它的目录属于其他用户：\n${unsafe.root}\n\n把它加入 git 的 safe.directory 之后即可继续使用。`,
-				links: [{ label: '标记为安全并重试', onClick: () => { acceptUnsafeRepository(repo, unsafe.directory); } }],
+				title: t("仓库属于其他用户"),
+				message: t(`git 拒绝读写这个仓库，因为它的目录属于其他用户：\n{__p0__}\n\n把它加入 git 的 safe.directory 之后即可继续使用。`, { __p0__: unsafe.root }),
+				links: [{ label: t("标记为安全并重试"), onClick: () => { acceptUnsafeRepository(repo, unsafe.directory); } }],
 			});
-			logClient('W', 'panel', `仓库属于其他用户，已提示加入 safe.directory：${unsafe.root}`);
+			logClient('W', 'panel', t(`仓库属于其他用户，已提示加入 safe.directory：{__p0__}`, { __p0__: unsafe.root }));
 			return;
 		}
 		void showError(state.error);
-		logClient('E', 'panel', `面板操作失败${workingTreePath === null ? '' : `，仓库 ${workingTreePath}`}：${state.error}`);
+		logClient('E', 'panel', t(`面板操作失败{__p0__}：{__p1__}`, { __p0__: workingTreePath === null ? '' : `，仓库 ${workingTreePath}`, __p1__: state.error }));
 	}, [state.error, workingTreePath, acceptUnsafeRepository]);
 
 	/*
@@ -1022,7 +1023,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 
 	// 没有工作区：所有 hook 已调用完毕，这里才提前返回，保持 hook 顺序不随加载阶段变化。
 	if (state.phase === 'no-workspace') {
-		return React.createElement('div', { className: shared.empty }, '该会话没有工作区目录');
+		return React.createElement('div', { className: shared.empty }, t("该会话没有工作区目录"));
 	}
 
 	return React.createElement(

@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 /**
  * git 失败文本的展示化：把会改写工作区的常见拒绝原因换成可读说明。
  *
@@ -17,31 +18,31 @@ export interface OverwritePattern {
 export const OVERWRITE_PATTERNS: ReadonlyArray<OverwritePattern> = [
 	{
 		pattern: /Your local changes to the following files would be overwritten by (?:checkout|merge|rebase)/i,
-		text: '本地未提交的改动会被该操作覆盖：请先提交或贮藏这些改动，再重试。',
+		text: t("本地未提交的改动会被该操作覆盖：请先提交或贮藏这些改动，再重试。"),
 	},
 	{
 		pattern: /Your local changes to the following files would be overwritten/i,
-		text: '本地未提交的改动会被该操作覆盖：请先提交或贮藏这些改动，再重试。',
+		text: t("本地未提交的改动会被该操作覆盖：请先提交或贮藏这些改动，再重试。"),
 	},
 	{
 		pattern: /untracked working tree files would be overwritten|untracked working tree files would be removed/i,
-		text: '未跟踪的文件会被该操作覆盖或删除：请先移动、提交或删除它们，再重试。',
+		text: t("未跟踪的文件会被该操作覆盖或删除：请先移动、提交或删除它们，再重试。"),
 	},
 	{
 		pattern: /You have not concluded your merge|MERGE_HEAD exists/i,
-		text: '当前有一次未完成的合并：请先提交或中止合并，再重试。',
+		text: t("当前有一次未完成的合并：请先提交或中止合并，再重试。"),
 	},
 	{
 		pattern: /rebase in progress|It seems that there is already a rebase-merge directory/i,
-		text: '当前有一次未完成的变基：请先继续或中止变基，再重试。',
+		text: t("当前有一次未完成的变基：请先继续或中止变基，再重试。"),
 	},
 	{
 		pattern: /you need to resolve your current index first|Unmerged paths/i,
-		text: '暂存区里还有未解决的冲突：请先解决冲突并提交，再重试。',
+		text: t("暂存区里还有未解决的冲突：请先解决冲突并提交，再重试。"),
 	},
 	{
 		pattern: /already exists/i,
-		text: '同名本地分支已存在：请换一个分支名，或先检出该分支。',
+		text: t("同名本地分支已存在：请换一个分支名，或先检出该分支。"),
 	},
 ];
 
@@ -62,15 +63,15 @@ function textOfPatterns(patterns: ReadonlyArray<OverwritePattern>, error: string
 export const REMOTE_FAILURE_PATTERNS: ReadonlyArray<OverwritePattern> = [
 	{
 		pattern: /bad repository/i,
-		text: '无法解析远程仓库名：请确认该分支所属的远程是否仍然存在，重新抓取后再试。',
+		text: t("无法解析远程仓库名：请确认该分支所属的远程是否仍然存在，重新抓取后再试。"),
 	},
 	{
 		pattern: /does not appear to be a git repository|could not read from remote repository/i,
-		text: '无法访问远程仓库：请检查该远程地址、网络与访问权限。',
+		text: t("无法访问远程仓库：请检查该远程地址、网络与访问权限。"),
 	},
 	{
 		pattern: /protected branch|pre-receive hook declined|refusing to delete/i,
-		text: '远程拒绝删除该分支：它可能是受保护分支，请在远端解除保护后再试。',
+		text: t("远程拒绝删除该分支：它可能是受保护分支，请在远端解除保护后再试。"),
 	},
 ];
 

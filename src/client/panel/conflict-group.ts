@@ -17,6 +17,7 @@ import type { ChangeActions, ConflictAction, ConflictStages, WorkingTreeEntry } 
 import css from '../css/changes.module.css';
 import { cx } from '../css/cx.ts';
 import { stopThen } from './sections/icon-button.ts';
+import { t } from '../i18n.ts';
 
 /** 合并冲突分组的属性。 */
 export interface ConflictGroupProps extends ChangeActions, ChangeTreeGroupFields {
@@ -60,7 +61,7 @@ function conflictButtons(
 			onClick: stopThen(() => { onResolve([entry.path], item.action); }),
 		}, item.action === 'markResolved'
 			? React.createElement(IconCheckOutlineRegular, { size: 14 })
-			: React.createElement('span', { className: css.conflictActionText }, item.action === 'ours' ? '我' : item.action === 'theirs' ? '他' : '删')));
+			: React.createElement('span', { className: css.conflictActionText }, item.action === 'ours' ? t("我") : item.action === 'theirs' ? t("他") : t("删"))));
 	}
 	return nodes;
 }
@@ -81,7 +82,7 @@ function ConflictGroupView({
 		openFileChangeMenu(event, menu, entry);
 	};
 	return React.createElement(ChangeGroupShell, {
-		title: '合并冲突',
+		title: t("合并冲突"),
 		count: String(conflicts.length),
 		open,
 		onToggleGroup,

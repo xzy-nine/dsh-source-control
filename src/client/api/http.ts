@@ -1,20 +1,13 @@
 /**
- * 宿主 API 传输层：统一构造命令调用、解析响应并把错误文本转成异常。
- *
- * 命令走 `ctx.connection` 的 RPC 通道：命令名即 endpoint，参数即载荷，结果即命令载荷。
- * 事件流与 AI 提交信息走精确 Fetch 路由，路径为文档相对形式，反向代理到子目录时仍落在
- * 页面自己的前缀下。
+ * 宿主 API 传输层：命令走 Typert Remote 的 sourceControl.invoke，事件流走精确 Fetch。
  */
 import { errorText } from '../../shared/error-text.ts';
 import { stringListOf } from '../../shared/record-list.ts';
+import { isRemoteFailure, sourceControlRemote, type RemoteCallResult } from './remote.ts';
+import { t } from '../i18n.ts';
 
-/** 命令 RPC 通道，与宿主 `API_CHANNEL` 一致。 */
-export const API_CHANNEL = '/source-control';
-
-/** 事件流与 AI 提交信息的精确路由，均为文档相对形式。 */
+/** 事件流的精确 Fetch 路由，文档相对形式。 */
 export const EVENTS_PATH = 'api/source-control/events';
-export const AI_MODELS_PATH = 'api/source-control/ai-models';
-export const AI_COMMIT_PATH = 'api/source-control/ai-commit';
 
 /** 命令失败的转报钩子；由 ./log.ts 安装，未安装时不做任何事。 */
 type ApiFailureReporter = (level: 'W' | 'E', tag: string, message: string) => void;
@@ -22,31 +15,8 @@ type ApiFailureReporter = (level: 'W' | 'E', tag: string, message: string) => vo
 /** 当前安装的转报钩子。 */
 let reportApiFailure: ApiFailureReporter | undefined;
 
-/** 页面 connection 服务的最小面：本模块只用到一元 RPC。 */
-export interface ClientConnectionLike {
-	readonly rpc: {
-		call(channel: string, endpoint: string, payload: unknown, signal?: AbortSignal): Promise<unknown>;
-	};
-}
-
-/** 当前页面的 connection 服务；插件激活时安装。 */
-let clientConnection: ClientConnectionLike | undefined;
-
-/**
- * 安装页面 connection 服务。
- *
- * 传输层不依赖 Cordis 上下文：插件激活时把服务交给这里，其余模块只经本模块发请求。
- *
- * @param connection - connection 服务；传 undefined 卸载。
- */
-export function installClientConnection(connection: ClientConnectionLike | undefined): void {
-	clientConnection = connection;
-}
-
 /**
  * 安装命令失败的转报钩子。
- *
- * 钩子由 ./log.ts 安装：transport 不依赖日志模块，避免两者互相导入。
  *
  * @param reporter - 转报函数；传 undefined 卸载。
  */
@@ -57,10 +27,8 @@ export function setApiFailureReporter(reporter: ApiFailureReporter | undefined):
 /**
  * 把未知值读成字符串数组。
  *
- * 宿主载荷里的数组元素类型不可信：非数组给空数组，元素逐个按字符串筛掉其余类型。
- *
  * @param value - 待读的载荷字段。
- * @returns 只含字符串的数组。
+ * @returns 非数组为空数组，元素逐个按字符串筛掉其余类型。
  */
 export function stringsOf(value: unknown): string[] {
 	return stringListOf(value);
@@ -89,9 +57,6 @@ export function routeUrl(path: string): string {
 /**
  * 调用一条宿主命令。
  *
- * 宿主在失败时同样给出 `error` 文本（如未知命令、缺少参数）；命令级错误文本优先于
- * 传输层错误，取不到文本时才用传输层原因。
- *
  * @param cwd - 会话工作区路径，作为 repo 传给宿主。
  * @param message - 命令载荷，`command` 由调用方给出。
  * @param signal - 取消信号；中止时抛 AbortError。
@@ -107,54 +72,46 @@ export async function callApi(cwd: string, message: Record<string, unknown>, sig
 /**
  * 调用一条宿主命令，把 `error` 原样留在返回值里而不抛错。
  *
- * 供需要按错误内容分支的调用方使用（如把 git 的英文长文替换为可读提示）；只关心
- * 成功/失败的调用方用 {@link callApi}。传输层失败仍抛错，因为此时没有命令级信息。
- *
  * @param cwd - 会话工作区路径，作为 repo 传给宿主。
  * @param message - 命令载荷，`command` 由调用方给出。
  * @param signal - 取消信号。
  * @returns 宿主响应，含可能的 `error` 字段。
  */
 export async function callApiRaw(cwd: string, message: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
-	// 日志上报自身的失败不上报，避免一次失败递归引出下一次上报。
 	const command = typeof message.command === 'string' ? message.command : '';
 	const report = command === 'logEvent' ? undefined : reportApiFailure;
-	const connection = clientConnection;
-	if (connection === undefined) {
-		const reason = '客户端没有可用的 connection 服务';
-		report?.('E', 'api', `请求宿主命令 ${command} 失败：${reason}`);
-		throw new Error(reason);
-	}
-	let result: unknown;
+	let namespace;
 	try {
-		result = await connection.rpc.call(API_CHANNEL, command, { repo: cwd, ...message }, signal);
+		namespace = await sourceControlRemote();
 	} catch (error) {
-		// 取消不是失败：面板中止在途请求是常规操作。
-		if (signal?.aborted !== true) report?.('E', 'api', `请求宿主命令 ${command} 失败（传输层）：${errorText(error)}`);
+		const reason = error instanceof Error ? error.message : t("客户端没有可用的 Remote 服务");
+		report?.('E', 'api', t(`请求宿主命令 {__p0__} 失败：{__p1__}`, { __p0__: command, __p1__: reason }));
 		throw error;
 	}
-	/*
-	 * `rpc.call` 返回的是 Connection 的 RPC 结果信封：通道级拒绝（非 owner、校验失败）
-	 * 以 `ok: false` 到达，业务载荷在 `ok: true` 的 `value` 里。信封本身不是命令载荷，
-	 * 直接当载荷用会让每个字段都读不到。
-	 */
-	const envelope = result !== null && typeof result === 'object' && !Array.isArray(result)
-		? result as { ok?: unknown; value?: unknown; error?: { code?: string; message?: string } }
-		: undefined;
-	if (envelope?.ok === false) {
-		const code = typeof envelope.error?.code === 'string' ? envelope.error.code : 'gateway/internal';
-		const message = typeof envelope.error?.message === 'string' ? envelope.error.message : '宿主拒绝了该命令';
-		report?.('E', 'api', `宿主命令 ${command} 被拒绝（${code}）：${message}`);
-		throw new Error(message);
+	let result: RemoteCallResult<unknown>;
+	try {
+		const { command: _command, ...args } = message;
+		const payload = JSON.parse(JSON.stringify({ repo: cwd, ...args })) as Record<string, unknown>;
+		const method = (namespace as unknown as Record<string, ((request: unknown, signal?: AbortSignal) => Promise<RemoteCallResult<unknown>>) | undefined>)[command];
+		if (typeof method !== 'function') throw new Error(t(`没有注册 Remote 方法：{__p0__}`, { __p0__: command }));
+		result = await method.call(namespace, payload, signal);
+	} catch (error) {
+		if (signal?.aborted !== true) report?.('E', 'api', t(`请求宿主命令 {__p0__} 失败（传输层）：{__p1__}`, { __p0__: command, __p1__: errorText(error) }));
+		throw error;
 	}
-	const value = envelope?.ok === true ? envelope.value : result;
-	const payload: Record<string, unknown> = value !== null && typeof value === 'object' && !Array.isArray(value)
-		? value as Record<string, unknown>
-		: {};
-	// 宿主在失败时同样带 `error` 文本，状态码一类的传输信息由 Connection 自己表达。
+	if (isRemoteFailure(result)) {
+		const code = typeof result.error.code === 'string' ? result.error.code : 'gateway/internal';
+		const message = typeof result.error.message === 'string' ? result.error.message : t("宿主拒绝了该命令");
+		report?.('E', 'api', t(`宿主命令 {__p0__} 被拒绝（{__p1__}）：{__p2__}`, { __p0__: command, __p1__: code, __p2__: message }));
+		const error = new Error(message);
+		if (signal?.aborted === true || code === 'gateway/cancelled') error.name = 'AbortError';
+		throw error;
+	}
+	const value = result.value;
+	const payload: Record<string, unknown> = value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 	const { error } = payload;
 	if (typeof error === 'string' && error !== '') {
-		report?.('W', 'api', `宿主命令 ${command} 返回失败：${error}`);
+		report?.('W', 'api', t(`宿主命令 {__p0__} 返回失败：{__p1__}`, { __p0__: command, __p1__: error }));
 		return payload;
 	}
 	return payload;

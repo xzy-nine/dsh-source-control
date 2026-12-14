@@ -9,6 +9,7 @@
  */
 import type { Commit } from '../shared/types.ts';
 import { forKey, forObject } from '../shared/cache.ts';
+import { t } from '../i18n.ts';
 
 /** 引用标记的样式种类。 */
 export type RefKind = 'head' | 'branch' | 'remote' | 'tag' | 'stash';
@@ -32,19 +33,19 @@ const UNCOMMITTED_MESSAGE = /^Uncommitted Changes(?: \((\d+)\))?$/;
 /** 提交行与引用标记的文案。文案归此处，调用方与测试都按引用取用。 */
 export const ROW_TEXT = {
 	/** 未提交伪提交的标题（无条目数）。 */
-	uncommitted: '未提交的更改',
+	uncommitted: t("未提交的更改"),
 	/** 未提交伪提交的标题（含条目数）；`{n}` 为条目数。 */
-	uncommittedCount: '未提交的更改（{n}）',
+	uncommittedCount: t("未提交的更改（{n}）"),
 	/** 当前 HEAD 指向的本地分支；`{name}` 为分支名。 */
-	currentBranch: '当前分支 {name}',
+	currentBranch: t("当前分支 {name}"),
 	/** 非当前的本地分支；`{name}` 为分支名。 */
-	branch: '分支 {name}',
+	branch: t("分支 {name}"),
 	/** 远程分支；`{name}` 为远程分支名。 */
-	remoteBranch: '远程分支 {name}',
+	remoteBranch: t("远程分支 {name}"),
 	/** 标签；`{name}` 为标签名。 */
-	tag: '标签 {name}',
+	tag: t("标签 {name}"),
 	/** 贮藏条目；`{name}` 为贮藏消息。 */
-	stash: '贮藏 {name}',
+	stash: t("贮藏 {name}"),
 } as const;
 
 /** 头像候选地址的缓存容量。 */
