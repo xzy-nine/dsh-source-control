@@ -66,6 +66,7 @@ async function mount(initialDelays = {}, overrides = {}) {
 	const React = (await import(pathToFileURL(join(root, 'node_modules/react/index.js')).href)).default;
 	const { createRoot } = await import(pathToFileURL(join(root, 'node_modules/react-dom/client.js')).href);
 	const { useGraphData } = await import(pathToFileURL(join(root, 'src/client/panel/use-graph-data.ts')).href);
+	const { installClientConnection } = await import(pathToFileURL(join(root, 'src/client/api/http.ts')).href);
 	const act = React.unstable_act ?? React.act;
 
 	/** 请求记录与按命令配置的延迟。 */
@@ -103,14 +104,22 @@ async function mount(initialDelays = {}, overrides = {}) {
 			nextSkip: skip + page.length,
 		};
 	};
-	globalThis.fetch = async (url, init) => {
-		const body = JSON.parse(init.body);
+	installClientConnection({
+		rpc: {
+			async call(_channel, endpoint, payload, signal) {
+				const body = { ...payload, command: endpoint };
+				return replyOf(body, signal);
+			},
+		},
+	});
+	/** 按命令名回投载荷，并复现中止与延迟。 */
+	const replyOf = async (body, signal) => {
 		calls.push(body.command);
 		bodies.push(body);
 		const wait = delays.get(body.command) ?? 0;
 		if (wait > 0) await new Promise((done) => setTimeout(done, wait));
-		// 与真实 fetch 一致：请求被中止时调用方看到 AbortError，而不是拿到正常响应。
-		if (init.signal?.aborted === true) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+		// 与真实载体一致：请求被中止时调用方看到 AbortError，而不是拿到正常响应。
+		if (signal?.aborted === true) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
 		/*
 		 * 快照命令失败时宿主回的是「空条目 + error 文本」，而不是非 2xx：夹具按同一形状回投，
 		 * 用来验证客户端把这类结果当成失败。
@@ -121,7 +130,7 @@ async function mount(initialDelays = {}, overrides = {}) {
 				: { ...SNAPSHOT_PAYLOAD, entries: snapshot.entries })
 				: body.command === 'loadRepoInfo' ? { command: body.command, error: null, branches: ['main'], head: 'main', remotes: [], stashes: [] }
 					: { command: body.command, error: null };
-		return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
+		return payload;
 	};
 
 	const reactRoot = createRoot(document.getElementById('root'));
@@ -153,6 +162,7 @@ async function mount(initialDelays = {}, overrides = {}) {
 	const teardown = async () => {
 		await act(async () => { reactRoot.unmount(); });
 		dom.window.close();
+		installClientConnection(undefined);
 		restoreGlobals();
 	};
 	return {

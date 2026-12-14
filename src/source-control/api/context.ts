@@ -3,7 +3,6 @@
  *
  * 各命令域模块只依赖本接口，不直接接触 `http` 对象，因此可以单测与按域拆分。
  */
-import type http from 'node:http';
 import type { AiCommitDeps } from '../ai-deps.js';
 
 /** 一条命令的处理上下文。 */
@@ -14,8 +13,6 @@ export interface ApiContext {
 	readonly repo: string;
 	/** 命令名。 */
 	readonly command: string;
-	/** 响应对象。 */
-	readonly res: http.ServerResponse;
 	/** AI 与翻译依赖面。 */
 	readonly aiDeps: AiCommitDeps | undefined;
 	/** 取字符串参数，缺失或类型不符时为空串。 */

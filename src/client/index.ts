@@ -28,8 +28,8 @@ import { installOverlay } from './ui/overlay-host.ts';
 import { useSharedContextMenu } from './ui/context-menu.ts';
 import type { ContextMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client';
 import {
-	API_PATH, applyHunk as applyHunkCommand, applyMergeChoices, fileDiffContent, installClientLog,
-	loadMergeContents, logClient, resolveConflict, setActiveWorkspaces, stringsOf,
+	API_CHANNEL, applyHunk as applyHunkCommand, applyMergeChoices, fileDiffContent, installClientConnection,
+	installClientLog, loadMergeContents, logClient, resolveConflict, setActiveWorkspaces, stringsOf,
 	type FileDiffContent, type FileHunk, type MergeContentsPayload,
 } from './api/index.ts';
 import { MergeView } from './diff/merge-view.ts';
@@ -1082,7 +1082,17 @@ function startWorkspacePreload(ctx) {
 export function apply(ctx) {
 	// 浏览器半边的日志走宿主：装上失败转报钩子，并把装载记进日志。
 	installClientLog();
-	logClient('I', 'panel', `源代码管理面板已装载，命令地址 ${API_PATH}`);
+	/*
+	 * 传输层拿到页面的 connection 服务。只在服务就位时读取：inject 列表里没有它时 `ctx.get` 会抛错，
+	 * 而面板在缺服务时照常渲染、命令调用再报原因。
+	 */
+	if (typeof ctx.inject === 'function') {
+		ctx.inject(['connection'], (scope) => {
+			installClientConnection(scope.get('connection') as Parameters<typeof installClientConnection>[0]);
+			scope.effect(() => () => { installClientConnection(undefined); });
+		});
+	}
+	logClient('I', 'panel', `源代码管理面板已装载，命令通道 ${API_CHANNEL}`);
 	// ── 后台预加载仓库树 ───────────────────────────────────────
 	// 与页签是否打开无关：页签打开时直接呈现已取回的树。
 	if (typeof ctx.effect === 'function') ctx.effect(() => startWorkspacePreload(ctx));

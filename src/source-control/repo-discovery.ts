@@ -134,7 +134,7 @@ async function finishDiscovery(
 async function scanRepositories(root: string, options: DiscoveryOptions): Promise<DiscoveryResult> {
 	// 缓存命中：只核对已知路径，跳过整层目录扫描。
 	if (options.knownRepos !== undefined && options.knownRepos.length > 0) {
-		return discoverKnownRepositories(root, options.knownRepos, options.shallow === true);
+		return discoverKnownRepositories(root, options.knownRepos, options);
 	}
 	const { maxDepth, maxDirectories } = discoveryLimitsOf(options);
 	const { nodes, submoduleIds, visited } = newDiscoveryTally();
@@ -194,14 +194,15 @@ function newDiscoveryTally(): { nodes: RepoNode[]; submoduleIds: Set<string>; vi
  *
  * @param root - 工作区根目录。
  * @param known - 已知的顶层仓库路径。
- * @param shallow - 只产出顶层节点时为 true。
+ * @param options - 本次发现选项；已知路径全部失效时按同一份扫描限制退回完整扫描。
  * @returns 仓库扁平列表与是否被截断（快路径不截断）。
  */
 async function discoverKnownRepositories(
 	root: string,
 	known: readonly string[],
-	shallow: boolean,
+	options: DiscoveryOptions,
 ): Promise<DiscoveryResult> {
+	const shallow = options.shallow === true;
 	const { nodes, submoduleIds, visited } = newDiscoveryTally();
 	// 顺序去重：保留首次出现的路径，已在 visited 或子模块集合中的路径跳过。
 	const candidates = dedupeCandidates(known, visited, submoduleIds);
@@ -211,7 +212,8 @@ async function discoverKnownRepositories(
 	const built = await Promise.all(repoDirs.map((dir) => repoNodeOf(dir, submoduleIds, shallow)));
 	for (const node of built) nodes.push(node);
 	if (nodes.length === 0) {
-		return discoverRepositories(root, { ...discoveryLimitsOf({}), shallow });
+		// 已知位置全部失效：退回完整扫描，扫描限制沿用调用方给出的选项。
+		return discoverRepositories(root, { maxDepth: options.maxDepth, maxDirectories: options.maxDirectories, shallow });
 	}
 	await finishDiscovery(root, nodes, visited, submoduleIds);
 	return { nodes, truncated: false };

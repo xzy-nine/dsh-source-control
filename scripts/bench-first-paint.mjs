@@ -7,56 +7,21 @@
  * 用法：node scripts/bench-first-paint.mjs [仓库路径] [轮数]
  * 依赖宿主产物 lib/src/source-control/routes.js 与 lib/src/source-control/repo-discovery.js。
  */
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
-if (!existsSync(routesPath) || !existsSync(discoveryPath)) {
-	console.error('未找到宿主产物，请先 pnpm build:host');
-	process.exit(1);
-}
+import { pathToFileURL } from 'node:url';
+import { benchConnection, hostProduct } from './bench-connection.mjs';
 
 const repo = process.argv[2] ?? process.cwd();
 const rounds = Math.max(1, Number.parseInt(process.argv[3] ?? '5', 10));
 /** 采样间隔：大于宿主只读结果缓存的 200ms TTL。 */
 const COOLDOWN_MS = 300;
 
-const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-const { discoverRepositories, discoverWorkspace, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
-const { writeRepoLocations } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'state-store.js')).href);
+const { call: send } = await benchConnection();
+const { discoverRepositories, discoverWorkspace, clearDiscoveryCache } = await import(pathToFileURL(hostProduct('repo-discovery.js')).href);
+const { writeRepoLocations } = await import(pathToFileURL(hostProduct('state-store.js')).href);
 
-const routes = new Map();
-registerGgRoutes({
-	register(spec) {
-		routes.set(spec.path, spec.handler);
-		return () => {};
-	},
-});
-const handler = routes.get('/dsh-source-control/gg/api');
-
-/** 经真实路由发一条命令。 */
+/** 经真实路由发一条命令；命令与仓库一并下发。 */
 function call(message) {
-	return new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = {
-			writeHead() {},
-			end(text) {
-				try { resolve(JSON.parse(text)); } catch (error) { reject(error); }
-			},
-		};
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	return send({ repo, ...message });
 }
 
 /** 度量一次异步调用。 */

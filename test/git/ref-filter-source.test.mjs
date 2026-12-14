@@ -5,6 +5,7 @@
  * 默认远程的默认分支。用真实隔离仓库覆盖三种来源与分离头指针。
  */
 import test from 'node:test';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -123,24 +124,10 @@ test('分叉来源：分离头指针没有来源', async () => {
  * @returns 发请求的函数。
  */
 async function makeCaller(repo) {
-	const routesPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'lib', 'src', 'source-control', 'routes.js');
-	const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-	const routes = new Map();
-	registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } });
-	const handler = routes.get('/dsh-source-control/gg/api');
-	return (message) => new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = { writeHead() {}, end(payload) { try { resolve(JSON.parse(payload)); } catch (error) { reject(error); } } };
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	const { registerGgRoutes, API_CHANNEL } = await importHostModule('source-control/routes.js');
+	const fake = fakeConnection();
+	registerGgRoutes(fake.connection);
+	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
 }
 
 test('经路由读引用与分叉来源', async () => {

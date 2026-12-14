@@ -179,10 +179,10 @@ test('apply 注册右侧栏页类型与 header 入口', () => {
 		sidebarRightTabs: rightTabs,
 		sidebarRight: { openTab: () => {} },
 		effect: (fn) => { effects.push(fn); fn(); },
-		inject: (deps, run) => { injected.push(deps); run({ contextMenus: undefined, effect: () => {} }); },
+		inject: (deps, run) => { injected.push(deps); run({ contextMenus: undefined, effect: () => {}, get: () => undefined }); },
 	};
 	client.apply(ctx);
-	assert.deepEqual(injected, [['contextMenus']], 'apply 应探测宿主的共享菜单服务');
+	assert.deepEqual(injected, [['connection'], ['contextMenus']], 'apply 应取 connection 并探测宿主的共享菜单服务');
 	assert.ok(effects.length > 0, 'apply 必须通过 ctx.effect 注册');
 	assert.ok(registered.includes('dsh-source-control/panel'), '应注册面板页类型');
 	assert.ok(registered.includes('dsh-source-control/diff'), '应注册差异页类型');

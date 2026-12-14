@@ -22,6 +22,7 @@ import { invalidateAllCaches } from '../invalidate.js';
 import { addSafeDirectory } from '../safe-directory.js';
 import { clearUnsafeRepositories } from '../unsafe-repos.js';
 import { submitFeedback } from '../feedback.js';
+import { debugSnapshot } from '../debug-info.js';
 import { currentLogFile, log, logDebug, logError, logInfo, logRoot, recentLogFiles } from '../logger.js';
 import { sshStatus } from '../ssh-status.js';
 import type { LogLevel } from '../logger.js';
@@ -551,6 +552,11 @@ export async function handleMiscCommand(ctx: ApiContext): Promise<boolean> {
 			break;
 		}
 
+		/* --- 调试信息 --- */
+		case 'debugInfo':
+			// 运行态取自内存计数，不依赖仓库，因此未选中仓库时同样可读。
+			respondResultSync('debugInfo', { ...debugSnapshot() });
+			break;
 		/* --- 反馈与日志 --- */
 		case 'feedbackInfo':
 			// 日志目录与最近文件供反馈页展示：失败时用户据此手动提交。

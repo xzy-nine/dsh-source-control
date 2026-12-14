@@ -1,20 +1,38 @@
 /**
  * 事件流：把仓库写操作与结构变化推给所有面板。
  *
- * 推送不携带数据，接收方自行重读。
+ * 推送不携带数据，接收方自行重读。传输是 `ctx.connection` 的一条 Fetch 路由，响应体是 SSE 流；
+ * 帧格式与关闭语义由 `./http.ts` 的共享通道实现，连接断开由请求的 `signal` 反映。
  */
-import type http from 'node:http';
 import { logDebug, logInfo, logWarn } from '../logger.js';
-import { openEventStream, sendJson } from './http.js';
+import { jsonResponse, openSseStream, type SseChannel } from './http.js';
 
-/** 事件流连接的保活间隔（毫秒）。 */
-const EVENTS_HEARTBEAT_MS = 25000;
+/** 事件流的可配置面。 */
+export interface EventStreamPolicy {
+	/** 连接数上限：每个连接占一个响应流，不设上限时页面反复重连会累积。 */
+	readonly maxStreams: number;
+	/** 保活间隔（毫秒）。 */
+	readonly heartbeatMs: number;
+}
 
-/** 事件流连接数上限：每个连接占一个响应流，不设上限时页面反复重连会累积。 */
-const MAX_EVENT_STREAMS = 16;
+/** 当前生效的事件流策略；由 `registerGgRoutes` 在注册时写入。 */
+let policy: EventStreamPolicy = { maxStreams: 16, heartbeatMs: 25000 };
+
+/** setInterval 的延迟上限（毫秒）；更大的值被 Node 收敛成 1ms。 */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/**
+ * 设置事件流策略。
+ *
+ * @param next - 策略。
+ */
+export function setEventStreamPolicy(next: EventStreamPolicy): void {
+	// 超出定时器上限的间隔会让保活退化成每毫秒一次写。
+	policy = { maxStreams: next.maxStreams, heartbeatMs: Math.min(next.heartbeatMs, MAX_TIMER_DELAY_MS) };
+}
 
 /** 当前打开的事件流连接。 */
-const eventStreams = new Set<http.ServerResponse>();
+const eventStreams = new Set<SseChannel>();
 
 /**
  * 向所有事件流连接推送一条仓库变更。
@@ -51,58 +69,52 @@ function broadcastEvent(event: string, repo: string): void {
 	const suffix = receivers === 0 ? '（当前没有面板在监听，事件已丢弃）' : `（推送给 ${String(receivers)} 个面板）`;
 	if (event === 'repository-tree') logInfo('watcher', `仓库结构已变化，通知面板重扫仓库树：${repo}${suffix}`);
 	else logInfo('repo', `仓库已被写入，通知面板刷新工作区与提交图：${repo}${suffix}`);
-	const frame = `event: ${event}\ndata: ${JSON.stringify({ repo })}\n\n`;
-	for (const stream of eventStreams) {
-		try {
-			stream.write(frame);
-		} catch {
-			/* 连接已断开时由 close 事件清理 */
-		}
-	}
+	for (const stream of eventStreams) stream.write(event, { repo });
 }
 
 /**
- * 处理一条事件流连接。
+ * 处理一条事件流请求，返回 SSE 响应。
  *
  * 通道只做一件事：把本进程里任何**成功**的仓库写操作推给所有面板，让别的会话、别的工作区与
  * 外部进程造成的改动也能即时反映。推送不携带数据，接收方自行重读。
  *
- * @param req - 请求。
- * @param res - 响应。
- * @returns 无。
+ * @param request - Fetch 请求；`signal` 在连接断开时中止。
+ * @returns SSE 响应。
  */
-function handleEvents(req: http.IncomingMessage, res: http.ServerResponse): void {
-	if (eventStreams.size >= MAX_EVENT_STREAMS) {
-		logWarn('api', `事件流连接数已达上限 ${String(MAX_EVENT_STREAMS)} 条，拒绝新连接`);
-		sendJson(res, 503, { error: '事件流连接数已达上限' });
-		return;
+function handleEvents(request: Request): Response {
+	if (eventStreams.size >= policy.maxStreams) {
+		logWarn('api', `事件流连接数已达上限 ${String(policy.maxStreams)} 条，拒绝新连接`);
+		return jsonResponse(503, { error: '事件流连接数已达上限' });
 	}
-	openEventStream(res);
-	res.write(': connected\n\n');
-	eventStreams.add(res);
-	logDebug('api', `面板已连接事件流，当前共 ${String(eventStreams.size)} 条连接`);
-	const heartbeat = setInterval(() => {
-		try {
-			res.write(': ping\n\n');
-		} catch {
-			/* 写失败由 close 事件清理 */
-		}
-	}, EVENTS_HEARTBEAT_MS);
-	// 保活不应阻止宿主退出。
-	if (typeof heartbeat.unref === 'function') heartbeat.unref();
 	/*
-	 * `req` 与 `res` 的 close 都会触发，且同一次断开两者都会发；不幂等的话一条断开会被记两遍。
+	 * 释放这条连接：停保活、移除中止监听、关闭通道并释放名额。请求中止与响应体被取消是
+	 * 两条独立的断开路径，共用这一处清理，重复调用无副作用。
 	 */
-	let closed = false;
-	const close = (): void => {
-		if (closed) return;
-		closed = true;
-		clearInterval(heartbeat);
-		eventStreams.delete(res);
-		logDebug('api', `面板已断开事件流，当前还剩 ${String(eventStreams.size)} 条连接`);
-	};
-	req.on('close', close);
-	res.on('close', close);
+	let release = (): void => { /* 通道尚未打开 */ };
+	/** 请求中止时释放整条连接。 */
+	const onAbort = (): void => { release(); };
+	const { response } = openSseStream(
+		(opened) => {
+			eventStreams.add(opened);
+			logDebug('api', `面板已连接事件流，当前共 ${String(eventStreams.size)} 条连接`);
+			opened.comment('connected');
+			let heartbeat: ReturnType<typeof setInterval> | undefined = setInterval(() => { opened.comment('ping'); }, policy.heartbeatMs);
+			// 保活不应阻止宿主退出。
+			if (typeof heartbeat.unref === 'function') heartbeat.unref();
+			release = () => {
+				if (heartbeat === undefined) return;
+				clearInterval(heartbeat);
+				heartbeat = undefined;
+				request.signal.removeEventListener('abort', onAbort);
+				opened.close();
+				eventStreams.delete(opened);
+				logDebug('api', `面板已断开事件流，当前还剩 ${String(eventStreams.size)} 条连接`);
+			};
+			request.signal.addEventListener('abort', onAbort, { once: true });
+		},
+		() => { release(); },
+	);
+	return response;
 }
 
 export { broadcastRepositoryWrite, broadcastRepositoryTree, handleEvents };

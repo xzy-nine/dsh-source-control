@@ -10,12 +10,31 @@
  */
 import { logDebug } from './logger.js';
 import { errorText } from '../shared/error-text.js';
+import type { DebugChildren } from '../shared/debug-info.js';
 
-/** 子进程收集输出的默认内存上限（字节）；超出时按宿主约定保留尾部并标记截断。 */
-const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** 子进程收集输出的内存上限（字节）；超出时按宿主约定保留尾部并标记截断。由插件配置写入。 */
+let maxOutputBytes = 64 * 1024 * 1024;
 
-/** 终止受管进程范围前留给它的宽限毫秒数。 */
-const TERMINATE_GRACE_MS = 3000;
+/** 终止受管进程范围前留给它的宽限毫秒数。由插件配置写入。 */
+let terminateGraceMs = 3000;
+
+/** 宿主能力的可配置面。 */
+export interface HostRuntimePolicy {
+	/** 子进程收集输出的内存上限（字节）。 */
+	readonly maxOutputBytes: number;
+	/** 终止受管进程范围前的宽限毫秒数。 */
+	readonly terminateGraceMs: number;
+}
+
+/**
+ * 设置宿主能力的策略。
+ *
+ * @param policy - 策略。
+ */
+export function setHostRuntimePolicy(policy: HostRuntimePolicy): void {
+	maxOutputBytes = policy.maxOutputBytes;
+	terminateGraceMs = policy.terminateGraceMs;
+}
 
 /** 文件系统目标的最小面：身份不透明，只用 `displayPath` 展示。 */
 export interface FsTargetLike {
@@ -84,6 +103,23 @@ export interface CollectResult {
 let installedFs: FsLike | undefined;
 let installedSubprocess: SubprocessLike | undefined;
 
+/**
+ * 在跑的子进程记账：命令名与启动时刻。
+ *
+ * 只登记计数与时刻，不存句柄：运行态展示读它，终止仍走 {@link liveHandles}，两者各管一件事。
+ */
+const runningByCommand = new Map<string, number>();
+/**
+ * 在跑子进程的启动时刻，键为启动身份。
+ *
+ * 进程退出顺序与启动顺序无关，收尾按身份删除自己那一条：先进先出会让仍在运行的进程
+ * 丢掉启动时刻，「最长已持续」随之偏小。
+ */
+const runningStartTimes = new Map<number, number>();
+
+/** 下一次进程启动的身份；进程内单调递增。 */
+let nextStartId = 1;
+
 /** 在跑的受管子进程；宿主退出时逐个终止。 */
 const liveHandles = new Set<{ terminate(): void }>();
 
@@ -147,15 +183,14 @@ export function shareCancellable(aliasKey: string, primaryKey: string): boolean 
  *
  * 服务缺失时抛错：插件没有原生回退，缺一项就无法读取仓库或运行 git，早失败比晚失败好定位。
  *
- * @param read - 按服务名取宿主服务。
+ * @param fs - `ctx.fs`。
+ * @param subprocess - `ctx.subprocess`。
  * @returns 无。
  */
-export function installHostCapabilities(read: (name: string) => unknown): void {
-	const fs = read('fs') as FsLike | undefined;
+export function installHostCapabilities(fs: FsLike | undefined, subprocess: SubprocessLike | undefined): void {
 	if (typeof fs?.resolve !== 'function' || typeof fs.watch !== 'function') {
 		throw new Error('source-control 需要 ctx.fs：文件读取与目录监视都经它进行，没有原生回退');
 	}
-	const subprocess = read('subprocess') as SubprocessLike | undefined;
 	if (typeof subprocess?.spawn !== 'function') {
 		throw new Error('source-control 需要 ctx.subprocess：git 与 gh 都在受管进程范围里运行，没有原生回退');
 	}
@@ -236,6 +271,39 @@ export function terminateAllChildren(): void {
 		}
 	}
 	liveHandles.clear();
+	runningByCommand.clear();
+	runningStartTimes.clear();
+}
+
+/**
+ * 记一次子进程结束。
+ *
+ * @param command - 命令名。
+ * @param startId - 该次启动的身份，与登记时一致。
+ */
+function releaseRunningCount(command: string, startId: number): void {
+	const count = runningByCommand.get(command);
+	if (count !== undefined) {
+		if (count <= 1) runningByCommand.delete(command);
+		else runningByCommand.set(command, count - 1);
+	}
+	runningStartTimes.delete(startId);
+}
+
+/**
+ * 读取子进程运行态。
+ *
+ * @returns 在跑总数、分组计数与最长时长。
+ */
+export function childRuntimeStats(): DebugChildren {
+	const groups = [...runningByCommand].map(([command, count]) => ({ command, count }));
+	groups.sort((a, b) => b.count - a.count || a.command.localeCompare(b.command));
+	const earliest = runningStartTimes.size === 0 ? null : Math.min(...runningStartTimes.values());
+	return {
+		total: groups.reduce((sum, group) => sum + group.count, 0),
+		groups,
+		longestMs: earliest === null ? null : Date.now() - earliest,
+	};
 }
 
 /**
@@ -261,7 +329,7 @@ function failedResult(error: unknown): CollectResult {
  */
 export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 	const subprocess = requireSubprocess();
-	const collect = (): { maxBytes: number } => ({ maxBytes: DEFAULT_MAX_OUTPUT_BYTES });
+	const collect = (): { maxBytes: number } => ({ maxBytes: maxOutputBytes });
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	/* 超时后由中止信号结束受管范围；结果按子进程实际退出状态给出，文案在下面按中止原因替换。 */
@@ -289,7 +357,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 				stdout: collect(),
 				stderr: collect(),
 			},
-			graceMs: TERMINATE_GRACE_MS,
+			graceMs: terminateGraceMs,
 			signal: controller.signal,
 			env: spec.env,
 		});
@@ -298,6 +366,9 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 		return failedResult(error);
 	}
 	liveHandles.add(handle);
+	runningByCommand.set(spec.command, (runningByCommand.get(spec.command) ?? 0) + 1);
+	const startId = nextStartId++;
+	runningStartTimes.set(startId, Date.now());
 	let registered: Set<{ terminate(): void }> | undefined;
 	if (spec.cancelKey !== undefined) {
 		registered = cancellable.get(spec.cancelKey);
@@ -322,7 +393,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 		if (stdout.lossy || stderr.lossy) {
 			return {
 				code: -1, stdout: stdout.text,
-				stderr: `${spec.command} 输出超过 ${String(DEFAULT_MAX_OUTPUT_BYTES)} 字节上限，结果不可用`,
+				stderr: `${spec.command} 输出超过 ${String(maxOutputBytes)} 字节上限，结果不可用`,
 			};
 		}
 		return { code: outcome.exitCode ?? -1, stdout: stdout.text, stderr: stderr.text };
@@ -332,6 +403,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 		if (timer !== undefined) clearTimeout(timer);
 		external?.removeEventListener('abort', onExternalAbort);
 		liveHandles.delete(handle);
+		releaseRunningCount(spec.command, startId);
 		if (registered !== undefined) {
 			registered.delete(handle);
 			if (registered.size === 0) {

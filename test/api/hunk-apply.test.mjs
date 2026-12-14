@@ -5,6 +5,7 @@
  * 零上下文切块的两个可观察后果——块的范围等于改动范围，且单独重放一块只把那一处写进索引。
  */
 import test from 'node:test';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -35,33 +36,10 @@ function makeRepo() {
  * @returns 发消息的函数。
  */
 async function makeCaller(repo) {
-	const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-	const routes = new Map();
-	registerGgRoutes({
-		register(spec) {
-			routes.set(spec.path, spec.handler);
-			return () => {};
-		},
-	});
-	const handler = routes.get('/dsh-source-control/gg/api');
-	return (message) => new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = {
-			writeHead() {},
-			end(text) {
-				try { resolve(JSON.parse(text)); } catch { reject(new Error(`非 JSON 响应：${String(text).slice(0, 200)}`)); }
-			},
-		};
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
+	const fake = fakeConnection();
+	registerGgRoutes(fake.connection);
+	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
 }
 
 /** 一份 20 行的文件，改第 3、4、15 行（三处改动、两段相隔较远）。 */

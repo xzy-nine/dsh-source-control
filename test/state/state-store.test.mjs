@@ -241,15 +241,123 @@ test('readSnapshot：v2 文档首次读取自动导入', async () => {
 	assert.equal(snap.workspaces['e:/githubcode'].repos.length, 1);
 });
 
-test('openStateStore：宿主未装载 storageDomain 时回退旧文件', async () => {
+test('openStateStore：宿主未装载 storageDomain 时装载失败', async () => {
 	const { mod } = await freshState(JSON.stringify({
 		schemaVersion: 3, settings: { z: 3 }, layout: null, refFilters: {}, workspaces: {}, drafts: null,
 	}));
 	mod.resetStateCache();
-	assert.equal(await mod.openStateStore(undefined), false);
+	await assert.rejects(() => mod.openStateStore(undefined), /storageDomain/);
 	assert.equal(mod.stateDomainReady(), false);
 	assert.match(mod.stateDomainFailure() ?? '', /storageDomain/);
-	assert.deepEqual(mod.readSnapshot().settings, { z: 3 }, '回退时仍读旧文件');
+});
+
+test('openStateStore：域打开失败时抛错而不是回退文件', async () => {
+	const { mod } = await freshState(JSON.stringify({
+		schemaVersion: 3, settings: { z: 3 }, layout: null, refFilters: {}, workspaces: {}, drafts: null,
+	}));
+	mod.resetStateCache();
+	const broken = { open: async () => { throw new Error('disk full'); } };
+	await assert.rejects(() => mod.openStateStore(broken), /disk full/);
+	assert.equal(mod.stateDomainReady(), false);
+});
+
+test('closeStateStore：关闭句柄，卸载后可以重新打开同名域', async () => {
+	const { mod } = await freshState(JSON.stringify({
+		schemaVersion: 3, settings: null, layout: null, refFilters: {}, workspaces: {}, drafts: null,
+	}));
+	mod.resetStateCache();
+	// 模拟真实 facility：同名域同时只能开一个，关掉才放行。
+	let openName = null;
+	let closed = 0;
+	const facility = {
+		open: async () => {
+			if (openName !== null) throw new Error(`domain '${openName}' is already open`);
+			openName = 'source_control';
+			return {
+				global: { get: () => ({ writtenAt: 1, settings: null, layout: null, refFilters: {}, workspaces: {}, drafts: null }), set: async () => {} },
+				close: async () => { closed += 1; openName = null; },
+			};
+		},
+	};
+	await mod.openStateStore(facility);
+	assert.equal(mod.stateDomainReady(), true);
+	await mod.closeStateStore();
+	assert.equal(closed, 1, '关闭交给域句柄');
+	assert.equal(mod.stateDomainReady(), false);
+	// 关掉之后再开同名域不应撞 already-open。
+	await mod.openStateStore(facility);
+	assert.equal(mod.stateDomainReady(), true);
+	await mod.closeStateStore();
+});
+
+test('openStateStore：同名域已被占用时接管已有句柄', async () => {
+	const { mod } = await freshState();
+	mod.resetStateCache();
+	// 模拟上一轮装载没关就重载：open 抛 already-open，get 能拿到那个句柄。
+	const existing = {
+		global: { get: () => ({ writtenAt: 5, settings: { adopted: true }, layout: null, refFilters: {}, workspaces: {}, drafts: null }), set: async () => {} },
+		close: async () => {},
+	};
+	const facility = {
+		open: async () => { throw new Error("domain 'source_control' is already open"); },
+		get: (name) => (name === 'source_control' ? existing : undefined),
+	};
+	await mod.openStateStore(facility);
+	assert.equal(mod.stateDomainReady(), true);
+	assert.deepEqual(mod.readSnapshot().settings, { adopted: true }, '接管后读到同一份域');
+	await mod.closeStateStore();
+});
+
+test('openStateStore：设施方法以原 facility 为接收者调用', async () => {
+	const { mod } = await freshState();
+	mod.resetStateCache();
+	// 回归：曾把 open/get 拆出来单独调用，丢 this 后 get 读到 undefined 并炸在 .get 上。
+	const facility = {
+		table: new Map(),
+		async open() {
+			const self = this;
+			if (!(self.table instanceof Map)) throw new Error('open 丢了 this');
+			return {
+				global: { get: () => ({ writtenAt: 1, settings: null, layout: null, refFilters: {}, workspaces: {}, drafts: null }), set: async () => {} },
+				close: async () => {},
+			};
+		},
+	};
+	await mod.openStateStore(facility);
+	assert.equal(mod.stateDomainReady(), true);
+	await mod.closeStateStore();
+});
+
+test('openStateStore：打开期间被关闭时丢弃句柄，不发布状态', async () => {
+	const { mod } = await freshState();
+	mod.resetStateCache();
+	// 会话表读取挂住打开流程：关闭在 open 返回之前发生。
+	let releaseList;
+	const listPending = new Promise((resolve) => { releaseList = resolve; });
+	let closed = 0;
+	const facility = {
+		open: async () => ({
+			global: { get: () => ({ writtenAt: 0 }), set: async () => {} },
+			close: async () => { closed += 1; },
+		}),
+	};
+	const persistence = { list: async () => { await listPending; return []; } };
+	const opening = mod.openStateStore(facility, () => persistence);
+	// 让 open 走到读会话表那一步再关闭。
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	await mod.closeStateStore();
+	releaseList();
+	await opening;
+	assert.equal(closed, 1, '过期的打开取得的句柄被关闭');
+	assert.equal(mod.stateDomainReady(), false, '关闭后不再发布域状态');
+});
+
+test('closeStateStore：未打开时是空操作，且可重复调用', async () => {
+	const { mod } = await freshState();
+	mod.resetStateCache();
+	await mod.closeStateStore();
+	await mod.closeStateStore();
+	assert.equal(mod.stateDomainReady(), false);
 });
 
 test('openStateStore：接上 storage domain 后读域里的文档', async () => {
@@ -262,7 +370,7 @@ test('openStateStore：接上 storage domain 后读域里的文档', async () =>
 	const fakeDomain = {
 		open: async () => ({ global: { get: () => stored, set: async (value) => { written = value; } } }),
 	};
-	assert.equal(await mod.openStateStore(fakeDomain), true);
+	await mod.openStateStore(fakeDomain);
 	assert.equal(mod.stateDomainReady(), true);
 	assert.deepEqual(mod.readSnapshot().settings, { fromDomain: 1 }, '域里的文档优先于旧文件');
 	mod.writeSettings({ changed: true });
@@ -287,7 +395,7 @@ test('openStateStore：旧版 v2 会话键经 sessionPersistence 的 header 还�
 			{ header: { cwd: 'E:/GitHubCode/other' } },
 		],
 	};
-	assert.equal(await mod.openStateStore(fakeDomain, () => fakePersistence), true);
+	await mod.openStateStore(fakeDomain, () => fakePersistence);
 	const ws = mod.readSnapshot().workspaces['e:/githubcode'];
 	assert.ok(ws !== undefined, '会话 header 的 cwd 还原成工作区根');
 	assert.equal(ws.selectedRepo, 'e:/githubcode/repo');
@@ -307,7 +415,7 @@ test('openStateStore：sessionPersistence 缺失或列表失败时丢弃会话�
 		const fakeDomain = {
 			open: async () => ({ global: { get: () => ({ writtenAt: 0 }), set: async () => {} } }),
 		};
-		assert.equal(await mod.openStateStore(fakeDomain, probe), true);
+		await mod.openStateStore(fakeDomain, probe);
 		const ws = mod.readSnapshot().workspaces['e:/githubcode'];
 		assert.ok(ws !== undefined, '仓库位置仍在');
 		assert.equal(ws.selectedRepo, null, '无法还原的会话条目丢弃');

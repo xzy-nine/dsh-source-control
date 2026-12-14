@@ -8,4 +8,4 @@ export interface UserDetails {
 }
 
 /** 设置页签。 */
-export type SettingsTab = 'repo' | 'global' | 'feedback';
+export type SettingsTab = 'repo' | 'global' | 'feedback' | 'debug';

@@ -4,41 +4,18 @@
  * 用法：node scripts/bench-refresh.mjs [仓库路径] [轮数]
  * 依赖宿主产物 lib/src/source-control/routes.js。
  */
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { benchConnection } from './bench-connection.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-if (!existsSync(routesPath)) {
-	console.error('未找到宿主产物，请先 pnpm build:host');
-	process.exit(1);
-}
 const repo = process.argv[2] ?? process.cwd();
 const rounds = Math.max(1, Number.parseInt(process.argv[3] ?? '5', 10));
 /** 采样间隔：大于宿主只读结果缓存的 200ms TTL。 */
 const COOLDOWN_MS = 300;
 
-const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-const routes = new Map();
-registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } });
-const handler = routes.get('/dsh-source-control/gg/api');
+const { call: send } = await benchConnection();
 
-/** 经真实路由发一条命令。 */
+/** 经真实路由发一条命令；命令与仓库一并下发。 */
 function call(message) {
-	return new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = { writeHead() {}, end(text) { try { resolve(JSON.parse(text)); } catch (error) { reject(error); } } };
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	return send({ repo, ...message });
 }
 async function ms(fn) {
 	const started = process.hrtime.bigint();

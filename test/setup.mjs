@@ -152,7 +152,7 @@ try {
 	const fixture = await import(pathToFileURL(join(root, 'test', 'host-fixture.mjs')).href);
 	const fs = fixture.nodeBackedFs();
 	const subprocess = fixture.nodeBackedSubprocess();
-	runtime.installHostCapabilities((name) => (name === 'fs' ? fs : name === 'subprocess' ? subprocess : undefined));
+	runtime.installHostCapabilities(fs, subprocess);
 } catch {
 	// 产物尚未构建时（例如只跑单个客户端测试）没有能力面可装，被测代码会自己报缺服务。
 }

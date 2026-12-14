@@ -1,14 +1,8 @@
 /**
  * AI 模型目录、流式提交信息生成与翻译。
  */
-import { callApi, postJson } from './http.ts';
+import { AI_COMMIT_PATH, AI_MODELS_PATH, callApi, routeUrl } from './http.ts';
 import { readStreamText } from './stream.ts';
-
-/** AI 模型目录端点。 */
-const AI_MODELS_PATH = '/dsh-source-control/gg/ai-models';
-
-/** AI 提交生成端点。 */
-const AI_COMMIT_PATH = '/dsh-source-control/gg/ai-commit';
 
 /** AI 模型目录。 */
 export interface AiModelCatalog {
@@ -23,7 +17,7 @@ export interface AiModelCatalog {
  * @returns 供应商列表、每供应商的模型 id 与兜底模型。
  */
 export async function fetchAiModels(): Promise<AiModelCatalog> {
-	const res = await fetch(AI_MODELS_PATH, { method: 'GET' });
+	const res = await fetch(routeUrl(AI_MODELS_PATH), { method: 'GET' });
 	if (!res.ok) throw new Error(`宿主返回 ${res.status}`);
 	return await res.json() as AiModelCatalog;
 }
@@ -86,7 +80,12 @@ export async function generateCommitMessage(
 	cwd: string, provider: string, model: string, rules: string,
 	handlers: CommitMessageHandlers, amend = false, language = '',
 ): Promise<void> {
-	const res = await postJson(AI_COMMIT_PATH, { repo: cwd, provider, model, rules, amend, language }, handlers.signal);
+	const res = await fetch(routeUrl(AI_COMMIT_PATH), {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ repo: cwd, provider, model, rules, amend, language }),
+		signal: handlers.signal,
+	});
 	if (!res.ok) {
 		const json = await res.json().catch(() => ({})) as { error?: string };
 		throw new Error(json.error || `宿主返回 ${res.status}`);

@@ -119,6 +119,112 @@ test('写满字符上限时另起一份文件，记录一条不丢', async () =>
 	assert.ok(lines >= written, `记录应全部保留（写入 ${String(written)} 次，落盘 ${String(lines)} 行）`);
 });
 
+test('单条记录超过上限时按段写入：每份文件不越限，正文一条不丢', async () => {
+	const { module } = await freshLogger();
+	// 上限调到合法区间下界：一条普通长度的记录就能越限。
+	module.initLog({ level: 'I', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 1024 });
+	const message = 'q'.repeat(5000);
+	module.logInfo('big', message);
+	module.flushSync();
+	const dir = dirname(module.currentLogFile());
+	const texts = readdirSync(dir).filter((name) => name.endsWith('.log'))
+		.map((name) => [name, readFileSync(join(dir, name), 'utf8')]);
+	assert.ok(texts.length > 1, '越限的记录应分成多份文件');
+	for (const [name, text] of texts) {
+		assert.ok(text.length <= 1024, `${name} 不应越过配置上限（${String(text.length)} 字符）`);
+	}
+	const total = texts.map(([, text]) => text).join('').split('').filter((char) => char === 'q').length;
+	assert.equal(total, message.length, '正文按原样保留，未被截断或丢弃');
+});
+
+test('多行消息保留空行与末尾换行，长标签截断后仍落在上限内', async () => {
+	const { module } = await freshLogger();
+	module.initLog({ level: 'I', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 1024 });
+	module.logInfo('t', 'a\n\nb\n');
+	module.flushSync();
+	const raw = readFileSync(module.currentLogFile(), 'utf8');
+	assert.ok(raw.endsWith('\n'));
+	const multi = raw.slice(0, -1).split('\n');
+	assert.equal(multi.length, 4, '空行与末尾换行各生成一条记录');
+	assert.equal(multi.filter((line) => line.endsWith(' I t: ')).length, 2, '两条空记录带记录头');
+	module.initLog({ level: 'I', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 1024 });
+	module.logInfo('big', 'x'.repeat(8000));
+	module.logInfo('T'.repeat(60_000), 'body');
+	module.flushSync();
+	const dir = dirname(module.currentLogFile());
+	for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.log'))) {
+		const text = readFileSync(join(dir, name), 'utf8');
+		assert.ok(text.length <= 1024, `${name} 不应越过配置上限（${String(text.length)} 字符）`);
+	}
+	const all = readdirSync(dir).filter((entry) => entry.endsWith('.log')).map((entry) => readFileSync(join(dir, entry), 'utf8')).join('');
+	assert.ok(all.includes('…'), '超长标签截断后带省略号');
+	assert.equal(all.split('T'.repeat(64)).length - 1, 0, '文件里不出现超长标签');
+});
+
+test('无效时间戳回退当前时间，长消息分片仍然结束', async () => {
+	const { module } = await freshLogger();
+	module.initLog({ level: 'I', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 1024 });
+	module.log('I', 'client', 'x'.repeat(5000), new Date(1e20));
+	module.writeRecord('I', 'client', 'y'.repeat(1000), new Date(1e20));
+	module.flushSync();
+	const dir = dirname(module.currentLogFile());
+	const files = readdirSync(dir).filter((name) => name.endsWith('.log'));
+	for (const name of files) {
+		assert.match(name, /^\d{8}-\d{6}\.log$/, '文件名使用有效日期');
+		const text = readFileSync(join(dir, name), 'utf8');
+		assert.ok(text.length <= 1024, `${name} 不应越过配置上限（${String(text.length)} 字符）`);
+	}
+	const all = files.map((name) => readFileSync(join(dir, name), 'utf8')).join('');
+	assert.equal(all.split('').filter((char) => char === 'x').length, 5000);
+	assert.equal(all.split('').filter((char) => char === 'y').length, 1000);
+});
+
+test('复用已有文件时读取字符数，分片跳过已占用文件名', async () => {
+	const { home, module } = await freshLogger();
+	const { dayFolderName, logFileName } = await import('../../lib/src/source-control/log-retention.js');
+	const when = new Date(2026, 11, 14, 12, 0, 0);
+	const dir = join(home, 'logs', dayFolderName(when));
+	mkdirSync(dir, { recursive: true });
+	const existing = join(dir, logFileName(when));
+	writeFileSync(existing, 'z'.repeat(59_000), 'utf8');
+	const occupied = join(dir, logFileName(new Date(when.getTime() + 1000)));
+	writeFileSync(occupied, 'keep', 'utf8');
+	module.resetLogStateForTests();
+	module.writeRecord('I', 'test', 'x'.repeat(5000), when);
+	module.flushSync();
+	const names = readdirSync(dir).filter((name) => name.endsWith('.log')).sort();
+	for (const name of names) {
+		const text = readFileSync(join(dir, name), 'utf8');
+		assert.ok(text.length <= 60000, `${name} 不应越过上限（${String(text.length)} 字符）`);
+	}
+	assert.equal(readFileSync(occupied, 'utf8'), 'keep', '已占用文件不被分片目标覆盖或追加');
+	const all = names.map((name) => readFileSync(join(dir, name), 'utf8')).join('');
+	assert.equal(all.split('').filter((char) => char === 'x').length, 5000);
+});
+
+test('同秒已有文件余量不足时另选未占用文件名', async () => {
+	const { home, module } = await freshLogger();
+	const { dayFolderName, logFileName } = await import('../../lib/src/source-control/log-retention.js');
+	const when = new Date(2026, 11, 15, 8, 0, 0);
+	const dir = join(home, 'logs', dayFolderName(when));
+	mkdirSync(dir, { recursive: true });
+	const full = join(dir, logFileName(when));
+	writeFileSync(full, 'z'.repeat(59_950), 'utf8');
+	const occupied = join(dir, logFileName(new Date(when.getTime() + 1000)));
+	writeFileSync(occupied, 'keep', 'utf8');
+	module.resetLogStateForTests();
+	module.writeRecord('I', 'test', 'x'.repeat(100), when);
+	module.flushSync();
+	assert.equal(readFileSync(full, 'utf8'), 'z'.repeat(59_950), '余量不足的已有文件不被追加');
+	assert.equal(readFileSync(occupied, 'utf8'), 'keep', '已占用文件名不被使用');
+	const current = module.currentLogFile();
+	assert.notEqual(current, full);
+	assert.notEqual(current, occupied);
+	const text = readFileSync(current, 'utf8');
+	assert.ok(text.length <= 60000);
+	assert.ok(text.includes('x'.repeat(100)));
+});
+
 test('启动清理清空反馈暂存目录', async () => {
 	const { home, module } = await freshLogger();
 	const outbox = join(home, 'logs', 'outbox');

@@ -17,7 +17,7 @@ import { serial, tempPath } from '../harness.mjs';
 const runtime = await importHostModule('source-control/host-runtime.js');
 const {
 	installHostCapabilities, resetHostCapabilities,
-	runCollect, terminateAllChildren, readTextAt, statAt, listDirAt, probePathAt, watchDirAt,
+	runCollect, terminateAllChildren, readTextAt, statAt, listDirAt, probePathAt, watchDirAt, childRuntimeStats,
 } = runtime;
 
 /**
@@ -97,7 +97,7 @@ function fakeFs() {
 serial('缺 ctx.fs 时装载即失败', () => {
 	resetHostCapabilities();
 	assert.throws(
-		() => installHostCapabilities((name) => (name === 'subprocess' ? fakeSubprocess().service : undefined)),
+		() => installHostCapabilities(undefined, fakeSubprocess().service),
 		/需要 ctx\.fs/,
 		'没有文件系统服务必须报错，不能静默降级',
 	);
@@ -107,7 +107,7 @@ serial('缺 ctx.fs 时装载即失败', () => {
 serial('缺 ctx.subprocess 时装载即失败', () => {
 	resetHostCapabilities();
 	assert.throws(
-		() => installHostCapabilities((name) => (name === 'fs' ? fakeFs().service : undefined)),
+		() => installHostCapabilities(fakeFs().service, undefined),
 		/需要 ctx\.subprocess/,
 		'没有子进程服务必须报错，不能静默降级',
 	);
@@ -117,7 +117,7 @@ serial('缺 ctx.subprocess 时装载即失败', () => {
 serial('两项都装好后按 seam 契约下发 spawn', async () => {
 	const { service: sub, calls } = fakeSubprocess({ stdout: 'graph', exitCode: 0 });
 	const { service: fs } = fakeFs();
-	installHostCapabilities((name) => (name === 'fs' ? fs : name === 'subprocess' ? sub : undefined));
+	installHostCapabilities(fs, sub);
 	try {
 		const result = await runCollect({
 			command: 'git', args: ['log', '--oneline'], cwd: 'C:/repo', input: 'piped',
@@ -144,7 +144,7 @@ serial('两项都装好后按 seam 契约下发 spawn', async () => {
 
 serial('非零退出码原样给出', async () => {
 	const { service: sub } = fakeSubprocess({ exitCode: 128, stderr: 'fatal: not a git repository' });
-	installHostCapabilities((name) => (name === 'fs' ? fakeFs().service : name === 'subprocess' ? sub : undefined));
+	installHostCapabilities(fakeFs().service, sub);
 	try {
 		const result = await runCollect({ command: 'git', args: ['status'] });
 		assert.equal(result.code, 128);
@@ -157,7 +157,7 @@ serial('非零退出码原样给出', async () => {
 serial('输出被截断时按失败处理', async () => {
 	// git 的解析需要完整输出，截断的尾部会给出错误的提交图，因此不能当成功结果用。
 	const { service: sub } = fakeSubprocess({ stdout: 'tail-only', stdoutLossy: true });
-	installHostCapabilities((name) => (name === 'fs' ? fakeFs().service : name === 'subprocess' ? sub : undefined));
+	installHostCapabilities(fakeFs().service, sub);
 	try {
 		const result = await runCollect({ command: 'git', args: ['log'] });
 		assert.equal(result.code, -1);
@@ -171,7 +171,7 @@ serial('输出被截断时按失败处理', async () => {
 serial('spawn 同步抛错与 done 拒绝都收敛成退出码 -1', async () => {
 	const { service: fs } = fakeFs();
 	const throwing = { spawn: () => { throw new Error('no such executable'); } };
-	installHostCapabilities((name) => (name === 'fs' ? fs : name === 'subprocess' ? throwing : undefined));
+	installHostCapabilities(fs, throwing);
 	try {
 		const result = await runCollect({ command: 'nope', args: [] });
 		assert.equal(result.code, -1);
@@ -181,7 +181,7 @@ serial('spawn 同步抛错与 done 拒绝都收敛成退出码 -1', async () => 
 	}
 
 	const rejecting = fakeSubprocess({ reject: new Error('provider failed') });
-	installHostCapabilities((name) => (name === 'fs' ? fs : name === 'subprocess' ? rejecting.service : undefined));
+	installHostCapabilities(fs, rejecting.service);
 	try {
 		const result = await runCollect({ command: 'git', args: ['status'] });
 		assert.equal(result.code, -1);
@@ -202,7 +202,7 @@ serial('超时经 abort signal 结束受管范围', async () => {
 			});
 		},
 	});
-	installHostCapabilities((name) => (name === 'fs' ? fakeFs().service : name === 'subprocess' ? sub : undefined));
+	installHostCapabilities(fakeFs().service, sub);
 	try {
 		const result = await runCollect({ command: 'git', args: ['fetch'], timeoutMs: 20 });
 		assert.equal(result.code, -1);
@@ -216,7 +216,7 @@ serial('超时经 abort signal 结束受管范围', async () => {
 
 serial('终止按受管范围下发', async () => {
 	const { service: sub, terminated } = fakeSubprocess({ hang: true });
-	installHostCapabilities((name) => (name === 'fs' ? fakeFs().service : name === 'subprocess' ? sub : undefined));
+	installHostCapabilities(fakeFs().service, sub);
 	try {
 		// 起一个永不结束的受管范围：done 不 resolve，句柄留在登记表里。
 		void runCollect({ command: 'git', args: ['status'] });
@@ -228,9 +228,48 @@ serial('终止按受管范围下发', async () => {
 	}
 });
 
+serial('乱序退出时仍按各自启动时刻计算最长已持续', async () => {
+	// 先启动的 A 持续运行，后启动的 B 先退出：A 的启动时刻不得被 B 的退出带走。
+	const pending = [];
+	const service = {
+		spawn() {
+			let settle;
+			const done = new Promise((resolve) => { settle = resolve; });
+			pending.push({ done, settle });
+			return {
+				collected: {
+					stdout: { readFrom: () => ({ text: '', lossy: false }) },
+					stderr: { readFrom: () => ({ text: '', lossy: false }) },
+				},
+				done,
+				terminate: () => {},
+			};
+		},
+	};
+	installHostCapabilities(fakeFs().service, service);
+	try {
+		const first = runCollect({ command: 'git', args: ['status'] });
+		await new Promise((done) => setTimeout(done, 200));
+		const second = runCollect({ command: 'git', args: ['status'] });
+		await new Promise((done) => setTimeout(done, 100));
+		assert.equal(childRuntimeStats().total, 2);
+		// B 退出后只剩 A：最长已持续必须回落到 A 启动至今的时长，而不是 B 的。
+		pending[1].settle({ exitCode: 0, signal: null });
+		await second;
+		const after = childRuntimeStats();
+		assert.equal(after.total, 1);
+		assert.ok(after.longestMs !== null && after.longestMs >= 250, `最长已持续按先启动的 A 计算（实际 ${String(after.longestMs)}ms）`);
+		pending[0].settle({ exitCode: 0, signal: null });
+		await first;
+		assert.equal(childRuntimeStats().longestMs, null, '全部退出后没有在跑的进程');
+	} finally {
+		resetHostCapabilities();
+	}
+});
+
 serial('读取与监视都落到 ctx.fs', async () => {
 	const { service: fs, handles } = fakeFs();
-	installHostCapabilities((name) => (name === 'fs' ? fs : name === 'subprocess' ? fakeSubprocess().service : undefined));
+	installHostCapabilities(fs, fakeSubprocess().service);
 	const dir = tempPath('gg-runtime-fs-');
 	try {
 		writeFileSync(join(dir, 'a.txt'), 'hello');
@@ -263,7 +302,7 @@ serial('seam 的监视不提供名字与类型：回调据此给出 null', async
 			return async () => {};
 		},
 	};
-	installHostCapabilities((name) => (name === 'fs' ? withWatch : name === 'subprocess' ? fakeSubprocess().service : undefined));
+	installHostCapabilities(withWatch, fakeSubprocess().service);
 	try {
 		const controller = new AbortController();
 		const seen = [];

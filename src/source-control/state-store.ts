@@ -11,9 +11,9 @@
  * v1（平铺 entries + 顶层 repos）与 v3（\`schemaVersion: 3\`）文件仅作导入来源，经同一分类器
  * 还原成当前文档后写进域，源文件不修改也不删除。
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { errorText } from '../shared/error-text.js';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { defineDomain } from '@deepseek-ai/dsh-storage-domain';
 import { pluginHome } from './dsh-home.js';
@@ -105,6 +105,15 @@ const DOMAIN_SPEC = defineDomain({
 	tables: {},
 });
 
+/** 一个已打开状态域的最小面。 */
+interface DomainHandle {
+	readonly global: unknown;
+	close(): Promise<void>;
+}
+
+/** 已打开的域句柄；未打开时为 null。句柄归本插件所有，卸载时由 {@link closeStateStore} 关闭。 */
+let domainHandle: DomainHandle | null = null;
+
 /** 已打开的域全局句柄；未挂载 storage domain 时为 null。 */
 let domainGlobal: { get(): StateDocument; set(value: StateDocument): Promise<void> } | null = null;
 
@@ -113,6 +122,14 @@ let pendingWrites: Array<() => void> = [];
 
 /** 域打开失败时的说明；未尝试或成功时为 null。 */
 let domainFailure: string | null = null;
+
+/**
+ * 打开代次：每次开始打开与每次关闭各加一。
+ *
+ * 异步打开在每次等待后比对自己发起时的代次，不一致即说明有更新的打开或一次关闭已经发生，
+ * 此时取得的一切都要丢弃，已取得的句柄立即关闭。
+ */
+let openGeneration = 0;
 
 /** 内存态文档；首次读取时从域或旧文件载入。 */
 let stateDoc: StateDocument | null = null;
@@ -139,9 +156,7 @@ export function normalizePath(path: string | null | undefined): string {
 }
 
 /**
- * 回退状态文档路径。
- *
- * 导入时读；域不可用时作为回退写入，见 {@link writeLegacyFile}。
+ * 迁移来源状态文档路径，只在导入时读。
  *
  * @returns 绝对路径。
  */
@@ -158,27 +173,54 @@ function emptyDocument(): StateDocument {
 /**
  * 打开 storage domain 并载入文档。
  *
- * 域不可用（profile 未挂载 `storageDomain`、打开失败）时读写 `$DSH_HOME` 下的回退文件；
- * 该路径不提供域的结构校验与原子发布。调用方在宿主 `apply` 里等待本函数，之后访问器即可同步读。
+ * 域是唯一持久化路径：服务缺失或打开失败即抛错让装载失败，不回退到本地文件。调用方在宿主
+ * `apply` 里等待本函数，之后访问器即可同步读。
  *
- * @param storageDomain - `ctx.storageDomain`；缺失时为 undefined。
+ * @param storageDomain - `ctx.storageDomain`。
  * @param readSessionPersistence - 取 `ctx.sessionPersistence`；未装载时给 undefined。
- * @returns 是否已接上域。
+ * @returns 打开完成。
+ * @throws 域服务缺失或打开失败时。
  */
-export async function openStateStore(storageDomain: unknown, readSessionPersistence?: () => unknown): Promise<boolean> {
-	const facility = storageDomain as { open?: (spec: unknown) => Promise<{ global: { get(): unknown; set(value: unknown): Promise<void> } }> } | undefined;
-	if (typeof facility?.open !== 'function') {
-		// 静默：调用方可能在等域就位，逐次记日志会刷屏。
+export async function openStateStore(storageDomain: unknown, readSessionPersistence?: () => unknown): Promise<void> {
+	const generation = ++openGeneration;
+	const facility = storageDomain as {
+		open?: (spec: unknown) => Promise<DomainHandle>;
+		get?: (name: string) => DomainHandle | undefined;
+	} | undefined;
+	const open = facility?.open;
+	if (typeof open !== 'function') {
 		domainFailure = '宿主未装载 storageDomain';
-		return false;
+		throw new Error(`source-control 需要 ctx.storageDomain：状态文档没有回退路径（${domainFailure}）`);
 	}
 	try {
-		const domain = await facility.open(DOMAIN_SPEC);
-		const global = domain.global as unknown as { get(): StateDocument; set(value: StateDocument): Promise<void> };
+		/*
+		 * 两个方法都以原 facility 为接收者调用：拆开单独传会丢 this，facility.get 内部要读
+		 * 自己的表，丢 this 会得到 undefined。
+		 */
+		const domain = await openOrAdopt({
+			open: (spec) => open.call(facility, spec),
+			get: typeof facility?.get === 'function' ? (name) => facility.get?.call(facility, name) : undefined,
+		});
+		// 代次不符说明已有更新的打开或一次关闭：该句柄无人接管，关闭后退出。
+		if (generation !== openGeneration) {
+			await discardDomain(domain);
+			return;
+		}
+		const global = domain.global as { get(): StateDocument; set(value: StateDocument): Promise<void> };
 		const stored = coerceDocument(global.get());
 		// 域里从未写入过（writtenAt 为 0）时导入迁移来源文件，接过来历次版本的数据。
-		if (stored.writtenAt === 0) sessionCwds = await readSessionCwdMap(sessionHeaderReader(readSessionPersistence?.()));
+		const sessionMap = stored.writtenAt === 0
+			? await readSessionCwdMap(sessionHeaderReader(readSessionPersistence?.()))
+			: null;
+		// 代次不符时丢弃结果，不覆盖已关闭的状态。
+		if (generation !== openGeneration) {
+			await discardDomain(domain);
+			return;
+		}
+		if (sessionMap !== null) sessionCwds = sessionMap;
 		const imported = stored.writtenAt === 0 ? importLegacyFile() : null;
+		// 此处之后没有等待点：句柄登记与状态发布要么同时生效，要么都不发生。
+		domainHandle = domain;
 		domainGlobal = global;
 		stateDoc = imported ?? stored;
 		domainFailure = null;
@@ -189,17 +231,82 @@ export async function openStateStore(storageDomain: unknown, readSessionPersiste
 		logInfo('state', imported === null
 			? `状态文档已接入 storage domain（单元 ${DOMAIN_NAME}）`
 			: `旧版状态文档已导入 storage domain（单元 ${DOMAIN_NAME}）`);
-		return true;
 	} catch (error) {
 		domainFailure = errorText(error);
-		return false;
+		throw new Error(`source-control 无法打开状态存储域（${DOMAIN_NAME}）：${domainFailure}`);
 	}
 }
 
 /**
- * 读文档：优先域，其次迁移来源文件，都没有时给空文档。
+ * 丢弃一轮已经过期的打开所取得的句柄。
  *
- * v1/v2/v3 格式文件在此导入当前结构并写进域；源文件不改不删。
+ * 该句柄从未登记为当前句柄，因此只关闭，不动全局与文档状态，也不留失败说明。
+ *
+ * @param domain - 过期打开取得的句柄。
+ * @returns 关闭完成。
+ */
+async function discardDomain(domain: DomainHandle): Promise<void> {
+	try {
+		await domain.close();
+	} catch (error) {
+		logWarn('state', `过期的状态存储域句柄关闭失败：${errorText(error)}`);
+	}
+}
+
+/**
+ * 打开状态域；同名的域仍开着时接管它。
+ *
+ * 装载期打开失败会留下已开的域（预扫在 `apply` 返回后异步跑，失败时插件已装好），下一次
+ * 装载会撞 `already-open`。同名域只剩本插件会开，因此接管已有句柄比让整次装载失败更贴合
+ * 实际：句柄内容与重新打开读到的是同一份域。
+ *
+ * @param facility - `ctx.storageDomain`。
+ * @returns 域句柄。
+ * @throws 域既打不开也没有可接管的句柄时，抛打开时的原错误。
+ */
+async function openOrAdopt(facility: { open: (spec: unknown) => Promise<DomainHandle>; get?: (name: string) => DomainHandle | undefined }): Promise<DomainHandle> {
+	try {
+		return await facility.open(DOMAIN_SPEC);
+	} catch (error) {
+		const existing = facility.get?.(DOMAIN_NAME);
+		if (existing !== undefined) {
+			logWarn('state', `状态存储域已被本插件的上一轮装载占用，接管该句柄：${errorText(error)}`);
+			return existing;
+		}
+		throw error;
+	}
+}
+
+/**
+ * 关闭状态存储域。
+ *
+ * 句柄归本插件所有：宿主只在自己卸载时关闭仍开着的域，插件重载期间不关就会一直占着
+ * `source_control` 这个名字，下一次装载拿到 `already-open`。关闭是幂等的。
+ *
+ * @returns 关闭完成。
+ */
+export async function closeStateStore(): Promise<void> {
+	// 让尚未完成的打开失效：它们在每次等待后比对自己的代次。
+	openGeneration += 1;
+	const handle = domainHandle;
+	domainHandle = null;
+	domainGlobal = null;
+	stateDoc = null;
+	pendingWrites = [];
+	if (handle === null) return;
+	try {
+		await handle.close();
+		logInfo('state', `状态存储域已关闭（单元 ${DOMAIN_NAME}）`);
+	} catch (error) {
+		logWarn('state', `状态存储域关闭失败：${errorText(error)}`);
+	}
+}
+
+/**
+ * 读文档：域已打开时读域，否则读迁移来源文件，都没有时给空文档。
+ *
+ * 域打开前的读取只有迁移来源文件与空文档两种来源；域就绪后统一以域为准。
+ * v1/v2/v3 格式文件在此导入当前结构并写进域，源文件不改不删。
  *
  * @returns 文档。
  */
@@ -754,53 +861,12 @@ function mergeDrafts(base: { readonly commitMessages: Record<string, string> } |
 function save(next: StateDocument): void {
 	stateDoc = { ...next, writtenAt: Date.now() };
 	if (domainGlobal === null) {
-		// 域未就绪：写入进入队列，同时排一次回退文件写，防止进程退出丢失改动。
+		// 域尚未打开：写入进入队列，域就绪后统一落盘。
 		if (pendingWrites.length === 0) pendingWrites.push(() => { void persist(); });
-		scheduleLegacyWrite(stateDoc);
 		return;
 	}
 	void persist();
 }
-
-/** 回退文件写的合并窗口（毫秒）：拖动分界线会连续触发，逐次同步落盘会卡住主线程。 */
-const LEGACY_WRITE_COALESCE_MS = 250;
-
-/** 已排队的回退文件写；没有排队时为 null。 */
-let legacyWriteTimer: ReturnType<typeof setTimeout> | null = null;
-
-/**
- * 排一次回退文件写。
- *
- * 合并到一次异步写：域未就绪时每次选中、展开或拖动都会触发 {@link save}，同步
- * `JSON.stringify` 整份文档加 `writeFileSync` 会把这些交互变成可感知的卡顿。
- * 进程退出时由 {@link flushLegacyWrite} 补上最后一次。
- *
- * @param doc - 待写的文档。
- * @returns 无。
- */
-function scheduleLegacyWrite(doc: StateDocument): void {
-	if (legacyWriteTimer !== null) clearTimeout(legacyWriteTimer);
-	legacyWriteTimer = setTimeout(() => {
-		legacyWriteTimer = null;
-		writeLegacyFile(doc);
-	}, LEGACY_WRITE_COALESCE_MS);
-	if (typeof legacyWriteTimer.unref === 'function') legacyWriteTimer.unref();
-}
-
-/**
- * 立即写出排队的回退文件；没有排队时不做任何事。
- *
- * @returns 无。
- */
-export function flushLegacyWrite(): void {
-	if (legacyWriteTimer === null) return;
-	clearTimeout(legacyWriteTimer);
-	legacyWriteTimer = null;
-	if (stateDoc !== null) writeLegacyFile(stateDoc);
-}
-
-/* 合并窗口会推迟落盘：进程退出前补上最后一次，避免窗口内的改动丢失。 */
-process.once('exit', () => { flushLegacyWrite(); });
 
 /**
  * 把内存文档交给域落盘。
@@ -819,31 +885,9 @@ async function persist(): Promise<void> {
 }
 
 /**
- * 把文档写进迁移来源格式的回退文件。
- *
- * 回退文件在域不可用时写，域就绪时不写。写盘同步完成，调用方立即读回同一份文件时
- * 不必等一轮事件循环。
- *
- * @param doc - 文档。
- * @returns 无。
- */
-function writeLegacyFile(doc: StateDocument): void {
-	const path = legacyFilePath();
-	try {
-		mkdirSync(dirname(path), { recursive: true });
-		const tmp = path + '.tmp';
-		// 回退文件带 v3 结构版本，供兼容该版本的读取方使用。
-		writeFileSync(tmp, JSON.stringify({ schemaVersion: LEGACY_SCHEMA_VERSION, ...doc }, null, 2), 'utf8');
-		renameSync(tmp, path);
-	} catch (error) {
-		logWarn('state', `旧版状态文档写盘失败，本次改动只留在内存里：${path}：${errorText(error)}`);
-	}
-}
-
-/**
  * 域是否已接上。
  *
- * @returns 接上时为 true；回退到迁移来源格式的回退文件时为 false。
+ * @returns 接上时为 true。
  */
 export function stateDomainReady(): boolean {
 	return domainGlobal !== null;
@@ -1080,10 +1124,9 @@ export function readSnapshot(): {
  * @returns 无。
  */
 export function resetStateCache(): void {
-	// 排队的回退文件写要先落盘：重置会丢掉内存文档，未落盘的那一份就读不回来了。
-	flushLegacyWrite();
 	stateDoc = null;
 	legacyPath = null;
+	domainHandle = null;
 	domainGlobal = null;
 	domainFailure = null;
 	pendingWrites = [];

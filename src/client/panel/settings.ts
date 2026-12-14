@@ -7,6 +7,7 @@
 import React from 'react';
 import { Button, SegmentedTabs, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { FeedbackTab } from './feedback.ts';
+import { DebugTab } from './debug.ts';
 import type { SshStatusInfo } from '../api/index.ts';
 import type { Remote, Settings } from '../shared/types.ts';
 import { DATE_FORMAT_TYPE, ORDERING } from './settings-model.ts';
@@ -31,6 +32,7 @@ const PANEL_ID_OF: Readonly<Record<SettingsTab, string>> = {
 	repo: 'ggg-set-panel-repo',
 	global: 'ggg-set-panel-global',
 	feedback: 'ggg-set-panel-feedback',
+	debug: 'ggg-set-panel-debug',
 };
 
 /**
@@ -278,6 +280,7 @@ export function SettingsPanel({
 					{ value: 'repo', label: '仓库设置', id: 'ggg-set-tab-repo', panelId: 'ggg-set-panel-repo' },
 					{ value: 'global', label: '全局设置', id: 'ggg-set-tab-global', panelId: 'ggg-set-panel-global' },
 					{ value: 'feedback', label: '反馈', id: 'ggg-set-tab-feedback', panelId: 'ggg-set-panel-feedback' },
+					{ value: 'debug', label: '调试信息', id: 'ggg-set-tab-debug', panelId: 'ggg-set-panel-debug' },
 				],
 			}),
 			React.createElement('div', {
@@ -291,7 +294,9 @@ export function SettingsPanel({
 					? repoSections
 					: tab === 'global'
 						? [userSection('global'), ...generalSections]
-						: [React.createElement(FeedbackTab, { key: 'feedback', cwd, pluginVersion, onOpenFile, onRevealPath })]),
+						: tab === 'feedback'
+							? [React.createElement(FeedbackTab, { key: 'feedback', cwd, pluginVersion, onOpenFile, onRevealPath })]
+							: [React.createElement(DebugTab, { key: 'debug', cwd })]),
 			),
 		),
 	);

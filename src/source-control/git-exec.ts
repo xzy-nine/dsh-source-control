@@ -7,7 +7,8 @@
 import { cancellableKeys, runCollect, terminateAllChildren, terminateCancellable } from './host-runtime.js';
 import { countSpawnInScope, currentAbortSignal } from './api/refresh-scope.js';
 import { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt } from './submodule-failure.js';
-import { createLimiter } from './limiter.js';
+import { createLimiter, type LimiterStats } from './limiter.js';
+import type { DebugOperation } from '../shared/debug-info.js';
 import { logDebug, logInfo, logTrace, logWarn } from './logger.js';
 import { failureLogTail } from './log-format.js';
 import { errorText } from '../shared/error-text.js';
@@ -266,6 +267,19 @@ function noOperationMatches(repo: string | undefined, matches: (operation: GitOp
 		}
 	}
 	return true;
+}
+
+/**
+ * 读取在跑操作的快照。
+ *
+ * @returns 每条在跑操作的类别、只读标记与仓库。
+ */
+export function runningOperationInfos(): DebugOperation[] {
+	const out: DebugOperation[] = [];
+	for (const [repo, set] of runningOperations) {
+		for (const operation of set) out.push({ kind: operation.kind, readOnly: operation.readOnly, repo });
+	}
+	return out;
 }
 
 /**
@@ -568,6 +582,15 @@ const READ_CONCURRENCY = 8;
 
 /** 只读命令的全局闸门。 */
 const readGate = createLimiter(READ_CONCURRENCY);
+
+/**
+ * 只读命令闸门的当前占用与上限。
+ *
+ * @returns 上限、已占额度与排队数。
+ */
+export function readGateStats(): LimiterStats & { readonly limit: number } {
+	return { ...readGate.stats(), limit: READ_CONCURRENCY };
+}
 
 /**
  * 作废一个仓库的只读结果缓存。
