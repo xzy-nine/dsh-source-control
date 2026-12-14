@@ -60,7 +60,7 @@ export function dayFolderName(time: Date): string {
  * 一次启动对应的日志文件名：`YYYYMMDD-HHmmss.log`。
  *
  * 日期段与时刻段都定宽补零，因此按名称字典序排列即启动先后。
- * 同一秒内重启会落到同一个文件名，此时两次运行的记录追加进同一份文件。
+ * 同一秒内重启会落到同一个文件名；打开时读取已有字符数，余量不足则另取未占用的文件名。
  *
  * @param startup - 启动时间。
  * @returns 文件名。

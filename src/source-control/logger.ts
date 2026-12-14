@@ -8,7 +8,7 @@
  * 单份文件写到 `LOG_FILE_CHAR_LIMIT` 时在此刻分片另起一份，不丢弃记录。
  * 体积与保留期清理在写入前按当日与全部日文件夹各判一次，判据见 log-retention.ts。
  */
-import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pluginHome } from './dsh-home.js';
 import { formatLogLines, formatLogSegments, splitToWidth, type LogLevel } from './log-format.js';
@@ -105,7 +105,9 @@ export function currentLogFile(): string | null {
 }
 
 /**
- * 打开该次启动的日志文件：建立日文件夹、生成文件名并安装退出钩子。
+ * 打开该次启动的日志文件：建立日文件夹、选择文件名、恢复已有文件的字符计数并安装退出钩子。
+ *
+ * 已有文件仍有写入余量时沿用并读取其字符数；余量不足时取当前日文件夹中下一个未占用的秒位。
  *
  * @param now - 启动时间。
  */
@@ -113,8 +115,15 @@ function openFile(now: Date): void {
 	const dir = join(logRoot(), dayFolderName(now));
 	mkdirSync(dir, { recursive: true });
 	dayDir = dir;
-	filePath = join(dir, logFileName(now));
-	fileChars = 0;
+	const preferred = join(dir, logFileName(now));
+	const existing = existsSync(preferred) ? existingChars(preferred) : 0;
+	if (existing <= fileCharLimit - SPLIT_MARK_RESERVE) {
+		filePath = preferred;
+		fileChars = existing;
+	} else {
+		filePath = join(dir, logFileName(freeTimeAtOrAfter(now)));
+		fileChars = 0;
+	}
 	if (!exitHookInstalled) {
 		exitHookInstalled = true;
 		// 同步收尾：缓冲里剩下的行在进程退出前落盘。
@@ -178,10 +187,60 @@ function clipTag(tag: string): string {
 }
 
 /**
+ * 目标文件已有的字符数。
+ *
+ * @param path - 文件路径。
+ * @returns 字符数；读取失败时为无穷大，调用方据此另选文件名。
+ */
+function existingChars(path: string): number {
+	try {
+		return readFileSync(path, 'utf8').length;
+	} catch {
+		return Number.POSITIVE_INFINITY;
+	}
+}
+
+/**
+ * 当前日文件夹中某个时刻对应的日志文件路径。
+ *
+ * @param at - 文件名时刻。
+ * @returns 路径。
+ */
+function pathAt(at: Date): string {
+	return join(dayDir ?? logRoot(), logFileName(at));
+}
+
+/**
+ * 求一个不早于给定时刻、目标文件尚不存在的文件名时刻。
+ *
+ * @param start - 起始时刻。
+ * @param skipName - 需要跳过的文件名；省略时只按存在性判断。
+ * @returns 未占用文件名的时刻。
+ */
+function freeTimeAtOrAfter(start: Date, skipName = ''): Date {
+	let at = new Date(start.getTime());
+	for (;;) {
+		if (!Number.isFinite(at.getTime())) throw new RangeError('日志文件名时刻超出有效日期范围');
+		if (fileNameOf(pathAt(at)) !== skipName && !existsSync(pathAt(at))) return at;
+		at = new Date(at.getTime() + 1000);
+	}
+}
+
+/**
+ * 记录时刻：有效日期原样返回，缺失或无效时取当前时刻。
+ *
+ * @param time - 调用方给定的记录时刻。
+ * @returns 有效日期。
+ */
+function validLogTime(time?: Date): Date {
+	return time !== undefined && Number.isFinite(time.getTime()) ? time : new Date();
+}
+
+/**
  * 求一个不早于当前文件的启动时刻，用作新分片的文件名。
  *
  * 分片名只精确到秒，而一次写入可以连续分片；直接用写入时刻会得到与当前文件相同的名字，
- * 或者早于已顺延过的后一份文件。这里从 `max(当前文件的时刻, now)` 起找第一个名字不同的秒位。
+ * 或者早于已顺延过的后一份文件。这里从 `max(当前文件的时刻, now)` 起找第一个名字不同且未占用的秒位。
  *
  * @param from - 当前文件名，形如 `YYYYMMDD-HHmmss.log`。
  * @param now - 分片时刻。
@@ -195,9 +254,8 @@ function splitTimeAfter(from: string, now: Date): Date {
 			Number(match[1]), Number(match[2]) - 1, Number(match[3]),
 			Number(match[4]), Number(match[5]), Number(match[6]),
 		);
-	let at = current !== null && current.getTime() > now.getTime() ? current : new Date(now.getTime());
-	while (fileNameOf(join(dayDir ?? logRoot(), logFileName(at))) === from) at = new Date(at.getTime() + 1000);
-	return at;
+	const at = current !== null && current.getTime() > now.getTime() ? current : new Date(now.getTime());
+	return freeTimeAtOrAfter(at, from);
 }
 
 /**
@@ -208,7 +266,7 @@ function splitTimeAfter(from: string, now: Date): Date {
  *
  * 文件名沿用 `YYYYMMDD-HHmmss.log`，不含序号：写满 `LOG_FILE_CHAR_LIMIT` 至少需要
  * 数十分钟的真实记录，跨秒是常态。同一次写入连续分片、或同一秒内写满时，新文件名顺延到
- * 当前文件之后的秒位：文件名倒回旧文件会让「新文件」写回旧文件，上限就此失效。
+ * 当前文件之后未占用的秒位：文件名倒回旧文件会让「新文件」写回旧文件，上限就此失效。
  *
  * @param now - 分片时刻。
  */
@@ -254,11 +312,11 @@ function schedule(): void {
  * @param level - 级别。
  * @param tag - 标签。
  * @param message - 消息正文。
- * @param time - 记录时间；省略时取当前时刻。客户端转写日志时传入条目原始时刻。
+ * @param time - 记录时间；省略或无效时取当前时刻。客户端转写日志时传入条目原始时刻。
  */
 export function log(level: LogLevel, tag: string, message: string, time?: Date): void {
 	if (LEVEL_RANK[level] < levelThreshold) return;
-	const now = time ?? new Date();
+	const now = validLogTime(time);
 	const boundedTag = clipTag(tag);
 	if (emitToChannel(level, boundedTag, message, now)) return;
 	writeRecord(level, boundedTag, message, now);
@@ -272,10 +330,10 @@ export function log(level: LogLevel, tag: string, message: string, time?: Date):
  * @param level - 级别。
  * @param tag - 标签。
  * @param message - 消息正文。
- * @param time - 记录时刻。
+ * @param time - 记录时刻；无效时取当前时刻。
  */
 export function writeRecord(level: LogLevel, tag: string, message: string, time: Date): void {
-	const now = time;
+	const now = validLogTime(time);
 	if (filePath === null) openFile(now);
 	const text = message.length > MAX_MESSAGE_CHARS ? `${message.slice(0, MAX_MESSAGE_CHARS)}…` : message;
 	const record = { time: now, pid: process.pid, tid: 0, level, tag: clipTag(tag) };
