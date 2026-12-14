@@ -18,13 +18,17 @@ export interface EventStreamPolicy {
 /** 当前生效的事件流策略；由 `registerGgRoutes` 在注册时写入。 */
 let policy: EventStreamPolicy = { maxStreams: 16, heartbeatMs: 25000 };
 
+/** setInterval 的延迟上限（毫秒）；更大的值被 Node 收敛成 1ms。 */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 /**
  * 设置事件流策略。
  *
  * @param next - 策略。
  */
 export function setEventStreamPolicy(next: EventStreamPolicy): void {
-	policy = next;
+	// 超出定时器上限的间隔会让保活退化成每毫秒一次写。
+	policy = { maxStreams: next.maxStreams, heartbeatMs: Math.min(next.heartbeatMs, MAX_TIMER_DELAY_MS) };
 }
 
 /** 当前打开的事件流连接。 */
@@ -82,28 +86,33 @@ function handleEvents(request: Request): Response {
 		logWarn('api', `事件流连接数已达上限 ${String(policy.maxStreams)} 条，拒绝新连接`);
 		return jsonResponse(503, { error: '事件流连接数已达上限' });
 	}
-	let heartbeat: ReturnType<typeof setInterval> | undefined;
-	/** 摘掉这条连接停掉保活；读取端断开与显式关闭共用。 */
-	const detach = (channel: SseChannel): void => {
-		if (heartbeat !== undefined) clearInterval(heartbeat);
-		heartbeat = undefined;
-		eventStreams.delete(channel);
-		logDebug('api', `面板已断开事件流，当前还剩 ${String(eventStreams.size)} 条连接`);
-	};
+	/*
+	 * 释放这条连接：停保活、移除中止监听、关闭通道并释放名额。请求中止与响应体被取消是
+	 * 两条独立的断开路径，共用这一处清理，重复调用无副作用。
+	 */
+	let release = (): void => { /* 通道尚未打开 */ };
+	/** 请求中止时释放整条连接。 */
+	const onAbort = (): void => { release(); };
 	const { response } = openSseStream(
-		(channel) => {
-			eventStreams.add(channel);
+		(opened) => {
+			eventStreams.add(opened);
 			logDebug('api', `面板已连接事件流，当前共 ${String(eventStreams.size)} 条连接`);
-			channel.comment('connected');
-			heartbeat = setInterval(() => { channel.comment('ping'); }, policy.heartbeatMs);
+			opened.comment('connected');
+			let heartbeat: ReturnType<typeof setInterval> | undefined = setInterval(() => { opened.comment('ping'); }, policy.heartbeatMs);
 			// 保活不应阻止宿主退出。
 			if (typeof heartbeat.unref === 'function') heartbeat.unref();
-			request.signal.addEventListener('abort', () => {
-				detach(channel);
-				channel.close();
-			}, { once: true });
+			release = () => {
+				if (heartbeat === undefined) return;
+				clearInterval(heartbeat);
+				heartbeat = undefined;
+				request.signal.removeEventListener('abort', onAbort);
+				opened.close();
+				eventStreams.delete(opened);
+				logDebug('api', `面板已断开事件流，当前还剩 ${String(eventStreams.size)} 条连接`);
+			};
+			request.signal.addEventListener('abort', onAbort, { once: true });
 		},
-		() => { /* 读端断开时由 abort 清理 */ },
+		() => { release(); },
 	);
 	return response;
 }

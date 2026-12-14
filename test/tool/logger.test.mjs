@@ -119,6 +119,24 @@ test('写满字符上限时另起一份文件，记录一条不丢', async () =>
 	assert.ok(lines >= written, `记录应全部保留（写入 ${String(written)} 次，落盘 ${String(lines)} 行）`);
 });
 
+test('单条记录超过上限时按段写入：每份文件不越限，正文一条不丢', async () => {
+	const { module } = await freshLogger();
+	// 上限调到合法区间下界：一条普通长度的记录就能越限。
+	module.initLog({ level: 'I', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 1024 });
+	const message = 'q'.repeat(5000);
+	module.logInfo('big', message);
+	module.flushSync();
+	const dir = dirname(module.currentLogFile());
+	const texts = readdirSync(dir).filter((name) => name.endsWith('.log'))
+		.map((name) => [name, readFileSync(join(dir, name), 'utf8')]);
+	assert.ok(texts.length > 1, '越限的记录应分成多份文件');
+	for (const [name, text] of texts) {
+		assert.ok(text.length <= 1024 + 200, `${name} 不应明显越过上限（${String(text.length)} 字符）`);
+	}
+	const total = texts.map(([, text]) => text).join('').split('').filter((char) => char === 'q').length;
+	assert.equal(total, message.length, '正文按原样保留，未被截断或丢弃');
+});
+
 test('启动清理清空反馈暂存目录', async () => {
 	const { home, module } = await freshLogger();
 	const outbox = join(home, 'logs', 'outbox');

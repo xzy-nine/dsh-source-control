@@ -5,17 +5,9 @@
  * 依赖宿主产物 lib/src/source-control/routes.js。
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { benchConnection } from './bench-connection.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-if (!existsSync(routesPath)) {
-	console.error('未找到宿主产物：' + routesPath);
-	process.exit(1);
-}
 /** 只含数字的参数按轮数解释，便于直接写 node scripts/bench-verify.mjs 3。 */
 const isCount = (value) => value !== undefined && /^\d+$/.test(value);
 const first = process.argv[2];
@@ -23,35 +15,10 @@ const second = process.argv[3];
 const repo = first === undefined || isCount(first) ? process.cwd() : first;
 const rounds = Math.max(1, Number.parseInt(isCount(first) ? first : (second ?? '3'), 10));
 
-/** 注册真实路由并返回发请求的函数。 */
+/** 注册真实路由并返回发请求的函数；命令与仓库一并下发。 */
 async function makeCaller() {
-	const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-	const routes = new Map();
-	registerGgRoutes({
-		register(spec) {
-			routes.set(spec.path, spec.handler);
-			return () => {};
-		},
-	});
-	const handler = routes.get('/dsh-source-control/gg/api');
-	return (message) => new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = {
-			writeHead() {},
-			end(text) {
-				try { resolve(JSON.parse(text)); } catch (error) { reject(error); }
-			},
-		};
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	const { call: send } = await benchConnection();
+	return (message) => send({ repo, ...message });
 }
 
 const call = await makeCaller();

@@ -117,6 +117,22 @@ test('通道抛错时记录仍落盘', async () => {
 	uninstall = null;
 });
 
+test('文件导出之后的其它 exporter 抛错时不再补写第二份', async () => {
+	const module = await freshLogger();
+	const { installLogBridge } = await import('../../lib/src/source-control/log-bridge.js');
+	const host = fakeLoggerHost();
+	uninstall = installLogBridge(host.ctx);
+	// 文件 exporter 已写出该记录，其后的 exporter 抛错：记录不能再经直写路径落第二份。
+	host.exporters.push({ levels: { default: 3 }, export: () => { throw new Error('downstream boom'); } });
+	module.logInfo('panel', 'once only');
+	module.flushSync();
+	const text = readFileSync(module.currentLogFile(), 'utf8');
+	const hits = text.split('\n').filter((line) => line.includes('once only'));
+	assert.equal(hits.length, 1, '同一条记录只落一份');
+	uninstall();
+	uninstall = null;
+});
+
 test('卸载后恢复直写，不再进统一通道', async () => {
 	const module = await freshLogger();
 	const { installLogBridge } = await import('../../lib/src/source-control/log-bridge.js');

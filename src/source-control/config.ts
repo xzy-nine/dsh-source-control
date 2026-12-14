@@ -4,6 +4,7 @@
  * 默认值与各模块的内置常量一致。配置在插件激活时解析一次，`apply` 把结果传给需要它的模块。
  */
 import z from '@deepseek-ai/schemastery';
+import { LOG_FILE_CHAR_LIMIT_MAX, LOG_FILE_CHAR_LIMIT_MIN } from './log-retention.js';
 
 /** 插件配置。 */
 export interface SourceControlConfig {
@@ -46,7 +47,8 @@ export const DEFAULT_CONFIG: SourceControlConfig = {
 /** 配置 schema；默认值与 {@link DEFAULT_CONFIG} 一致。 */
 export const Config: z<SourceControlConfig> = z.object({
 	maxEventStreams: z.natural().min(1).default(DEFAULT_CONFIG.maxEventStreams),
-	eventStreamHeartbeatMs: z.natural().min(1000).default(DEFAULT_CONFIG.eventStreamHeartbeatMs),
+	// 上界是 setInterval 的延迟上限：更大的值被 Node 收敛成 1ms，保活会变成高频写。
+	eventStreamHeartbeatMs: z.natural().min(1000).max(2_147_483_647).default(DEFAULT_CONFIG.eventStreamHeartbeatMs),
 	repoPathTtlMs: z.natural().min(0).default(DEFAULT_CONFIG.repoPathTtlMs),
 	discoverMaxDepth: z.natural().min(1).default(DEFAULT_CONFIG.discoverMaxDepth),
 	maxSubprocessOutputBytes: z.natural().min(1024).default(DEFAULT_CONFIG.maxSubprocessOutputBytes),
@@ -54,5 +56,6 @@ export const Config: z<SourceControlConfig> = z.object({
 	logLevel: z.union([z.const('V'), z.const('D'), z.const('I'), z.const('W'), z.const('E')]).default(DEFAULT_CONFIG.logLevel),
 	logRetentionDays: z.natural().min(1).default(DEFAULT_CONFIG.logRetentionDays),
 	logDayLimitBytes: z.natural().min(1024).default(DEFAULT_CONFIG.logDayLimitBytes),
-	logFileCharLimit: z.natural().min(1024).default(DEFAULT_CONFIG.logFileCharLimit),
+	// 上限与反馈评论的字符预算绑定：更大的文件装不进一条评论，提交反馈时会被截断。
+	logFileCharLimit: z.natural().min(LOG_FILE_CHAR_LIMIT_MIN).max(LOG_FILE_CHAR_LIMIT_MAX).default(DEFAULT_CONFIG.logFileCharLimit),
 });

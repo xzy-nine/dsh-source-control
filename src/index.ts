@@ -57,8 +57,8 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	installHostCapabilities(ctx.get('fs') as FsLike, ctx.get('subprocess') as SubprocessLike);
 	const connection = ctx.get('connection') as GgRouteContext;
 	/*
-	 * 状态文档接进 storage domain：域是唯一持久化路径，打开失败即装载失败，不留回退文件。
-	 * 域打开是异步的，预扫与清理要读已持久化的工作区根，因此串在同一个异步链上。
+	 * 状态文档接进 storage domain：域是唯一持久化路径，不回退到本地文件。
+	 * 域打开是异步的，命令注册与预扫都要读域里的数据，因此都排在它之后。
 	 */
 	const ready = openStateStore(ctx.get('storageDomain'), () => ctx.get('sessionPersistence'));
 	// 日志进 DSH 统一通道：本插件的记录同时到达宿主已注册的其他 exporter，写文件仍走本插件管线。
@@ -73,21 +73,35 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	 * 这里只取它用得到的 `nodes`。
 	 */
 	setRepositoryScan(async (root, options) => discoverWorkspace(root, options));
-	const disposers = registerGgRoutes(connection, { getLlm, getAgentDefaultModel, getTranslator }, asToolEvents(ctx), {
-		maxEventStreams: resolved.maxEventStreams,
-		eventStreamHeartbeatMs: resolved.eventStreamHeartbeatMs,
-		repoPathTtlMs: resolved.repoPathTtlMs,
-		discoverMaxDepth: resolved.discoverMaxDepth,
-	});
-	// 清理与预扫都依赖已持久化的工作区根，因此排在域打开之后；不 await，失败也不影响路由。
+	/*
+	 * 域打开成功后才注册命令：设置等写入经域落盘，域不可用时写入只留在内存，
+	 * 命令照常成功、重启后改动丢失。
+	 */
+	const disposers: Array<() => void> = [];
+	/** 插件已卸载。置位后，等待域打开的注册与预扫直接返回。 */
+	let unloaded = false;
 	void ready.then(() => {
+		if (unloaded) return;
+		disposers.push(...registerGgRoutes(connection, { getLlm, getAgentDefaultModel, getTranslator }, asToolEvents(ctx), {
+			maxEventStreams: resolved.maxEventStreams,
+			eventStreamHeartbeatMs: resolved.eventStreamHeartbeatMs,
+			repoPathTtlMs: resolved.repoPathTtlMs,
+			discoverMaxDepth: resolved.discoverMaxDepth,
+		}));
+		logInfo('source-control', `已注册 ${String(disposers.length)} 项宿主接入，面板命令可用`);
+	}).catch((error: unknown) => {
+		logError('source-control', `状态存储域不可用，面板命令未注册：${errorText(error)}`);
+	});
+	// 清理与预扫要读已持久化的工作区根，同样排在域打开之后；失败只影响这一次启动的预扫与清理。
+	void ready.then(() => {
+		if (unloaded) return;
 		try { pruneWorkspaces(); } catch { /* 清理失败时下次启动重试 */ }
 		return primeCachedWorkspaces();
 	}).catch((error: unknown) => {
 		logInfo('repo', `启动预扫仓库树失败，不影响路由与面板取数：${errorText(error)}`);
 	});
-	logInfo('source-control', `已注册 ${String(disposers.length)} 项宿主接入，面板命令可用`);
 	ctx.effect(() => () => {
+		unloaded = true;
 		logInfo('source-control', '源代码管理插件正在卸载，关闭已注册的路由与事件流');
 		uninstallLogBridge();
 		for (const d of disposers) d();

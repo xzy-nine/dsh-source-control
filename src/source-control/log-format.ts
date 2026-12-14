@@ -58,6 +58,47 @@ export function failureLogTail(stderr: string): string {
 }
 
 /**
+ * 把一段消息切成若干段，每段连同记录头不超过给定宽度。
+ *
+ * 段在换行处断开，超长的单行再按宽度硬断；切出来的段按原顺序拼回去即原文，
+ * 因此分片不丢内容。判据算上记录头与换行符：写入方据此决定何时另起一份文件。
+ *
+ * @param record - 记录；其 message 被忽略。
+ * @param message - 待切分的消息。
+ * @param width - 单段（含记录头与换行符）的字符上限；至少容纳一个字符。
+ * @returns 各段消息；拼回去等于入参。
+ */
+export function splitToWidth(record: Omit<LogRecord, 'message'>, message: string, width: number): string[] {
+	// 段宽 = 上限 - 记录头 - 换行符；记录头本身超限时每段至少留一个字符，文件大小由题面决定。
+	const headLength = formatLogLines({ ...record, message: '' })[0].length + 1;
+	const limit = Math.max(1, width - headLength);
+	const segments: string[] = [];
+	let current = '';
+	const flush = (): void => {
+		if (current !== '') { segments.push(current); current = ''; }
+	};
+	for (const line of message.split('\n')) {
+		let rest = line;
+		if (current !== '') {
+			const room = limit - current.length - 1;
+			if (room > 0) {
+				current += '\n' + rest.slice(0, room);
+				rest = rest.slice(room);
+			}
+			flush();
+		}
+		while (rest.length > limit) {
+			segments.push(rest.slice(0, limit));
+			rest = rest.slice(limit);
+		}
+		current = rest;
+		flush();
+	}
+	flush();
+	return segments;
+}
+
+/**
  * 拼一条 logcat 记录（不含换行符）。
  *
  * 消息内含换行时逐行写出，续行共享同一时间戳与级别，因此每一行都以时间戳开头。

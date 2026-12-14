@@ -297,7 +297,7 @@ test('未知命令被拒绝且非仓库路径不抛错', async () => {
 		const call = await makeCaller(repo);
 		const unknown = await call({ command: 'no-such-command' });
 		assert.equal(unknown.code, 'unknown-command', '未知命令按稳定原因码拒绝');
-		assert.ok(typeof unknown.error === 'string' && unknown.error !== '', '仍应给出可展示的错误文本');
+		assert.ok(typeof unknown.error === 'string' && unknown.error.includes('no-such-command'), '错误文本给出被拒绝的命令');
 
 		const outside = await makeCaller(absent);
 		const info = await outside({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });

@@ -11,13 +11,14 @@
 import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pluginHome } from './dsh-home.js';
-import { formatLogLines, type LogLevel } from './log-format.js';
+import { formatLogLines, splitToWidth, type LogLevel } from './log-format.js';
 import { createCoalesceTimer } from '../shared/coalesce-timer.js';
 import { emitToChannel } from './log-bridge.js';
 
 export type { LogLevel };
 import {
 	dayFolderName, isDayFolderName, logFileName, LOG_RETENTION_DAYS, orderLogFiles, planDayEvictions, planExpiredDayFolders, DAY_FOLDER_LIMIT_BYTES, LOG_FILE_CHAR_LIMIT, OUTBOX_FOLDER,
+	LOG_FILE_CHAR_LIMIT_MIN, LOG_FILE_CHAR_LIMIT_MAX,
 } from './log-retention.js';
 
 /** 级别到数值的映射，用于门控比较。 */
@@ -40,6 +41,14 @@ const FLUSH_DELAY_MS = 250;
 
 /** 单条消息的字符上限；超长消息截断，避免一次写入撑爆体积上限。 */
 const MAX_MESSAGE_CHARS = 8000;
+
+/**
+ * 分片标记占用的字符余量。
+ *
+ * 分片时两侧各写一行标记（「接上一份 …」「达到上限，在此分片」），它们与正文共占同一份文件。
+ * 分段宽度预留这段余量，使「正文 + 标记」仍落在 {@link fileCharLimit} 以内。
+ */
+const SPLIT_MARK_RESERVE = 200;
 
 /** 日志根目录；无法定位时为 null。 */
 let rootDir: string | null = null;
@@ -149,22 +158,44 @@ function markLine(now: Date, message: string): string {
 }
 
 /**
+ * 求一个不早于当前文件的启动时刻，用作新分片的文件名。
+ *
+ * 分片名只精确到秒，而一次写入可以连续分片；直接用写入时刻会得到与当前文件相同的名字，
+ * 或者早于已顺延过的后一份文件。这里从 `max(当前文件的时刻, now)` 起找第一个名字不同的秒位。
+ *
+ * @param from - 当前文件名，形如 `YYYYMMDD-HHmmss.log`。
+ * @param now - 分片时刻。
+ * @returns 新文件的启动时刻。
+ */
+function splitTimeAfter(from: string, now: Date): Date {
+	const match = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.log$/.exec(from);
+	const current = match === null
+		? null
+		: new Date(
+			Number(match[1]), Number(match[2]) - 1, Number(match[3]),
+			Number(match[4]), Number(match[5]), Number(match[6]),
+		);
+	let at = current !== null && current.getTime() > now.getTime() ? current : new Date(now.getTime());
+	while (fileNameOf(join(dayDir ?? logRoot(), logFileName(at))) === from) at = new Date(at.getTime() + 1000);
+	return at;
+}
+
+/**
  * 在当前时刻分片：闭合当前文件并另起一份。
  *
  * 缓冲必须先落到旧文件，否则残留的行会跟着新路径写进新文件。两侧各写一行标记，
  * 单独拿到其中一份时能看出日志从这里续到别处，不会以为记录到此为止。
  *
  * 文件名沿用 `YYYYMMDD-HHmmss.log`，不含序号：写满 `LOG_FILE_CHAR_LIMIT` 至少需要
- * 数十分钟的真实记录，跨秒是常态。同一秒内写满时（只可能由合成的高频写入触发）顺延到
- * 下一个秒位，保证新文件与旧文件不同名——同名会让「新文件」写回旧文件，上限就此失效。
+ * 数十分钟的真实记录，跨秒是常态。同一次写入连续分片、或同一秒内写满时，新文件名顺延到
+ * 当前文件之后的秒位：文件名倒回旧文件会让「新文件」写回旧文件，上限就此失效。
  *
  * @param now - 分片时刻。
  */
 function splitFile(now: Date): void {
 	flushSync();
 	const from = fileNameOf(filePath);
-	let at = new Date(now.getTime());
-	while (fileNameOf(join(dayDir ?? logRoot(), logFileName(at))) === from) at = new Date(at.getTime() + 1000);
+	const at = splitTimeAfter(from, now);
 	const next = join(dayDir ?? logRoot(), logFileName(at));
 	// 分片可能落到尚未创建的目录（日文件夹按启动时刻建立，跨日分片时目标目录还不存在）。
 	try { mkdirSync(dirname(next), { recursive: true }); } catch { /* 写失败由 writeLine 吞掉 */ }
@@ -226,15 +257,19 @@ export function writeRecord(level: LogLevel, tag: string, message: string, time:
 	const now = time;
 	if (filePath === null) openFile(now);
 	const text = message.length > MAX_MESSAGE_CHARS ? `${message.slice(0, MAX_MESSAGE_CHARS)}…` : message;
-	const lines = formatLogLines({ time: now, pid: process.pid, tid: 0, level, tag, message: text });
-	// 分片按字符计（评论侧的限制也是字符）：这份文件再写会越限就在此刻另起一份。
-	let added = 0;
-	for (const line of lines) added += line.length + 1;
-	if (fileChars > 0 && fileChars + added > fileCharLimit) {
-		splitFile(now);
+	const record = { time: now, pid: process.pid, tid: 0, level, tag };
+	/*
+	 * 一条记录大于上限时按段写入：每段连同记录头与分片标记仍落在上限内，正文一段不丢。
+	 * 分片按字符计（评论侧的限制也是字符）：这段再写会越限就在此刻另起一份。
+	 */
+	for (const segment of splitToWidth(record, text, fileCharLimit - SPLIT_MARK_RESERVE)) {
+		const lines = formatLogLines({ ...record, message: segment });
+		let added = 0;
+		for (const line of lines) added += line.length + 1;
+		if (fileChars > 0 && fileChars + added > fileCharLimit) splitFile(now);
+		for (const line of lines) buffer.push(line);
+		fileChars += added;
 	}
-	for (const line of lines) buffer.push(line);
-	fileChars += added;
 	// 缓冲过长时立即落盘，避免等待窗口内堆积。
 	if (buffer.length >= 512) flushSync();
 	else schedule();
@@ -411,7 +446,8 @@ export function initLog(policy?: LogPolicy): string {
 		levelThreshold = LEVEL_RANK[policy.level];
 		retentionDays = policy.retentionDays;
 		dayLimitBytes = policy.dayLimitBytes;
-		fileCharLimit = policy.fileCharLimit;
+		// 上限与反馈评论的字符预算绑定：直接调用方传入的范围外取值收敛到可用区间。
+		fileCharLimit = Math.min(Math.max(policy.fileCharLimit, LOG_FILE_CHAR_LIMIT_MIN), LOG_FILE_CHAR_LIMIT_MAX);
 	}
 	const envLevel = process.env.DSH_SOURCE_CONTROL_LOG_LEVEL;
 	if (envLevel !== undefined && envLevel in LEVEL_RANK) levelThreshold = LEVEL_RANK[envLevel as LogLevel];

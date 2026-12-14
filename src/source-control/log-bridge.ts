@@ -35,6 +35,14 @@ interface PendingRecord {
 /** 当前正在导出的记录；不在导出窗口内时为 undefined。 */
 let pending: PendingRecord | undefined;
 
+/**
+ * 当前记录是否已由文件 exporter 写入。
+ *
+ * 宿主同步遍历已注册的 exporter 且不捕获异常：文件 exporter 之后的其他 exporter 抛错时，
+ * 落盘已经发生。异常路径按这个标记区分「尚未落盘」与「已落盘、后续 exporter 失败」。
+ */
+let fileExported = false;
+
 /** 宿主 logger 的一个级别方法。 */
 type LoggerMethod = (...args: unknown[]) => void;
 
@@ -81,6 +89,7 @@ export function installLogBridge(ctx: LogChannelContext): () => void {
 			const record = pending;
 			if (record !== undefined) {
 				writeRecord(record.level, record.tag, record.message, record.time);
+				fileExported = true;
 				return;
 			}
 			// 兜底：不经 log() 到达本 logger 的记录，按宿主字段还原。
@@ -90,10 +99,12 @@ export function installLogBridge(ctx: LogChannelContext): () => void {
 				message.args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' '),
 				new Date(message.ts),
 			);
+			fileExported = true;
 		},
 	});
 	channel = (level, tag, message, time) => {
 		pending = { level, tag, message, time };
+		fileExported = false;
 		try {
 			// `%s` 占位：消息正文里的 `%d` 之类不会被当成格式化占位符。
 			logger[METHOD_OF_LEVEL[level]]('%s', `[${tag}] ${message}`);
@@ -104,6 +115,7 @@ export function installLogBridge(ctx: LogChannelContext): () => void {
 	return () => {
 		channel = null;
 		pending = undefined;
+		fileExported = false;
 	};
 }
 
@@ -114,7 +126,7 @@ export function installLogBridge(ctx: LogChannelContext): () => void {
  * @param tag - 标签。
  * @param message - 消息正文。
  * @param time - 记录时刻。
- * @returns 是否已交给通道；未安装或通道抛错时为 false，调用方据此直接落盘。
+ * @returns 记录是否已经落盘；未安装、通道在文件导出前抛错时为 false，调用方据此直接落盘。
  */
 export function emitToChannel(level: LogLevel, tag: string, message: string, time: Date): boolean {
 	const sink = channel;
@@ -123,8 +135,8 @@ export function emitToChannel(level: LogLevel, tag: string, message: string, tim
 		sink(level, tag, message, time);
 		return true;
 	} catch {
-		// 通道故障不影响落盘。
+		// 通道抛错不表示记录缺失：落盘已完成时返回 true，未完成时由调用方补写。
 		pending = undefined;
-		return false;
+		return fileExported;
 	}
 }

@@ -22,6 +22,15 @@ export const LOG_RETENTION_DAYS = 15;
 export const LOG_FILE_CHAR_LIMIT = 60000;
 
 /**
+ * 单份日志字符上限的可用区间。
+ *
+ * 下界容纳一条记录头加一段正文，上界是评论正文上限扣除评论包装后的余量：
+ * 超过上界的文件装不进一条评论，提交反馈时会被截断。
+ */
+export const LOG_FILE_CHAR_LIMIT_MIN = 1024;
+export const LOG_FILE_CHAR_LIMIT_MAX = 60000;
+
+/**
  * 反馈暂存目录名：落在日志根目录下，启动时整目录清空。
  *
  * 目录中存放提交 issue 与评论时 `--body-file` 的载体文件，内容已提交进 issue。

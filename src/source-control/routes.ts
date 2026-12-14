@@ -239,7 +239,8 @@ async function handleApiInScope(command: string, payload: unknown, aiDeps: AiCom
 		}
 	}
 	recordCost();
-	return badRequestPayload('未知命令: ' + String(msg.command), 'unknown-command');
+	// 命令名就是 RPC endpoint：请求体里没有这个字段。
+	return badRequestPayload('未知命令: ' + command, 'unknown-command');
 }
 
 /** 一条精确 Fetch 路由的注册项。 */
@@ -605,7 +606,17 @@ export function registerGgRoutes(connection: GgRouteContext, aiDeps?: AiCommitDe
 
 	// AI 提交信息生成（POST，SSE 流式）：取暂存 diff → 调 llm.stream → 逐 chunk 推送。
 	registerFetchRoute(AI_COMMIT_PATH, ['POST'], async (httpRequest) => {
-		const body = await readJsonBody(httpRequest);
+		/*
+		 * 请求体解析与流前准备分别处理：请求体不是 JSON 时回 400，准备阶段的意外失败回 500，
+		 * 两者都带 `error` 文本。响应一旦是 SSE，失败就只能以帧播报，客户端读不到状态码。
+		 */
+		let body: Record<string, unknown>;
+		try {
+			body = await readJsonBody(httpRequest);
+		} catch (error) {
+			logWarn('ai', `AI 提交信息请求体读取失败：${errorText(error)}`);
+			return jsonResponse(400, { error: '请求体不是 JSON 对象' });
+		}
 		const repo = typeof body.repo === 'string' ? body.repo : '';
 		if (!repo) return jsonResponse(400, { error: '缺少 repo' });
 		const llm = aiDeps?.getLlm?.() as { stream?: (opts: unknown) => AsyncIterable<{ content?: string }> } | undefined;
@@ -625,7 +636,14 @@ export function registerGgRoutes(connection: GgRouteContext, aiDeps?: AiCommitDe
 
 		// 修补上一次提交时，把上一提交的改动一并纳入 diff。
 		const amend = body.amend === true;
-		const collected = await collectDiff(repo, amend);
+		let collected: Awaited<ReturnType<typeof collectDiff>>;
+		try {
+			collected = await collectDiff(repo, amend);
+		} catch (error) {
+			const message = errorText(error);
+			logError('ai', `读取待提交改动失败：${message}`);
+			return jsonResponse(500, { error: message });
+		}
 		/*
 		 * 只有二进制改动时 diff 为空，但仍可生成：文件名已进入提示词，
 		 * 这类提交（换图、换资源）同样需要一条提交信息。

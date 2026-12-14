@@ -54,17 +54,28 @@ test('注册策略把配置送达事件流、仓库判定 TTL 与发现深度', 
 test('日志策略把配置送达清理判据', async () => {
 	const logger = await import(lib('logger.js'));
 	const { LOG_RETENTION_DAYS } = await import(lib('log-retention.js'));
-	// 重置后按默认值初始化，再按配置值初始化：两次都不抛错即说明策略已应用。
-	logger.resetLogStateForTests();
-	logger.initLog({ level: 'W', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 2048 });
-	logger.logDebug('test', 'debug 被门槛挡下');
-	logger.logWarn('test', 'warn 落盘');
-	logger.flushSync();
-	const file = logger.currentLogFile();
-	assert.ok(file !== null);
-	const text = (await import('node:fs')).readFileSync(file, 'utf8');
-	assert.equal(text.includes('debug 被门槛挡下'), false, '低于门槛的级别不落盘');
-	assert.ok(text.includes('warn 落盘'));
-	assert.ok(LOG_RETENTION_DAYS > 0);
-	logger.resetLogStateForTests();
+	/*
+	 * 环境变量按契约覆盖配置的级别：运行环境里若设了它，这里的 W 门槛不生效。用例前后
+	 * 保存并还原，既不改变覆盖行为，也不受运行环境影响。
+	 */
+	const savedLevel = process.env.DSH_SOURCE_CONTROL_LOG_LEVEL;
+	delete process.env.DSH_SOURCE_CONTROL_LOG_LEVEL;
+	try {
+		// 重置后按默认值初始化，再按配置值初始化：两次都不抛错即说明策略已应用。
+		logger.resetLogStateForTests();
+		logger.initLog({ level: 'W', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 2048 });
+		logger.logDebug('test', 'debug 被门槛挡下');
+		logger.logWarn('test', 'warn 落盘');
+		logger.flushSync();
+		const file = logger.currentLogFile();
+		assert.ok(file !== null);
+		const text = (await import('node:fs')).readFileSync(file, 'utf8');
+		assert.equal(text.includes('debug 被门槛挡下'), false, '低于门槛的级别不落盘');
+		assert.ok(text.includes('warn 落盘'));
+		assert.ok(LOG_RETENTION_DAYS > 0);
+	} finally {
+		if (savedLevel === undefined) delete process.env.DSH_SOURCE_CONTROL_LOG_LEVEL;
+		else process.env.DSH_SOURCE_CONTROL_LOG_LEVEL = savedLevel;
+		logger.resetLogStateForTests();
+	}
 });

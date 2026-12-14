@@ -109,8 +109,16 @@ let installedSubprocess: SubprocessLike | undefined;
  * 只登记计数与时刻，不存句柄：运行态展示读它，终止仍走 {@link liveHandles}，两者各管一件事。
  */
 const runningByCommand = new Map<string, number>();
-/** 每个在跑子进程的启动时刻，与 `runningByCommand` 同增同减。 */
-const runningStartTimes: number[] = [];
+/**
+ * 在跑子进程的启动时刻，键为启动身份。
+ *
+ * 进程退出顺序与启动顺序无关，收尾按身份删除自己那一条：先进先出会让仍在运行的进程
+ * 丢掉启动时刻，「最长已持续」随之偏小。
+ */
+const runningStartTimes = new Map<number, number>();
+
+/** 下一次进程启动的身份；进程内单调递增。 */
+let nextStartId = 1;
 
 /** 在跑的受管子进程；宿主退出时逐个终止。 */
 const liveHandles = new Set<{ terminate(): void }>();
@@ -264,17 +272,22 @@ export function terminateAllChildren(): void {
 	}
 	liveHandles.clear();
 	runningByCommand.clear();
-	runningStartTimes.length = 0;
+	runningStartTimes.clear();
 }
 
-/// 记一次子进程结束。
-function releaseRunningCount(command: string): void {
+/**
+ * 记一次子进程结束。
+ *
+ * @param command - 命令名。
+ * @param startId - 该次启动的身份，与登记时一致。
+ */
+function releaseRunningCount(command: string, startId: number): void {
 	const count = runningByCommand.get(command);
 	if (count !== undefined) {
 		if (count <= 1) runningByCommand.delete(command);
 		else runningByCommand.set(command, count - 1);
 	}
-	if (runningStartTimes.length > 0) runningStartTimes.shift();
+	runningStartTimes.delete(startId);
 }
 
 /**
@@ -285,7 +298,7 @@ function releaseRunningCount(command: string): void {
 export function childRuntimeStats(): DebugChildren {
 	const groups = [...runningByCommand].map(([command, count]) => ({ command, count }));
 	groups.sort((a, b) => b.count - a.count || a.command.localeCompare(b.command));
-	const earliest = runningStartTimes.length === 0 ? null : Math.min(...runningStartTimes);
+	const earliest = runningStartTimes.size === 0 ? null : Math.min(...runningStartTimes.values());
 	return {
 		total: groups.reduce((sum, group) => sum + group.count, 0),
 		groups,
@@ -354,7 +367,8 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 	}
 	liveHandles.add(handle);
 	runningByCommand.set(spec.command, (runningByCommand.get(spec.command) ?? 0) + 1);
-	runningStartTimes.push(Date.now());
+	const startId = nextStartId++;
+	runningStartTimes.set(startId, Date.now());
 	let registered: Set<{ terminate(): void }> | undefined;
 	if (spec.cancelKey !== undefined) {
 		registered = cancellable.get(spec.cancelKey);
@@ -389,7 +403,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 		if (timer !== undefined) clearTimeout(timer);
 		external?.removeEventListener('abort', onExternalAbort);
 		liveHandles.delete(handle);
-		releaseRunningCount(spec.command);
+		releaseRunningCount(spec.command, startId);
 		if (registered !== undefined) {
 			registered.delete(handle);
 			if (registered.size === 0) {

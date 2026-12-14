@@ -123,6 +123,14 @@ let pendingWrites: Array<() => void> = [];
 /** 域打开失败时的说明；未尝试或成功时为 null。 */
 let domainFailure: string | null = null;
 
+/**
+ * 打开代次：每次开始打开与每次关闭各加一。
+ *
+ * 异步打开在每次等待后比对自己发起时的代次，不一致即说明有更新的打开或一次关闭已经发生，
+ * 此时取得的一切都要丢弃，已取得的句柄立即关闭。
+ */
+let openGeneration = 0;
+
 /** 内存态文档；首次读取时从域或旧文件载入。 */
 let stateDoc: StateDocument | null = null;
 
@@ -174,6 +182,7 @@ function emptyDocument(): StateDocument {
  * @throws 域服务缺失或打开失败时。
  */
 export async function openStateStore(storageDomain: unknown, readSessionPersistence?: () => unknown): Promise<void> {
+	const generation = ++openGeneration;
 	const facility = storageDomain as {
 		open?: (spec: unknown) => Promise<DomainHandle>;
 		get?: (name: string) => DomainHandle | undefined;
@@ -192,12 +201,26 @@ export async function openStateStore(storageDomain: unknown, readSessionPersiste
 			open: (spec) => open.call(facility, spec),
 			get: typeof facility?.get === 'function' ? (name) => facility.get?.call(facility, name) : undefined,
 		});
-		domainHandle = domain;
+		// 代次不符说明已有更新的打开或一次关闭：该句柄无人接管，关闭后退出。
+		if (generation !== openGeneration) {
+			await discardDomain(domain);
+			return;
+		}
 		const global = domain.global as { get(): StateDocument; set(value: StateDocument): Promise<void> };
 		const stored = coerceDocument(global.get());
 		// 域里从未写入过（writtenAt 为 0）时导入迁移来源文件，接过来历次版本的数据。
-		if (stored.writtenAt === 0) sessionCwds = await readSessionCwdMap(sessionHeaderReader(readSessionPersistence?.()));
+		const sessionMap = stored.writtenAt === 0
+			? await readSessionCwdMap(sessionHeaderReader(readSessionPersistence?.()))
+			: null;
+		// 代次不符时丢弃结果，不覆盖已关闭的状态。
+		if (generation !== openGeneration) {
+			await discardDomain(domain);
+			return;
+		}
+		if (sessionMap !== null) sessionCwds = sessionMap;
 		const imported = stored.writtenAt === 0 ? importLegacyFile() : null;
+		// 此处之后没有等待点：句柄登记与状态发布要么同时生效，要么都不发生。
+		domainHandle = domain;
 		domainGlobal = global;
 		stateDoc = imported ?? stored;
 		domainFailure = null;
@@ -211,6 +234,22 @@ export async function openStateStore(storageDomain: unknown, readSessionPersiste
 	} catch (error) {
 		domainFailure = errorText(error);
 		throw new Error(`source-control 无法打开状态存储域（${DOMAIN_NAME}）：${domainFailure}`);
+	}
+}
+
+/**
+ * 丢弃一轮已经过期的打开所取得的句柄。
+ *
+ * 该句柄从未登记为当前句柄，因此只关闭，不动全局与文档状态，也不留失败说明。
+ *
+ * @param domain - 过期打开取得的句柄。
+ * @returns 关闭完成。
+ */
+async function discardDomain(domain: DomainHandle): Promise<void> {
+	try {
+		await domain.close();
+	} catch (error) {
+		logWarn('state', `过期的状态存储域句柄关闭失败：${errorText(error)}`);
 	}
 }
 
@@ -247,6 +286,8 @@ async function openOrAdopt(facility: { open: (spec: unknown) => Promise<DomainHa
  * @returns 关闭完成。
  */
 export async function closeStateStore(): Promise<void> {
+	// 让尚未完成的打开失效：它们在每次等待后比对自己的代次。
+	openGeneration += 1;
 	const handle = domainHandle;
 	domainHandle = null;
 	domainGlobal = null;

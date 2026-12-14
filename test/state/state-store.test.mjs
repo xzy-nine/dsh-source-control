@@ -328,6 +328,30 @@ test('openStateStore：设施方法以原 facility 为接收者调用', async ()
 	await mod.closeStateStore();
 });
 
+test('openStateStore：打开期间被关闭时丢弃句柄，不发布状态', async () => {
+	const { mod } = await freshState();
+	mod.resetStateCache();
+	// 会话表读取挂住打开流程：关闭在 open 返回之前发生。
+	let releaseList;
+	const listPending = new Promise((resolve) => { releaseList = resolve; });
+	let closed = 0;
+	const facility = {
+		open: async () => ({
+			global: { get: () => ({ writtenAt: 0 }), set: async () => {} },
+			close: async () => { closed += 1; },
+		}),
+	};
+	const persistence = { list: async () => { await listPending; return []; } };
+	const opening = mod.openStateStore(facility, () => persistence);
+	// 让 open 走到读会话表那一步再关闭。
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	await mod.closeStateStore();
+	releaseList();
+	await opening;
+	assert.equal(closed, 1, '过期的打开取得的句柄被关闭');
+	assert.equal(mod.stateDomainReady(), false, '关闭后不再发布域状态');
+});
+
 test('closeStateStore：未打开时是空操作，且可重复调用', async () => {
 	const { mod } = await freshState();
 	mod.resetStateCache();

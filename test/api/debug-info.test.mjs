@@ -14,6 +14,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
+const hostRuntimePath = join(root, 'lib', 'src', 'source-control', 'host-runtime.js');
+
+/* 本文件替换宿主能力面（进程级单例）并依赖 setup.mjs 装好的那套，用例串行执行 */
 
 /**
  * 建一个隔离仓库。
@@ -80,16 +83,35 @@ test('子进程、闸门与缓存字段形状固定', async () => {
 	}
 });
 
-test('取数不产生 git 子进程：连读两次，在跑数与登记数都不变', async () => {
+test('取数不产生 git 子进程：连读两次，累计启动次数不变', async () => {
 	const repo = makeRepo();
+	const call = await makeCaller(repo);
+	// 夹具初始化放在计数区间之外：建仓库自己会起 git，那不算诊断的开销。
+	const fixture = await import('../host-fixture.mjs');
+	const { installHostCapabilities, resetHostCapabilities } = await import(pathToFileURL(hostRuntimePath).href);
+	const realSubprocess = fixture.nodeBackedSubprocess();
+	let spawns = 0;
+	/** 计数的子进程能力面：其余行为与测试进程一致。 */
+	const counting = {
+		spawn(spec) {
+			spawns += 1;
+			return realSubprocess.spawn(spec);
+		},
+	};
+	installHostCapabilities(fixture.nodeBackedFs(), counting);
 	try {
-		const call = await makeCaller(repo);
+		const before = spawns;
 		const first = await call({ command: 'debugInfo' });
 		const second = await call({ command: 'debugInfo' });
-		assert.equal(first.children.total, 0, '诊断本身不起子进程');
+		// 累计次数：先起子进程再等它跑完的实现，结束时在跑数同样是 0。
+		assert.equal(spawns - before, 0, '诊断本身不起子进程');
+		assert.equal(first.children.total, 0);
 		assert.equal(second.children.total, 0);
 		assert.deepEqual(second.cache.stores.map((store) => store.name), first.cache.stores.map((store) => store.name), '存储清单稳定');
 	} finally {
+		// 还原 setup.mjs 装好的那套能力面：后续用例仍要有宿主能力。
+		resetHostCapabilities();
+		installHostCapabilities(fixture.nodeBackedFs(), fixture.nodeBackedSubprocess());
 		rmSync(repo, { recursive: true, force: true });
 	}
 });

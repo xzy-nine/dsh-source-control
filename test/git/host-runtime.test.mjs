@@ -17,7 +17,7 @@ import { serial, tempPath } from '../harness.mjs';
 const runtime = await importHostModule('source-control/host-runtime.js');
 const {
 	installHostCapabilities, resetHostCapabilities,
-	runCollect, terminateAllChildren, readTextAt, statAt, listDirAt, probePathAt, watchDirAt,
+	runCollect, terminateAllChildren, readTextAt, statAt, listDirAt, probePathAt, watchDirAt, childRuntimeStats,
 } = runtime;
 
 /**
@@ -223,6 +223,45 @@ serial('终止按受管范围下发', async () => {
 		await new Promise((done) => setTimeout(done, 20));
 		terminateAllChildren();
 		assert.equal(terminated.length, 1, '终止应下发给 seam 的 terminate');
+	} finally {
+		resetHostCapabilities();
+	}
+});
+
+serial('乱序退出时仍按各自启动时刻计算最长已持续', async () => {
+	// 先启动的 A 持续运行，后启动的 B 先退出：A 的启动时刻不得被 B 的退出带走。
+	const pending = [];
+	const service = {
+		spawn() {
+			let settle;
+			const done = new Promise((resolve) => { settle = resolve; });
+			pending.push({ done, settle });
+			return {
+				collected: {
+					stdout: { readFrom: () => ({ text: '', lossy: false }) },
+					stderr: { readFrom: () => ({ text: '', lossy: false }) },
+				},
+				done,
+				terminate: () => {},
+			};
+		},
+	};
+	installHostCapabilities(fakeFs().service, service);
+	try {
+		const first = runCollect({ command: 'git', args: ['status'] });
+		await new Promise((done) => setTimeout(done, 200));
+		const second = runCollect({ command: 'git', args: ['status'] });
+		await new Promise((done) => setTimeout(done, 100));
+		assert.equal(childRuntimeStats().total, 2);
+		// B 退出后只剩 A：最长已持续必须回落到 A 启动至今的时长，而不是 B 的。
+		pending[1].settle({ exitCode: 0, signal: null });
+		await second;
+		const after = childRuntimeStats();
+		assert.equal(after.total, 1);
+		assert.ok(after.longestMs !== null && after.longestMs >= 250, `最长已持续按先启动的 A 计算（实际 ${String(after.longestMs)}ms）`);
+		pending[0].settle({ exitCode: 0, signal: null });
+		await first;
+		assert.equal(childRuntimeStats().longestMs, null, '全部退出后没有在跑的进程');
 	} finally {
 		resetHostCapabilities();
 	}
