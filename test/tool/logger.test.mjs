@@ -131,10 +131,34 @@ test('单条记录超过上限时按段写入：每份文件不越限，正文�
 		.map((name) => [name, readFileSync(join(dir, name), 'utf8')]);
 	assert.ok(texts.length > 1, '越限的记录应分成多份文件');
 	for (const [name, text] of texts) {
-		assert.ok(text.length <= 1024 + 200, `${name} 不应明显越过上限（${String(text.length)} 字符）`);
+		assert.ok(text.length <= 1024, `${name} 不应越过配置上限（${String(text.length)} 字符）`);
 	}
 	const total = texts.map(([, text]) => text).join('').split('').filter((char) => char === 'q').length;
 	assert.equal(total, message.length, '正文按原样保留，未被截断或丢弃');
+});
+
+test('多行消息保留空行与末尾换行，长标签截断后仍落在上限内', async () => {
+	const { module } = await freshLogger();
+	module.initLog({ level: 'I', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 1024 });
+	module.logInfo('t', 'a\n\nb\n');
+	module.flushSync();
+	const raw = readFileSync(module.currentLogFile(), 'utf8');
+	assert.ok(raw.endsWith('\n'));
+	const multi = raw.slice(0, -1).split('\n');
+	assert.equal(multi.length, 4, '空行与末尾换行各生成一条记录');
+	assert.equal(multi.filter((line) => line.endsWith(' I t: ')).length, 2, '两条空记录带记录头');
+	module.initLog({ level: 'I', retentionDays: 3, dayLimitBytes: 1024 * 1024, fileCharLimit: 1024 });
+	module.logInfo('big', 'x'.repeat(8000));
+	module.logInfo('T'.repeat(60_000), 'body');
+	module.flushSync();
+	const dir = dirname(module.currentLogFile());
+	for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.log'))) {
+		const text = readFileSync(join(dir, name), 'utf8');
+		assert.ok(text.length <= 1024, `${name} 不应越过配置上限（${String(text.length)} 字符）`);
+	}
+	const all = readdirSync(dir).filter((entry) => entry.endsWith('.log')).map((entry) => readFileSync(join(dir, entry), 'utf8')).join('');
+	assert.ok(all.includes('…'), '超长标签截断后带省略号');
+	assert.equal(all.split('T'.repeat(64)).length - 1, 0, '文件里不出现超长标签');
 });
 
 test('启动清理清空反馈暂存目录', async () => {

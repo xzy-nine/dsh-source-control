@@ -11,7 +11,7 @@
 import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pluginHome } from './dsh-home.js';
-import { formatLogLines, splitToWidth, type LogLevel } from './log-format.js';
+import { formatLogLines, formatLogSegments, splitToWidth, type LogLevel } from './log-format.js';
 import { createCoalesceTimer } from '../shared/coalesce-timer.js';
 import { emitToChannel } from './log-bridge.js';
 
@@ -41,6 +41,11 @@ const FLUSH_DELAY_MS = 250;
 
 /** 单条消息的字符上限；超长消息截断，避免一次写入撑爆体积上限。 */
 const MAX_MESSAGE_CHARS = 8000;
+
+/**
+ * 标签字符上限；超长标签截断到该长度（末位为省略号），使记录头在最小日志文件预算内留出正文空间。
+ */
+const MAX_TAG_CHARS = 64;
 
 /**
  * 分片标记占用的字符余量。
@@ -158,6 +163,21 @@ function markLine(now: Date, message: string): string {
 }
 
 /**
+ * 截断超长标签。
+ *
+ * @param tag - 标签。
+ * @returns 不超过 {@link MAX_TAG_CHARS} 个字符的标签。
+ */
+function clipTag(tag: string): string {
+	if (tag.length <= MAX_TAG_CHARS) return tag;
+	let end = MAX_TAG_CHARS - 1;
+	const previous = tag.charCodeAt(end - 1);
+	const next = tag.charCodeAt(end);
+	if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end -= 1;
+	return `${tag.slice(0, end)}…`;
+}
+
+/**
  * 求一个不早于当前文件的启动时刻，用作新分片的文件名。
  *
  * 分片名只精确到秒，而一次写入可以连续分片；直接用写入时刻会得到与当前文件相同的名字，
@@ -239,8 +259,9 @@ function schedule(): void {
 export function log(level: LogLevel, tag: string, message: string, time?: Date): void {
 	if (LEVEL_RANK[level] < levelThreshold) return;
 	const now = time ?? new Date();
-	if (emitToChannel(level, tag, message, now)) return;
-	writeRecord(level, tag, message, now);
+	const boundedTag = clipTag(tag);
+	if (emitToChannel(level, boundedTag, message, now)) return;
+	writeRecord(level, boundedTag, message, now);
 }
 
 /**
@@ -257,17 +278,16 @@ export function writeRecord(level: LogLevel, tag: string, message: string, time:
 	const now = time;
 	if (filePath === null) openFile(now);
 	const text = message.length > MAX_MESSAGE_CHARS ? `${message.slice(0, MAX_MESSAGE_CHARS)}…` : message;
-	const record = { time: now, pid: process.pid, tid: 0, level, tag };
+	const record = { time: now, pid: process.pid, tid: 0, level, tag: clipTag(tag) };
 	/*
-	 * 一条记录大于上限时按段写入：每段连同记录头与分片标记仍落在上限内，正文一段不丢。
+	 * 记录按段写入：每段连同记录头与分片标记仍落在上限内，正文一段不丢。
 	 * 分片按字符计（评论侧的限制也是字符）：这段再写会越限就在此刻另起一份。
 	 */
-	for (const segment of splitToWidth(record, text, fileCharLimit - SPLIT_MARK_RESERVE)) {
-		const lines = formatLogLines({ ...record, message: segment });
-		let added = 0;
-		for (const line of lines) added += line.length + 1;
-		if (fileChars > 0 && fileChars + added > fileCharLimit) splitFile(now);
-		for (const line of lines) buffer.push(line);
+	const segments = splitToWidth(record, text, fileCharLimit - SPLIT_MARK_RESERVE);
+	for (const line of formatLogSegments(record, segments)) {
+		const added = line.length + 1;
+		if (fileChars > 0 && fileChars + added > fileCharLimit - SPLIT_MARK_RESERVE) splitFile(now);
+		buffer.push(line);
 		fileChars += added;
 	}
 	// 缓冲过长时立即落盘，避免等待窗口内堆积。

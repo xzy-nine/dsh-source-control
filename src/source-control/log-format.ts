@@ -58,44 +58,63 @@ export function failureLogTail(stderr: string): string {
 }
 
 /**
- * 把一段消息切成若干段，每段连同记录头不超过给定宽度。
+ * 把一段消息切成若干段，每段对应一条物理日志行。
  *
- * 段在换行处断开，超长的单行再按宽度硬断；切出来的段按原顺序拼回去即原文，
- * 因此分片不丢内容。判据算上记录头与换行符：写入方据此决定何时另起一份文件。
+ * 段内保留原文的换行符；按顺序直接拼接（`join('')`）等于入参，包含空行、连续换行与末尾换行。
+ * 每段连同记录头与行尾换行符不超过给定宽度；超长的行在字符边界硬断，不拆开 UTF-16 代理对。
  *
  * @param record - 记录；其 message 被忽略。
  * @param message - 待切分的消息。
  * @param width - 单段（含记录头与换行符）的字符上限；至少容纳一个字符。
- * @returns 各段消息；拼回去等于入参。
+ * @returns 各段消息；`segments.join('') === message`。
  */
 export function splitToWidth(record: Omit<LogRecord, 'message'>, message: string, width: number): string[] {
-	// 段宽 = 上限 - 记录头 - 换行符；记录头本身超限时每段至少留一个字符，文件大小由题面决定。
 	const headLength = formatLogLines({ ...record, message: '' })[0].length + 1;
 	const limit = Math.max(1, width - headLength);
 	const segments: string[] = [];
-	let current = '';
-	const flush = (): void => {
-		if (current !== '') { segments.push(current); current = ''; }
-	};
-	for (const line of message.split('\n')) {
+	const lines = message.split('\n');
+	for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+		const line = lines[lineIndex];
+		const separator = lineIndex < lines.length - 1 ? '\n' : '';
+		if (line === '') {
+			segments.push(separator);
+			continue;
+		}
 		let rest = line;
-		if (current !== '') {
-			const room = limit - current.length - 1;
-			if (room > 0) {
-				current += '\n' + rest.slice(0, room);
-				rest = rest.slice(room);
+		while (rest.length > 0) {
+			let cut = Math.min(limit, rest.length);
+			if (cut < rest.length && cut > 0) {
+				const previous = rest.charCodeAt(cut - 1);
+				const next = rest.charCodeAt(cut);
+				if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) cut -= 1;
 			}
-			flush();
+			if (cut === 0) cut = Math.min(2, rest.length);
+			const piece = rest.slice(0, cut);
+			rest = rest.slice(cut);
+			segments.push(rest.length === 0 ? piece + separator : piece);
 		}
-		while (rest.length > limit) {
-			segments.push(rest.slice(0, limit));
-			rest = rest.slice(limit);
-		}
-		current = rest;
-		flush();
 	}
-	flush();
 	return segments;
+}
+
+/**
+ * 把 {@link splitToWidth} 产出的段格式化为物理日志行。
+ *
+ * 非末段结尾的换行符只作段间分隔，不生成空记录；末段按 {@link formatLogLines} 生成记录，
+ * 末尾换行因此保留为空行。各段行数合计与直接格式化整条消息一致。
+ *
+ * @param record - 记录；其 message 被忽略。
+ * @param segments - 按原顺序排列的段。
+ * @returns 物理日志行。
+ */
+export function formatLogSegments(record: Omit<LogRecord, 'message'>, segments: readonly string[]): string[] {
+	const lines: string[] = [];
+	for (let index = 0; index < segments.length; index += 1) {
+		const segment = segments[index];
+		const message = index < segments.length - 1 && segment.endsWith('\n') ? segment.slice(0, -1) : segment;
+		lines.push(...formatLogLines({ ...record, message }));
+	}
+	return lines;
 }
 
 /**
