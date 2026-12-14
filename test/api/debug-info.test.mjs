@@ -84,9 +84,6 @@ test('子进程、闸门与缓存字段形状固定', async () => {
 });
 
 test('取数不产生 git 子进程：连读两次，累计启动次数不变', async () => {
-	const repo = makeRepo();
-	const call = await makeCaller(repo);
-	// 夹具初始化放在计数区间之外：建仓库自己会起 git，那不算诊断的开销。
 	const fixture = await import('../host-fixture.mjs');
 	const { installHostCapabilities, resetHostCapabilities } = await import(pathToFileURL(hostRuntimePath).href);
 	const realSubprocess = fixture.nodeBackedSubprocess();
@@ -99,6 +96,9 @@ test('取数不产生 git 子进程：连读两次，累计启动次数不变', 
 		},
 	};
 	installHostCapabilities(fixture.nodeBackedFs(), counting);
+	// 夹具初始化放在计数区间之外：建仓库自己会起 git，那不算诊断的开销。
+	const repo = makeRepo();
+	const call = await makeCaller(repo);
 	try {
 		const before = spawns;
 		const first = await call({ command: 'debugInfo' });

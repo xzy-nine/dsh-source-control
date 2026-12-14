@@ -121,24 +121,26 @@ test('返回错误文本的封装函数把文本交给调用方而非抛出', as
 /**
  * 以给定的载荷替换传输层跑一次调用，并记录请求体。
  *
+ * 通道在这里断言而不是交给各用例：命令名错写成别的 channel 时，宿主那里没有通道可分发，
+ * 每条用例都该先失败。期望值是字面量而非客户端常量，同一次误改不会同时改掉实际值与期望值。
+ *
  * @param payload - 命令载荷。
  * @param run - 实际发起的调用。
- * @returns 调用结果、最后一次请求体与调用的通道。
+ * @returns 调用结果与最后一次请求体。
  */
 async function withCapturedReply(payload, run) {
 	let body = null;
-	let channel = null;
 	installClientConnection({
 		rpc: {
-			async call(calledChannel, endpoint, request) {
-				channel = calledChannel;
+			async call(channel, endpoint, request) {
+				assert.equal(channel, '/source-control', '命令走宿主注册的 RPC 通道');
 				body = { ...request, command: endpoint };
 				return { ok: true, value: payload };
 			},
 		},
 	});
 	try {
-		return { value: await run(), body, channel };
+		return { value: await run(), body };
 	} finally {
 		installClientConnection(undefined);
 	}
@@ -154,8 +156,6 @@ test('发现仓库透传 shallow 与 fullScan，并读出 usedCache', async () =
 	assert.equal(result.body.fullScan, true);
 	assert.equal(result.value.usedCache, true);
 	assert.deepEqual(result.value.nodes, []);
-	// 字面量而非客户端常量：同一次误改会同时改变实际值与期望值。
-	assert.equal(result.channel, '/source-control', '命令走宿主注册的 RPC 通道');
 });
 
 test('usedCache 缺失时按 false 处理', async () => {
@@ -191,5 +191,4 @@ test('补齐仓库：空列表不发请求，非空列表按路径下发并读�
 	assert.equal(result.body.command, 'enrichRepositories');
 	assert.deepEqual(result.body.repos, ['/root/a']);
 	assert.deepEqual(result.value, [node]);
-	assert.equal(result.channel, '/source-control', '命令走宿主注册的 RPC 通道');
 });
