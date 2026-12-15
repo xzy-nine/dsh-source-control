@@ -92,7 +92,7 @@ function RepoSectionView({
 		}),
 		open && React.createElement(
 			'div',
-			{ className: css.repos, style: { maxHeight: height, overflowY: 'auto' } },
+			{ className: css.repos, role: 'tree', 'aria-label': t('存储库'), style: { maxHeight: height, overflowY: 'auto' } },
 			treeStatus === 'loading' && React.createElement('div', { className: shared.hint }, t('正在发现仓库…')),
 			treeStatus !== 'loading' && visibleRows.length === 0
 				&& React.createElement('div', { className: shared.hint }, t('没有发现 git 仓库')),

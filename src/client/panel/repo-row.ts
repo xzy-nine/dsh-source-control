@@ -13,6 +13,7 @@ import css from '../css/repo-row.module.css';
 import shared from '../css/shared.module.css';
 import { cx } from '../css/cx.ts';
 import { t } from '../i18n.ts';
+import { handleRowKeyDown, rowEventAt } from '../ui/row-keys.ts';
 
 /**
  * 存储库树里一行的交互回调。
@@ -65,12 +66,25 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 		{
 			className: cx(css.repo, active && css.isActive, !node.available && css.isMissing),
 			title: node.path,
+			role: 'treeitem',
+			tabIndex: 0,
+			'aria-selected': active,
+			'aria-expanded': hasChildren ? expanded : undefined,
 			onClick: () => { onSelect(node); },
 			onContextMenu: (event: React.MouseEvent<HTMLDivElement>) => { event.preventDefault(); onMoreActions?.(node, event); },
+			onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+				handleRowKeyDown(event, {
+					onActivate: () => { onSelect(node); },
+					onContextMenu: onMoreActions === undefined ? undefined : (menuEvent) => { onMoreActions(node, menuEvent); },
+					expanded: hasChildren ? expanded : undefined,
+					onToggle: hasChildren ? () => { onToggle(node); } : undefined,
+				});
+			},
 		},
 		...guides,
 		React.createElement('span', {
 			className: cx(shared.repoChevron, !expanded && shared.isCollapsed, !hasChildren && shared.isEmpty),
+			'aria-hidden': 'true',
 			onClick: (event: React.MouseEvent<HTMLSpanElement>) => { event.stopPropagation(); if (hasChildren) onToggle(node); },
 		}, React.createElement(IconChevronDownOutlineRegular, { size: 12 })),
 		isWorktree
@@ -83,6 +97,18 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 		refText !== '' && React.createElement('span', {
 			className: cx(css.repoBranch, onBranchClick !== undefined && !isDetached && css.isClickable),
 			onClick: (event: React.MouseEvent<HTMLSpanElement>) => { if (onBranchClick !== undefined && !isDetached) { event.stopPropagation(); onBranchClick(node, event); } },
+			...(onBranchClick !== undefined && !isDetached
+				? {
+					role: 'button',
+					tabIndex: 0,
+					onKeyDown: (event: React.KeyboardEvent<HTMLSpanElement>) => {
+						if (event.key !== 'Enter' && event.key !== ' ') return;
+						event.preventDefault();
+						event.stopPropagation();
+						onBranchClick(node, rowEventAt(event.currentTarget));
+					},
+				}
+				: {}),
 		}, refText),
 		node.shallowClone && React.createElement('span', {
 			className: css.repoShallow, title: t("浅克隆：历史被截断，右键可恢复完整历史"),
@@ -94,7 +120,7 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 			sync.ahead > 0 && React.createElement('span', null, `↑${sync.ahead}`),
 		),
 		React.createElement('button', {
-			type: 'button', className: css.repoMore, title: t("更多操作"),
+			type: 'button', className: css.repoMore, title: t("更多操作"), 'aria-label': t("更多操作"),
 			onClick: (event: React.MouseEvent<HTMLButtonElement>) => { event.stopPropagation(); onMoreActions?.(node, event); },
 		}, React.createElement(IconEllipsisOutlineRegular, { size: 14 })),
 	);

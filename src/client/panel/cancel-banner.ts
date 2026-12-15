@@ -12,6 +12,7 @@ import type { CancellableEntry } from './busy.ts';
 import type { BusyEntry } from '../shared/types.ts';
 import css from '../css/dialog.module.css';
 import { t } from '../i18n.ts';
+import { useModalFocus } from '../ui/modal-focus.ts';
 
 /** 停止入口的属性。 */
 export interface CancelBannerProps {
@@ -82,10 +83,11 @@ export interface CancelDialogProps extends CancelBannerProps {
  */
 export function CancelDialog({ busy, onCancel, onClose }: CancelDialogProps): React.ReactElement | null {
 	const entry = cancellableEntriesOf(busy).find((item) => item.surface === 'dialog');
+	const dialogRef = useModalFocus<HTMLDialogElement>(entry !== undefined, onClose);
 	if (entry === undefined) return null;
 	return React.createElement(
 		'dialog',
-		{ className: css.cancelDialog, open: true },
+		{ className: css.cancelDialog, open: true, 'aria-modal': 'true', 'aria-label': t("正在执行"), tabIndex: -1, ref: dialogRef },
 		React.createElement('div', { className: css.dialogTitle }, t("正在执行")),
 		React.createElement('div', { className: css.dialogHint }, t(`{__p0__} 需要一段时间，期间面板的部分功能不可用。`, { __p0__: entry.label })),
 		primaryButton({ label: t("停止"), onClick: () => { void confirmCancel(entry, onCancel).then(onClose); } }),

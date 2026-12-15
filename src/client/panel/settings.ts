@@ -24,6 +24,7 @@ import { IssueLinkingForm, UserDetailsForm } from './settings-details.ts';
 import type { SettingsTab, UserDetails } from './settings-types.ts';
 import css from '../css/settings.module.css';
 import { t } from '../i18n.ts';
+import { useModalFocus } from '../ui/modal-focus.ts';
 
 export { ORDERING, DATE_FORMAT_TYPE, REMOTE_PROTOCOLS, defaultSettings, loadSettings, saveSettings, formatDate } from './settings-model.ts';
 
@@ -110,6 +111,7 @@ export function SettingsPanel({
 }: SettingsPanelProps): React.ReactElement | null {
 	const [tab, setTab] = React.useState<SettingsTab>(initialTab);
 	const bodyRef = React.useRef<HTMLDivElement | null>(null);
+	const dialogRef = useModalFocus<HTMLDivElement>(open, onClose);
 	// 外部指定页签时跟随：面板打开前先设好目标页签，打开即落位。
 	React.useEffect(() => { if (open) setTab(initialTab); }, [open, initialTab]);
 	/*
@@ -223,7 +225,7 @@ export function SettingsPanel({
 		React.createElement('div', { className: css.settingsBackdrop, onClick: onClose }),
 		React.createElement(
 			'div',
-			{ className: css.settings, role: 'dialog', 'aria-label': t('源代码管理设置') },
+			{ className: css.settings, role: 'dialog', 'aria-modal': 'true', 'aria-label': t('源代码管理设置'), tabIndex: -1, ref: dialogRef },
 			React.createElement('div', { className: css.settingsHead },
 				t('设置'),
 				React.createElement(Button, {

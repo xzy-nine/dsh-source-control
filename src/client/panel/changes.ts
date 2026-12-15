@@ -10,6 +10,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { showContextMenu, type ContextMenuItem } from '../ui/context-menu.ts';
 import { showConfirmation } from '../ui/dialog.ts';
+import { handleRowKeyDown, rowEventAt } from '../ui/row-keys.ts';
 import { changeMenuItems, type ChangeMenuContext, type ChangeMenuDeps } from './change-menu.ts';
 import { discardEntries, isUntrackedEntry, stageEntries, unstageEntries } from './optimistic.ts';
 import {
@@ -268,7 +269,13 @@ export function ChangeFolderRow({ row, open, onToggle, children, onContextMenu, 
 	// 吸顶判定读层级：容器顶部相交的行里取最深的一个。
 	const attrs = { 'data-change-folder-row': row.path, 'data-change-folder-depth': String(row.depth) };
 	return React.createElement('div',
-		{ className: cx(css.change, css.folder, css.stickyFolder), title: row.path, onClick: onToggle, onContextMenu, ...attrs },
+		{
+			className: cx(css.change, css.folder, css.stickyFolder), title: row.path, role: 'button', tabIndex: 0, 'aria-expanded': open,
+			onClick: onToggle, onContextMenu, ...attrs,
+			onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+				handleRowKeyDown(event, { onActivate: onToggle, onContextMenu, expanded: open, onToggle });
+			},
+		},
 		...guidesOf(row.depth),
 		React.createElement('span', { className: cx(shared.repoChevron, !open && shared.isCollapsed) },
 			React.createElement(IconChevronDownOutlineRegular, { size: 12 })),
@@ -344,7 +351,13 @@ export function changeTreeNodes<Entry extends TreeEntry>(
 export function ChangeFileShell({ name, depth, title, lead, children, onClick, onContextMenu }: ChangeFileShellProps): React.ReactElement {
 	return React.createElement(
 		'div',
-		{ className: cx(css.change, css.changeOpenable), title, onClick, onContextMenu },
+		{
+			className: cx(css.change, css.changeOpenable), title, role: 'button', tabIndex: 0,
+			onClick, onContextMenu,
+			onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+				handleRowKeyDown(event, { onActivate: () => { onClick(rowEventAt(event.currentTarget)); }, onContextMenu });
+			},
+		},
 		...fileRowLead(depth, name),
 		lead,
 		fileNameNode(name),
@@ -601,7 +614,13 @@ export function ChangeGroupShell({ title, count, open, onToggleGroup, onContextM
 		{ className: css.changeGroup },
 		React.createElement(
 			'div',
-			{ className: cx(css.change, css.groupRoot), onClick: () => { onToggleGroup(); }, onContextMenu },
+			{
+				className: cx(css.change, css.groupRoot), role: 'button', tabIndex: 0, 'aria-expanded': open,
+				onClick: () => { onToggleGroup(); }, onContextMenu,
+				onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+					handleRowKeyDown(event, { onActivate: onToggleGroup, onContextMenu, expanded: open, onToggle: onToggleGroup });
+				},
+			},
 			React.createElement('span', { className: cx(shared.repoChevron, !open && shared.isCollapsed) },
 				React.createElement(IconChevronDownOutlineRegular, { size: 14 })),
 			React.createElement('span', { className: css.groupTitle }, title),

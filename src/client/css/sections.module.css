@@ -6,6 +6,8 @@
 
 .secHead{cursor:pointer;display:flex;align-items:center;gap:6px;padding:6px 10px;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:600;user-select:none}
 
+.secHeadToggle{display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;text-align:left}
+
 .secHead .chevron{transition:transform 0.15s ease}
 
 .secHead.collapsed .chevron{transform:rotate(-90deg)}

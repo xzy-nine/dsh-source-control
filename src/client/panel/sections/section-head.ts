@@ -33,13 +33,25 @@ export interface SectionHeadProps {
 export function SectionHead({ title, open, onToggle, refreshing, lastRefresh, actions, before }: SectionHeadProps): React.ReactElement {
 	return React.createElement('div', {
 		className: cx(css.secHead, onToggle !== undefined && !open && css.collapsed),
-		onClick: onToggle,
 	},
-		React.createElement(IconChevronDownOutlineRegular, { size: 14, className: css.chevron }),
-		title,
-		before,
-		refreshing !== undefined && React.createElement(StateDot, { state: refreshing ? 'ongoing' : 'idle', size: 8, className: css.headDot }),
-		lastRefresh !== undefined && lastRefresh !== '' && React.createElement('span', { className: css.headRefreshNote }, lastRefresh),
+		onToggle === undefined
+			? React.createElement(React.Fragment, null,
+				React.createElement(IconChevronDownOutlineRegular, { size: 14, className: css.chevron }),
+				title,
+				before,
+				refreshing !== undefined && React.createElement(StateDot, { state: refreshing ? 'ongoing' : 'idle', size: 8, className: css.headDot }),
+				lastRefresh !== undefined && lastRefresh !== '' && React.createElement('span', { className: css.headRefreshNote }, lastRefresh))
+			: React.createElement('button', {
+				type: 'button',
+				className: css.secHeadToggle,
+				'aria-expanded': open,
+				onClick: onToggle,
+			},
+			React.createElement(IconChevronDownOutlineRegular, { size: 14, className: css.chevron }),
+			title,
+			before,
+			refreshing !== undefined && React.createElement(StateDot, { state: refreshing ? 'ongoing' : 'idle', size: 8, className: css.headDot }),
+			lastRefresh !== undefined && lastRefresh !== '' && React.createElement('span', { className: css.headRefreshNote }, lastRefresh)),
 		actions !== undefined && React.createElement('span', { className: css.headActions }, actions),
 	);
 }
