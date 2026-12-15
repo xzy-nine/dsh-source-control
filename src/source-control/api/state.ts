@@ -2,7 +2,7 @@
  * 插件状态持久化命令：设置、布局、引用筛选、工作区、仓库位置缓存与草稿。
  */
 import {
-	clearDraft, coerceRefFilters, mergeLegacyEntries, readDraft, readRepoLocations, readSnapshot,
+	clearDraft, coerceRefFilters, flushState, mergeLegacyEntries, readDraft, readRepoLocations, readSnapshot,
 	writeLayout, writeRefFilters, writeRepoLocations, writeWorkspace, writeSettings,
 } from '../state-store.js';
 import type { ApiContext } from './context.js';
@@ -20,36 +20,41 @@ export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
 			await respondResult('readState', () => readSnapshot());
 			break;
 		case 'writeSettings':
-			await respondResult('writeSettings', () => {
+			await respondResult('writeSettings', async () => {
 				writeSettings(msg.settings !== null && typeof msg.settings === 'object' ? msg.settings as Record<string, unknown> : null);
+				await flushState();
 				return { repo };
 			});
 			break;
 		case 'writeLayout':
-			await respondResult('writeLayout', () => {
+			await respondResult('writeLayout', async () => {
 				writeLayout(coerceLayout(msg.layout));
+				await flushState();
 				return { repo };
 			});
 			break;
 		case 'writeRefFilters':
-			await respondResult('writeRefFilters', () => {
+			await respondResult('writeRefFilters', async () => {
 				writeRefFilters(coerceRefFilters(msg.refFilters));
+				await flushState();
 				return { repo };
 			});
 			break;
 		case 'writeWorkspace':
-			await respondResult('writeWorkspace', () => {
+			await respondResult('writeWorkspace', async () => {
 				const cwd = str('cwd');
 				const partial: { selectedRepo?: string | null; expandedRepos?: string[] } = {};
 				if (msg.selectedRepo !== undefined) partial.selectedRepo = typeof msg.selectedRepo === 'string' ? msg.selectedRepo : null;
 				if (Array.isArray(msg.expandedRepos)) partial.expandedRepos = msg.expandedRepos.filter((x): x is string => typeof x === 'string');
 				writeWorkspace(cwd, partial);
+				await flushState();
 				return { repo };
 			});
 			break;
 		case 'mergeLegacyEntries':
-			await respondResult('mergeLegacyEntries', () => {
+			await respondResult('mergeLegacyEntries', async () => {
 				mergeLegacyEntries(msg.entries !== null && typeof msg.entries === 'object' ? msg.entries as Record<string, unknown> : {});
+				await flushState();
 				return { repo };
 			});
 			break;
@@ -57,11 +62,12 @@ export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
 			await respondResult('readRepoLocations', () => ({ repos: readRepoLocations(repo) }));
 			break;
 		case 'writeRepoLocations':
-			await respondResult('writeRepoLocations', () => {
+			await respondResult('writeRepoLocations', async () => {
 				const repos = arr<{ path?: unknown; name?: unknown }>('repos')
 					.filter((item) => typeof item.path === 'string' && item.path !== '')
 					.map((item) => ({ path: item.path as string, name: typeof item.name === 'string' ? item.name : '' }));
 				writeRepoLocations(repo, repos);
+				await flushState();
 				return { repo };
 			});
 			break;
@@ -69,7 +75,7 @@ export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
 			await respondResult('readDraft', () => ({ draft: readDraft(str('repoPath')) }));
 			break;
 		case 'clearDraft':
-			await respondResult('clearDraft', () => { clearDraft(str('repoPath')); return { repo }; });
+			await respondResult('clearDraft', async () => { clearDraft(str('repoPath')); await flushState(); return { repo }; });
 			break;
 		default:
 			return false;
@@ -93,4 +99,3 @@ function coerceLayout(value: unknown): { repoOpen: boolean; graphOpen: boolean; 
 		repoHeight: typeof v.repoHeight === 'number' ? v.repoHeight : 200,
 	};
 }
-

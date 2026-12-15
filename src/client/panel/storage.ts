@@ -18,6 +18,7 @@
  * 本模块是客户端唯一的存储出口，其它模块不直接访问 sessionStorage。
  */
 import { normalizePath } from '../shared/path-key.ts';
+import { errorText } from '../../shared/error-text.ts';
 import { storageKeys } from '../shared/storage-keys.ts';
 import {
 	EMPTY_SNAPSHOT, readState, writeLayout, writeRefFilters, writeWorkspace, writeSettings,
@@ -45,6 +46,33 @@ const readyListeners = new Set<() => void>();
  * 因此先记下来，路径确定后一并补写。
  */
 const pendingWrites: Array<() => void> = [];
+
+/** 持久化失败上报回调；由面板挂载时注册。 */
+type StorageFailureReporter = (reason: string) => void;
+let reportStorageFailure: StorageFailureReporter | undefined;
+let failureNotified = false;
+
+/**
+ * 注册宿主状态写入失败的上报函数；面板卸载时传 undefined。
+ *
+ * @param reporter - 接收失败原因的上报函数。
+ * @returns 无。
+ */
+export function setStorageFailureReporter(reporter: StorageFailureReporter | undefined): void {
+	reportStorageFailure = reporter;
+}
+
+/**
+ * 报告一次宿主状态写入失败；同一失败在成功写入前只上报一次。
+ *
+ * @param error - 写入抛出的值。
+ * @returns 无。
+ */
+export function reportStorageWriteFailure(error: unknown): void {
+	if (failureNotified) return;
+	failureNotified = true;
+	reportStorageFailure?.(errorText(error));
+}
 
 /**
  * 首次预取宿主状态快照到内存缓存。
@@ -108,10 +136,13 @@ function dispatch(mutateCache: () => void, flush: (cwd: string) => Promise<void>
 	mutateCache();
 	const cwd = currentCwd;
 	if (cwd === null) {
-		pendingWrites.push(() => { const c = currentCwd; if (c !== null) void flush(c).catch(() => { /* 落盘失败时保留内存态 */ }); });
+		pendingWrites.push(() => {
+			const c = currentCwd;
+			if (c !== null) void flush(c).then(() => { failureNotified = false; }, (error: unknown) => { reportStorageWriteFailure(error); });
+		});
 		return;
 	}
-	void flush(cwd).catch(() => { /* 落盘失败时保留内存态 */ });
+	void flush(cwd).then(() => { failureNotified = false; }, (error: unknown) => { reportStorageWriteFailure(error); });
 }
 
 /**

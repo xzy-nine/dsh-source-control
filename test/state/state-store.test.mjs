@@ -433,3 +433,34 @@ test('readDraft / clearDraft：按归一化键读写', async () => {
 	mod.clearDraft('E:/GitHubCode/repo');
 	assert.equal(mod.readDraft('e:/githubcode/repo'), null);
 });
+
+test('flushState：写入串行落盘并报告失败', async () => {
+	const { mod } = await freshState();
+	mod.resetStateCache();
+	const stored = { writtenAt: 1, settings: null, layout: null, refFilters: {}, workspaces: {}, drafts: null };
+	const events = [];
+	let failFirst = true;
+	const fakeDomain = {
+		open: async () => ({
+			global: {
+				get: () => stored,
+				set: async (value) => {
+					const label = value.layout?.graphHeight !== undefined ? value.layout.graphHeight : value.settings?.n;
+					events.push(`start:${label}`);
+					await new Promise((resolve) => setTimeout(resolve, 3));
+					if (failFirst) { failFirst = false; throw new Error('disk full'); }
+					events.push(`end:${label}`);
+				},
+			},
+		}),
+	};
+	await mod.openStateStore(fakeDomain);
+	mod.writeSettings({ n: 1 });
+	await assert.rejects(() => mod.flushState(), /disk full/);
+	mod.writeLayout({ repoOpen: false, graphOpen: true, graphHeight: 123, repoHeight: 45 });
+	await mod.flushState();
+	assert.deepEqual(events, ['start:1', 'start:123', 'end:123'], '第二次写入在第一次失败后按顺序落盘');
+	const snapshot = mod.readSnapshot();
+	assert.equal(snapshot.layout.graphHeight, 123);
+	assert.deepEqual(snapshot.settings, { n: 1 });
+});

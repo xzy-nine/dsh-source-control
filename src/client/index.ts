@@ -446,6 +446,7 @@ function GitDiffTab(props) {
 	 * 合并编辑器一致，也避免标记被人手工改过之后整份视图失真。
 	 */
 	const [mergePayload, setMergePayload] = React.useState<MergeContentsPayload | null>(null);
+	const [mergeError, setMergeError] = React.useState<string | null>(null);
 	const [choices, setChoices] = React.useState<ReadonlyMap<number, MergeChoice>>(new Map());
 	const [mergeBusy, setMergeBusy] = React.useState(false);
 	const analysis = React.useMemo(
@@ -456,12 +457,13 @@ function GitDiffTab(props) {
 	);
 	const loadMerge = React.useCallback(() => {
 		if (typeof gitCwd !== 'string' || currentPath === '') return;
+		setMergeError(null);
 		loadMergeContents(gitCwd, currentPath)
-			.then((payload) => { setMergePayload(payload); })
-			.catch(() => { setMergePayload(null); });
+			.then((payload) => { setMergePayload(payload); setMergeError(null); })
+			.catch((error: unknown) => { setMergePayload(null); setMergeError(errorText(error)); });
 	}, [gitCwd, currentPath]);
 	React.useEffect(() => {
-		if (diffData === null || !diffData.conflict) { setMergePayload(null); setChoices(new Map()); return; }
+		if (diffData === null || !diffData.conflict) { setMergePayload(null); setMergeError(null); setChoices(new Map()); return; }
 		setChoices(new Map());
 		loadMerge();
 	}, [diffData, loadMerge]);
@@ -741,6 +743,11 @@ function GitDiffTab(props) {
 		 */
 		if (diffData.conflict) {
 			if (analysis === null) {
+				if (mergeError !== null) {
+					return React.createElement('div', { className: css.status, role: 'alert' },
+						React.createElement('span', null, t('无法读取三方内容：{__p0__}', { __p0__: mergeError })),
+						React.createElement('button', { type: 'button', className: css.tool, onClick: loadMerge }, t("重试")));
+				}
 				return React.createElement('p', { className: css.status, role: 'status' }, t("正在读取三方内容…"));
 			}
 			const conflicting = analysis.ranges.filter((range) => range.conflicting).length;

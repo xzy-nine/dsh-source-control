@@ -8,6 +8,7 @@
  * 命中缓存后仍会后台重扫一次（见 use-repos.ts），位置变化时以重扫结果纠正。
  */
 import { readRepoLocations, writeRepoLocations } from '../api/index.ts';
+import { reportStorageWriteFailure } from './storage.ts';
 
 /** 缓存的仓库位置。 */
 export interface CachedRepoLocation {
@@ -56,7 +57,7 @@ export async function primeRepoLocations(cwd: string): Promise<void> {
 export function saveRepoLocations(cwd: string, repos: readonly CachedRepoLocation[]): void {
 	const value = repos.map((repo) => ({ path: repo.path, name: repo.name }));
 	cache.set(cwd, value);
-	void writeRepoLocations(cwd, value).catch(() => { /* 落盘失败时保留内存态 */ });
+	void writeRepoLocations(cwd, value).catch((error: unknown) => { reportStorageWriteFailure(error); });
 }
 
 /**

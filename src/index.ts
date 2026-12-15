@@ -13,7 +13,8 @@ import { asToolEvents, registerGgRoutes, type GgRouteContext } from './source-co
 import { discoverWorkspace, primeCachedWorkspaces } from './source-control/repo-discovery.js';
 import { setRepositoryScan } from './source-control/repo-watcher.js';
 import { closeStateStore, openStateStore, pruneWorkspaces } from './source-control/state-store.js';
-import { installHostCapabilities, setHostRuntimePolicy, type FsLike, type SubprocessLike } from './source-control/host-runtime.js';
+import { installHostCapabilities, resetHostCapabilities, setHostRuntimePolicy, type FsLike, type SubprocessLike } from './source-control/host-runtime.js';
+import { killRunningGit } from './source-control/git-exec.js';
 import { installLogBridge } from './source-control/log-bridge.js';
 import { initLog, logError, logInfo, logRoot } from './source-control/logger.js';
 import { Config, DEFAULT_CONFIG, type SourceControlConfig } from './source-control/config.js';
@@ -106,6 +107,9 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 		logInfo('source-control', '源代码管理插件正在卸载，关闭已注册的路由与事件流');
 		uninstallLogBridge();
 		for (const d of disposers) d();
+		setRepositoryScan(null);
+		killRunningGit();
+		resetHostCapabilities();
 		// 域句柄归本插件所有：不关会让下一次装载拿到 already-open。
 		void closeStateStore();
 	});

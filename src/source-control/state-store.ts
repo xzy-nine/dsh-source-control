@@ -5,8 +5,8 @@
  * 不是对话：\`workspaces[normCwd]\` 一个键承载该工作区根的选中仓库、展开集合、已知仓库位置与
  * 更新时刻，同一工作区下的多个会话共享同一份树状态。浏览器端不承担持久化。
  *
- * 内存文档是权威读面：域打开时由域载入，写入同时更新内存与域。域不可用（profile 未挂载
- * \`storageDomain\`）时读写回退文件 \`$DSH_HOME/dsh-source-control/state.json\`。
+ * 内存文档是权威读面：域打开时由域载入，写入同时更新内存与域。域缺失或打开失败时装载失败，
+ * 读写没有文件回退路径。
  *
  * v1（平铺 entries + 顶层 repos）与 v3（\`schemaVersion: 3\`）文件仅作导入来源，经同一分类器
  * 还原成当前文档后写进域，源文件不修改也不删除。
@@ -134,6 +134,12 @@ let openGeneration = 0;
 /** 内存态文档；首次读取时从域或旧文件载入。 */
 let stateDoc: StateDocument | null = null;
 
+/** 串行落盘队列；每个任务写入入队时的文档快照。 */
+let persistChain: Promise<void> = Promise.resolve();
+
+/** 自上次报告以来累积的落盘失败原因。 */
+let persistFailures: string[] = [];
+
 /** 迁移来源状态文档的绝对路径；只在导入时读。 */
 let legacyPath: string | null = null;
 
@@ -227,7 +233,14 @@ export async function openStateStore(storageDomain: unknown, readSessionPersiste
 		// 补写域打开期间到达的改动，或把导入结果写进域。
 		const queued = pendingWrites;
 		pendingWrites = [];
-		if (queued.length > 0 || imported !== null) await persist();
+		if (queued.length > 0 || imported !== null) {
+			enqueuePersist();
+			try {
+				await flushState();
+			} catch (error) {
+				logWarn('state', `初始状态写入 storage domain 失败：${errorText(error)}`);
+			}
+		}
 		logInfo('state', imported === null
 			? `状态文档已接入 storage domain（单元 ${DOMAIN_NAME}）`
 			: `旧版状态文档已导入 storage domain（单元 ${DOMAIN_NAME}）`);
@@ -289,10 +302,14 @@ export async function closeStateStore(): Promise<void> {
 	// 让尚未完成的打开失效：它们在每次等待后比对自己的代次。
 	openGeneration += 1;
 	const handle = domainHandle;
+	// 关闭前等待已排队的写入完成，避免域关闭后仍有写入落在旧句柄上。
+	await persistChain;
 	domainHandle = null;
 	domainGlobal = null;
 	stateDoc = null;
 	pendingWrites = [];
+	persistChain = Promise.resolve();
+	persistFailures = [];
 	if (handle === null) return;
 	try {
 		await handle.close();
@@ -853,7 +870,8 @@ function mergeDrafts(base: { readonly commitMessages: Record<string, string> } |
 
 /**
  * 更新内存文档并交给 storage domain 落盘。内存态是权威读面：域写入失败时保留内存值，
- * 面板照常工作，只留一条记录。域打开前的写入进入队列，域就绪后统一落盘。
+ * 失败由 {@link flushState} 报告给命令调用方；后台写入只记录日志。域打开前的写入进入队列，
+ * 域就绪后统一落盘。
  *
  * @param next - 新文档。
  * @returns 无。
@@ -862,26 +880,49 @@ function save(next: StateDocument): void {
 	stateDoc = { ...next, writtenAt: Date.now() };
 	if (domainGlobal === null) {
 		// 域尚未打开：写入进入队列，域就绪后统一落盘。
-		if (pendingWrites.length === 0) pendingWrites.push(() => { void persist(); });
+		if (pendingWrites.length === 0) pendingWrites.push(() => { enqueuePersist(); });
 		return;
 	}
-	void persist();
+	enqueuePersist();
 }
 
 /**
- * 把内存文档交给域落盘。
+ * 把当前内存文档排进串行落盘队列。
  *
- * @returns 落盘完成。
+ * 队列中的每个任务写入入队时的文档快照，失败原因累积到 {@link persistFailures}；
+ * 后续写入仍会继续执行，不会因前一项失败而停止。
+ *
+ * @returns 无。
  */
-async function persist(): Promise<void> {
+function enqueuePersist(): void {
 	const global = domainGlobal;
 	const doc = stateDoc;
 	if (global === null || doc === null) return;
-	try {
-		await global.set(doc);
-	} catch (error) {
-		logWarn('state', `状态文档写入 storage domain 失败，本次改动只留在内存里：${errorText(error)}`);
-	}
+	persistChain = persistChain.then(async () => {
+		try {
+			await global.set(doc);
+		} catch (error) {
+			const message = errorText(error);
+			persistFailures.push(message);
+			logWarn('state', `状态文档写入 storage domain 失败，改动保留在内存中：${message}`);
+		}
+	});
+}
+
+/**
+ * 等待调用时已排队的写入全部落定；期间有失败时抛出合并后的原因。
+ *
+ * 失败列表在报告后清空。命令写路径在保存后调用本函数，把失败回投给客户端。
+ *
+ * @returns 无。
+ * @throws 排队的写入中有失败时。
+ */
+export async function flushState(): Promise<void> {
+	await persistChain;
+	if (persistFailures.length === 0) return;
+	const failures = persistFailures;
+	persistFailures = [];
+	throw new Error(`状态未能持久化：${failures.join('；')}`);
 }
 
 /**
@@ -1131,4 +1172,6 @@ export function resetStateCache(): void {
 	domainFailure = null;
 	pendingWrites = [];
 	sessionCwds = new Map();
+	persistChain = Promise.resolve();
+	persistFailures = [];
 }
