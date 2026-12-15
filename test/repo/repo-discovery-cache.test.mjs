@@ -35,7 +35,7 @@ const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-const { makeTree, shapeOf } = createRepoFixture(temps, statePath);
+const { makeTree, shapeOf } = createRepoFixture(temps);
 
 // 只读用例共享同一棵树；各用例调用前都清空发现缓存，缓存不跨用例串扰。写操作用例各自建树。
 const sharedTree = makeTree();

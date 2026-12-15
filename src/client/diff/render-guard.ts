@@ -8,6 +8,7 @@
 import React from 'react';
 import { errorText } from '../../shared/error-text.ts';
 import css from '../css/index.module.css';
+import { t } from '../i18n.ts';
 
 /** 守卫的状态。 */
 interface DiffRenderGuardState {
@@ -46,8 +47,8 @@ export class DiffRenderGuard extends React.Component<{ readonly children?: React
 		return React.createElement(
 			'div',
 			{ className: css.status, role: 'alert', 'data-sc-diff-failed': '' },
-			React.createElement('span', null, `这段差异渲染失败：${this.state.failure}`),
-			React.createElement('button', { type: 'button', className: css.tool, onClick: this.retry }, '重试'),
+			React.createElement('span', null, t(`这段差异渲染失败：{__p0__}`, { __p0__: this.state.failure })),
+			React.createElement('button', { type: 'button', className: css.tool, onClick: this.retry }, t("重试")),
 		);
 	}
 }

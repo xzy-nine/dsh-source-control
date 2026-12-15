@@ -10,18 +10,12 @@
  */
 import cp from 'node:child_process';
 import fs from 'node:fs/promises';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { benchConnection } from './bench-connection.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-if (!existsSync(routesPath)) {
-	console.error('未找到宿主产物，请先 pnpm build:host');
-	process.exit(1);
-}
 const repo = process.argv[2] ?? process.cwd();
 const rounds = Math.max(1, Number.parseInt(process.argv[3] ?? '3', 10));
 /** 采样间隔：大于宿主只读结果缓存的 200ms TTL。 */
@@ -46,31 +40,16 @@ for (const kind of ['readFile', 'stat', 'readdir']) {
 }
 syncBuiltinESMExports();
 
-const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-const routes = new Map();
-registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } });
-const handler = routes.get('/dsh-source-control/gg/api');
+const { call: send } = await benchConnection();
 
 /**
- * 经真实路由发一条命令。
+ * 经命令分派发一条命令。
  *
  * @param message - 命令载荷；`repo` 缺省为被测仓库。
  * @returns 响应载荷。
  */
 function call(message) {
-	return new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = { writeHead() {}, end(text) { try { resolve(JSON.parse(text)); } catch (error) { reject(error); } } };
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	return send({ repo, ...message });
 }
 const cooldown = () => new Promise((resolve) => setTimeout(resolve, COOLDOWN_MS));
 

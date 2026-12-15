@@ -12,6 +12,7 @@ import {
 	activeWorkspaceOf, chunkPaths, dropWorkspace, getWorkspaceSnapshot, preloadWorkspace, refreshWorkspace, rescanWorkspace,
 	subscribeWorkspace, retryDelayMs, setRetryDelay,
 } from '../../src/client/panel/repo-preload.ts';
+import { installLegacyClientConnection as installClientConnection } from '../client-remote.mjs';
 
 /** 一个仓库节点。 */
 function repoNode(path, children = []) {
@@ -30,22 +31,26 @@ function worktreeNode(path) {
 }
 
 /**
- * 按命令名返回响应的 fetch 替身。
+ * 按命令名返回响应的 connection 替身。
+ *
+ * 命令经 `installClientConnection` 装进传输层，调用仍走真实的命令序列与解析层。
  *
  * @param handlers - 命令名 -> 响应载荷。
  * @returns { restore, calls }：还原函数与收到的命令序列。
  */
 function stubFetch(handlers) {
-	const original = globalThis.fetch;
 	const calls = [];
-	globalThis.fetch = async (_url, init) => {
-		const body = JSON.parse(init.body);
-		calls.push(body);
-		const handler = handlers[body.command];
-		const payload = handler === undefined ? { error: `未知命令: ${body.command}` } : handler(body);
-		return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
-	};
-	return { restore: () => { globalThis.fetch = original; }, calls };
+	installClientConnection({
+		rpc: {
+			async call(_channel, endpoint, payload) {
+				const body = { ...payload, command: endpoint };
+				calls.push(body);
+				const handler = handlers[endpoint];
+				return handler === undefined ? { error: `未知命令: ${endpoint}` } : handler(body);
+			},
+		},
+	});
+	return { restore: () => { installClientConnection(undefined); }, calls };
 }
 
 /**

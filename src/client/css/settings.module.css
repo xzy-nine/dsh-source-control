@@ -82,3 +82,24 @@
 .fbPathLink:disabled{cursor:default;opacity:0.8}
 
 .fbActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+/* ── 调试信息页签 ──────────────────────────────────────────── */
+
+.dbgWrap{display:flex;flex-direction:column;gap:12px;font-size:12px}
+
+.dbgRow{display:flex;align-items:baseline;gap:8px;min-width:0}
+
+.dbgLabel{font-size:12px;color:var(--dsw-alias-label-secondary);flex:none;min-width:64px}
+
+.dbgValue{font-family:var(--ds-font-family-code, monospace);font-size:11px;color:var(--dsw-alias-label-primary);word-break:break-all}
+
+.dbgNote{font-size:11px;color:var(--dsw-alias-label-tertiary);flex:none}
+
+.dbgLive{font-size:11px;color:var(--dsw-alias-label-primary);flex:none}
+
+.dbgIdle{font-size:11px;color:var(--dsw-alias-label-tertiary);flex:none}
+
+.dbgBlock{display:flex;flex-direction:column;gap:2px;padding:4px 0;border-top:1px solid var(--dsw-alias-border-l1)}
+
+.dbgPath{font-family:var(--ds-font-family-code, monospace);font-size:11px;color:var(--dsw-alias-label-secondary);word-break:break-all;user-select:text}
+
+.dbgActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

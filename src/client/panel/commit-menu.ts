@@ -23,6 +23,7 @@ import { checkboxThenRun, textThenRun } from './menu/shared.ts';
 import type { GraphMenuDeps, MenuAction, MenuContext, RefMenuTarget } from './menu/shared.ts';
 export type { GraphMenuDeps, RefMenuTarget } from './menu/shared.ts';
 import { BUILDERS } from './menu/registry.ts';
+import { t } from '../i18n.ts';
 
 
 /**
@@ -30,17 +31,24 @@ import { BUILDERS } from './menu/registry.ts';
  *
  * 数组顺序即 JSON 里的顺序，提交菜单与引用菜单都按它渲染。
  */
-const ACTIONS: readonly MenuAction[] = MENU_ACTIONS.map((meta) => ({
-	...meta,
-	/*
-	 * 每个操作各自给 `run` 注入意图：菜单项的处理函数在构建时就绑定了操作，日志因此能记下
-	 * 用户点的是哪一项，而不只是随后执行了哪条 git 命令。
-	 */
-	build: (ctx: MenuContext) => BUILDERS[meta.id](
-		{ ...ctx, deps: { ...ctx.deps, run: (scope, operation) => ctx.deps.run(scope, operation, meta.title) } },
-		meta,
-	),
-}));
+const TITLE_FIELDS = ['title', 'commitTitle', 'commitItemTitle', 'commitCurrentTitle', 'commitRemoteTitle'] as const;
+const ACTIONS: readonly MenuAction[] = MENU_ACTIONS.map((meta) => {
+	const action = {
+		...meta,
+		/*
+		 * 每个操作各自给 `run` 注入意图：菜单项的处理函数在构建时就绑定了操作，日志因此能记下
+		 * 用户点的是哪一项，而不只是随后执行了哪条 git 命令。
+		 */
+		build: (ctx: MenuContext) => BUILDERS[meta.id](
+			{ ...ctx, deps: { ...ctx.deps, run: (scope, operation) => ctx.deps.run(scope, operation, meta.title) } },
+			action,
+		),
+	} as MenuAction;
+	for (const field of TITLE_FIELDS) {
+		Object.defineProperty(action, field, { enumerable: true, get: () => t(meta[field]) });
+	}
+	return action;
+});
 
 /** 按 id 取一项引用操作。 */
 const ACTION_BY_ID = new Map(ACTIONS.map((action) => [action.id, action]));
@@ -133,7 +141,7 @@ function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 	items.push(DIVIDER);
 	push(items, {
 		title: COMMIT_MENU.createBranch, disabled: isUncommitted,
-		onClick: textThenRun({ title: '创建分支', label: '新分支名', placeholder: 'feature/xxx' },
+		onClick: textThenRun({ title: t("创建分支"), label: t("新分支名"), placeholder: 'feature/xxx' },
 			(name) => { void deps.run('history', async () => { throwIfError(await createBranch(ctx.repo, name, commit.hash, true)); }); }),
 	});
 	push(items, byId('deleteBranch'));
@@ -145,7 +153,7 @@ function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 		items.push(DIVIDER);
 		push(items, { title: COMMIT_MENU.createTag, onClick: () => {
 			void (async () => {
-				const name = await showText({ title: '创建标签', label: '标签名', placeholder: 'v1.0.0' });
+				const name = await showText({ title: t("创建标签"), label: t("标签名"), placeholder: 'v1.0.0' });
 				if (name === null || name === '') return;
 				/*
 				 * 创建后一并推送到远程：标签与它指向的提交一起发布，不需要单独推送。
@@ -154,7 +162,7 @@ function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 				const { remotes } = deps;
 				const remote = remotes.length === 0 ? null
 					: remotes.length === 1 ? remotes[0].name
-						: await showSelect({ title: '推送标签到远程', options: remotes.map((item) => ({ value: item.name, label: item.name })) });
+						: await showSelect({ title: t("推送标签到远程"), options: remotes.map((item) => ({ value: item.name, label: item.name })) });
 				// 多远程时取消（null）与空选择都按用户取消处理；没有远程时 remote 为 null，只创建本地标签。
 				if (remotes.length > 1 && (remote === null || remote === '')) return;
 				void deps.run('history', async () => { throwIfError(await addTag(ctx.repo, name, commit.hash, 0, '', false, remote)); });
@@ -171,9 +179,9 @@ function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 		{ title: COMMIT_MENU.resetSoft, onClick: () => { void deps.run('history', async () => { throwIfError(await resetToCommit(ctx.repo, commit.hash, 'soft')); }); } },
 		{ title: COMMIT_MENU.resetMixed, onClick: () => { void deps.run('history', async () => { throwIfError(await resetToCommit(ctx.repo, commit.hash, 'mixed')); }); } },
 		{ title: COMMIT_MENU.resetHard, danger: true, onClick: checkboxThenRun({
-			title: '重置当前分支',
-			message: `当前分支将重置到 ${commit.hash.slice(0, 7)}（硬重置）。未提交的改动会丢失。`,
-			checkboxLabel: '我已知晓并继续', danger: true,
+			title: t("重置当前分支"),
+			message: t(`当前分支将重置到 {__p0__}（硬重置）。未提交的改动会丢失。`, { __p0__: commit.hash.slice(0, 7) }),
+			checkboxLabel: t("我已知晓并继续"), danger: true,
 		}, () => { void deps.run('history', async () => { throwIfError(await resetToCommit(ctx.repo, commit.hash, 'hard')); }); }) },
 	] } : null);
 	push(items, byId('rebaseOnto'));

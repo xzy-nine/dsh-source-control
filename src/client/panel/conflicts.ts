@@ -7,6 +7,7 @@
  */
 import { CONFLICT_KIND_CODE, conflictKindOfPair, type ConflictKind } from '../../shared/conflict-kind.ts';
 import type { ConflictAction, ConflictStages, WorkingTreeEntry } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /** 索引列里算作「已暂存」的状态码。 */
 const INDEX_CODES: ReadonlySet<string> = new Set(['M', 'A', 'D', 'R', 'C']);
@@ -116,13 +117,13 @@ const AVAILABILITY: Readonly<Record<ConflictKind, readonly ConflictAction[]>> = 
 	'both-deleted': ['markResolved'],
 };
 
-/** 动作文案。 */
+/** 动作文案：保存源 key，读取时按当前语言翻译。 */
 const ACTION_TITLE: Readonly<Record<ConflictAction, string>> = {
-	ours: '采用当前更改',
-	theirs: '采用传入的更改',
-	delete: '删除文件',
-	markResolved: '标记为已解决',
-	restoreMarkers: '重新生成冲突标记',
+	ours: "采用当前更改",
+	theirs: "采用传入的更改",
+	delete: "删除文件",
+	markResolved: "标记为已解决",
+	restoreMarkers: "重新生成冲突标记",
 };
 
 /**
@@ -149,7 +150,7 @@ export function conflictActionsOf(entry: WorkingTreeEntry, stages: ConflictStage
 	};
 	return (Object.keys(ACTION_TITLE) as ConflictAction[])
 		.filter((action) => actions.includes(action))
-		.map((action) => ({ action, title: ACTION_TITLE[action], enabled: usable(action) }));
+		.map((action) => ({ action, title: t(ACTION_TITLE[action]), enabled: usable(action) }));
 }
 
 /**

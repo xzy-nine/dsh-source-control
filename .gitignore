@@ -5,3 +5,6 @@ node_modules/
 lib/
 /.dsh-ops/
 .negtest.sh
+
+# Typert 生成器临时工作区
+.typert-workspace/

@@ -35,7 +35,7 @@ const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-const { makeTree, normalizePath, submodulesOf, worktreesOf } = createRepoFixture(temps, statePath);
+const { makeTree, normalizePath, submodulesOf, worktreesOf } = createRepoFixture(temps);
 
 test('discoverRepositories：节点排序、children 与 truncated', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);

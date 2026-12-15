@@ -6,7 +6,8 @@ import type { WorkingTreeStateFields } from '../../shared/working-tree-state.ts'
 import type { Commit, RefItem, Remote, RepoNode, RepoSync, WorkingTreeEntry } from '../shared/types.ts';
 import type { StashEntry } from '../../shared/stash.ts';
 import { recordListOf } from '../../shared/record-list.ts';
-import { callApi, commandError } from './http.ts';
+import { callApi, requireApi } from './http.ts';
+import { t } from '../i18n.ts';
 
 /**
  * 给一条请求体附上刷新编号。
@@ -175,17 +176,15 @@ export interface WorkingTreeSnapshot extends WorkingTreeStateFields {
  * @returns 变更条目与分支、上游、领先/落后数与停下的操作。
  */
 export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal, noCache = false, refreshId?: number, fresh = false): Promise<WorkingTreeSnapshot> {
-	const payload = await callApi(cwd, withRefreshId(
-		withFresh({ command: 'loadWorkingTreeSnapshot', noCache }, fresh),
-		refreshId,
-	), signal);
 	/*
 	 * 快照命令把「仓库可用但工作区读不出来」放在 error 里回投（空条目 + 错误文本），
 	 * 而不是非 2xx：这类结果按失败抛出，否则界面会把空条目当成「没有改动」，刷新的相位也
 	 * 收不回来。非仓库路径回的是空快照且 error 为 null，不受影响。
 	 */
-	const error = commandError(payload);
-	if (error !== null) throw new Error(error);
+	const payload = await requireApi(cwd, withRefreshId(
+		withFresh({ command: 'loadWorkingTreeSnapshot', noCache }, fresh),
+		refreshId,
+	), signal);
 	return {
 		entries: (Array.isArray(payload.entries) ? payload.entries : []) as WorkingTreeEntry[],
 		head: typeof payload.head === 'string' ? payload.head : null,
@@ -383,8 +382,8 @@ export async function loadGraph(cwd: string, {
 		windowLimitReached: commitsPayload.windowLimitReached === true,
 	};
 }
-/** 引用类型到展示词。 */
-const REF_KIND: Record<'branch' | 'remote' | 'tag', string> = { branch: '分支', remote: '远程', tag: '标记' };
+/** 引用类型到展示文案的源 key；读取时按当前语言翻译。 */
+export const REF_KIND_LABEL: Record<'branch' | 'remote' | 'tag', string> = { branch: "分支", remote: "远程", tag: "标记" };
 
 /**
  * 读取仓库的全部引用，供引用筛选弹窗与手选校验使用。
@@ -403,7 +402,7 @@ export async function loadRefs(cwd: string, showRemoteBranches = true, signal?: 
 		if (typeof record.id !== 'string' || typeof record.name !== 'string' || typeof record.hash !== 'string') continue;
 		const type = record.type === 'branch' || record.type === 'remote' || record.type === 'tag' ? record.type : null;
 		if (type === null) continue;
-		refs.push({ id: record.id, name: record.name, hash: record.hash, type, kind: REF_KIND[type] });
+		refs.push({ id: record.id, name: record.name, hash: record.hash, type, kind: t(REF_KIND_LABEL[type]) });
 	}
 	return refs;
 }

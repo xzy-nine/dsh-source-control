@@ -7,6 +7,7 @@
  */
 
 import { slashPath } from '../shared/path-key.ts';
+import { t } from '../i18n.ts';
 
 /** 地址前缀（scope 为 session）。 */
 const FILE_ADDRESS_PREFIX = 'dsh-resource://file/session/';
@@ -157,15 +158,15 @@ export function parseGitDiffAddress(address: unknown): GitDiffAddress | null {
 /** 差异页标题的文案。文案归此处，调用方与测试都按引用取用。 */
 export const DIFF_TITLE_TEXT = {
 	/** 工作区未暂存的改动。 */
-	worktree: '更改',
+	worktree: "更改",
 	/** 工作区已暂存的改动。 */
-	staged: '暂存的更改',
+	staged: "暂存的更改",
 	/** 未提交伪提交在标题里的代替名。 */
-	worktreeHash: '工作区',
+	worktreeHash: "工作区",
 	/** 单个提交；`{hash}` 为短哈希。 */
-	commit: '提交 {hash}',
+	commit: "提交 {hash}",
 	/** 两个提交的对比；`{base}` 与 `{hash}` 为两侧短哈希。 */
-	compare: '对比 {base} → {hash}',
+	compare: "对比 {base} → {hash}",
 } as const;
 
 /**
@@ -175,8 +176,8 @@ export const DIFF_TITLE_TEXT = {
  * @returns 侧栏页签上的标题，模板取自 {@link DIFF_TITLE_TEXT}。
  */
 export function gitDiffTitle(scope: GitDiffScope): string {
-	const short = (hash: string): string => (hash === '*' ? DIFF_TITLE_TEXT.worktreeHash : hash.slice(0, 7));
-	if (scope.kind === 'worktree') return scope.staged ? DIFF_TITLE_TEXT.staged : DIFF_TITLE_TEXT.worktree;
-	if (scope.kind === 'commit') return DIFF_TITLE_TEXT.commit.replace('{hash}', short(scope.hash));
-	return DIFF_TITLE_TEXT.compare.replace('{base}', short(scope.baseHash)).replace('{hash}', short(scope.hash));
+	const short = (hash: string): string => (hash === '*' ? t(DIFF_TITLE_TEXT.worktreeHash) : hash.slice(0, 7));
+	if (scope.kind === 'worktree') return scope.staged ? t(DIFF_TITLE_TEXT.staged) : t(DIFF_TITLE_TEXT.worktree);
+	if (scope.kind === 'commit') return t(DIFF_TITLE_TEXT.commit, { hash: short(scope.hash) });
+	return t(DIFF_TITLE_TEXT.compare, { base: short(scope.baseHash), hash: short(scope.hash) });
 }

@@ -7,17 +7,21 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/** 状态文档产物的绝对路径：夹具自己算，调用方不必再传。 */
+const STATE_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'lib', 'src', 'source-control', 'state-store.js');
 
 /**
  * 建立一组仓库发现夹具。
  *
+ * 状态文档只经 storage domain 读写，因此这里装一个内存域：生产代码没有回退文件，测试也不该有。
+ *
  * @param temps - 调用方的隔离目录登记表；makeTemp 建出的目录登记其中，由调用方的 after 统一删除。
- * @param statePath - 状态文档产物的绝对路径，供 resetState 清内存镜像。
  * @returns 夹具函数集合。
  */
-export function createRepoFixture(temps, statePath) {
+export function createRepoFixture(temps) {
 	/** 建一个隔离目录并登记清理。 */
 	function makeTemp(prefix) {
 		const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -119,10 +123,37 @@ export function createRepoFixture(temps, statePath) {
 		};
 	}
 
-	/** 清掉状态文档的内存镜像，使下一次读取重新落盘载入。 */
+	/** 本夹具共用的内存 storage domain；内容跨 resetState 保留，等价于「同一个 profile」。 */
+	let sharedDomain = null;
+	/** 共用域里的文档。 */
+	let storedDoc = { writtenAt: 0, settings: null, layout: null, refFilters: {}, workspaces: {}, drafts: null };
+
+	/**
+	 * 取共用的内存 storage domain，第一次调用时建立。
+	 *
+	 * @returns 域。
+	 */
+	function memoryDomain() {
+		sharedDomain ??= {
+			open: async () => ({
+				global: {
+					get: () => storedDoc,
+					set: async (value) => { storedDoc = value; },
+				},
+			}),
+		};
+		return sharedDomain;
+	}
+
+	/**
+	 * 清掉状态文档的内存镜像并重新接上共用域。
+	 *
+	 * 域里的内容保留：与「同一 profile 重新装载插件」一致。
+	 */
 	async function resetState() {
-		const { resetStateCache } = await import(pathToFileURL(statePath).href);
+		const { openStateStore, resetStateCache } = await import(pathToFileURL(STATE_PATH).href);
 		resetStateCache();
+		await openStateStore(memoryDomain());
 	}
 
 	/**

@@ -1,10 +1,13 @@
 /**
- * 宿主 API 传输层：统一构造 POST 请求、解析响应并把错误文本转成异常。
+ * 宿主 API 传输层：命令走 Typert Remote 的 sourceControl.invoke，事件流走精确 Fetch。
  */
 import { errorText } from '../../shared/error-text.ts';
+import { stringListOf } from '../../shared/record-list.ts';
+import { isRemoteFailure, sourceControlRemote, type RemoteCallResult } from './remote.ts';
+import { t } from '../i18n.ts';
 
-/** API 路由，与宿主注册的路径一致。 */
-export const API_PATH = '/dsh-source-control/gg/api';
+/** 事件流的精确 Fetch 路由，文档相对形式。 */
+export const EVENTS_PATH = 'api/source-control/events';
 
 /** 命令失败的转报钩子；由 ./log.ts 安装，未安装时不做任何事。 */
 type ApiFailureReporter = (level: 'W' | 'E', tag: string, message: string) => void;
@@ -15,8 +18,6 @@ let reportApiFailure: ApiFailureReporter | undefined;
 /**
  * 安装命令失败的转报钩子。
  *
- * 钩子由 ./log.ts 安装：transport 不依赖日志模块，避免两者互相导入。
- *
  * @param reporter - 转报函数；传 undefined 卸载。
  */
 export function setApiFailureReporter(reporter: ApiFailureReporter | undefined): void {
@@ -26,13 +27,11 @@ export function setApiFailureReporter(reporter: ApiFailureReporter | undefined):
 /**
  * 把未知值读成字符串数组。
  *
- * 宿主载荷里的数组元素类型不可信：非数组给空数组，元素逐个按字符串筛掉其余类型。
- *
  * @param value - 待读的载荷字段。
- * @returns 只含字符串的数组。
+ * @returns 非数组为空数组，元素逐个按字符串筛掉其余类型。
  */
 export function stringsOf(value: unknown): string[] {
-	return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+	return stringListOf(value);
 }
 
 /**
@@ -46,32 +45,22 @@ export function hunksOf(payload: Record<string, unknown>): unknown[] {
 }
 
 /**
- * 向一个宿主路由发一次 JSON POST。
+ * 取一条精确 Fetch 路由的文档相对地址。
  *
- * @param path - 路由。
- * @param body - 请求体。
- * @param signal - 取消信号。
- * @returns 原始响应。
+ * @param path - 相对路径，例如 `api/source-control/events`。
+ * @returns 可直接交给 `fetch` 的地址。
  */
-export function postJson(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
-	return fetch(path, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify(body),
-		signal,
-	});
+export function routeUrl(path: string): string {
+	return new URL(path, document.baseURI).href;
 }
 
 /**
  * 调用一条宿主命令。
  *
- * 宿主在非 2xx 响应里同样带 `error` 文本（如未知命令、缺少参数）；命令级错误文本优先于
- * HTTP 状态码，取不到文本时才用状态码。
- *
  * @param cwd - 会话工作区路径，作为 repo 传给宿主。
  * @param message - 命令载荷，`command` 由调用方给出。
- * @param signal - 取消信号；中止时 fetch 抛 AbortError。
- * @returns 宿主响应。
+ * @param signal - 取消信号；中止时抛 AbortError。
+ * @returns 命令结果载荷。
  */
 export async function callApi(cwd: string, message: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
 	const payload = await callApiRaw(cwd, message, signal);
@@ -83,43 +72,47 @@ export async function callApi(cwd: string, message: Record<string, unknown>, sig
 /**
  * 调用一条宿主命令，把 `error` 原样留在返回值里而不抛错。
  *
- * 供需要按错误内容分支的调用方使用（如把 git 的英文长文替换为可读提示）；只关心
- * 成功/失败的调用方用 {@link callApi}。HTTP 层失败仍抛错，因为此时没有命令级信息。
- *
  * @param cwd - 会话工作区路径，作为 repo 传给宿主。
  * @param message - 命令载荷，`command` 由调用方给出。
  * @param signal - 取消信号。
  * @returns 宿主响应，含可能的 `error` 字段。
  */
 export async function callApiRaw(cwd: string, message: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
-	// 日志上报自身的失败不上报，避免一次失败递归引出下一次上报。
 	const command = typeof message.command === 'string' ? message.command : '';
 	const report = command === 'logEvent' ? undefined : reportApiFailure;
-	let response: Response;
+	let namespace;
 	try {
-		response = await postJson(API_PATH, { repo: cwd, ...message }, signal);
+		namespace = await sourceControlRemote();
 	} catch (error) {
-		// 取消不是失败：面板中止在途请求是常规操作。
-		if (signal?.aborted !== true) report?.('E', 'api', `请求宿主命令 ${command} 失败（网络层）：${errorText(error)}`);
+		const reason = error instanceof Error ? error.message : t("客户端没有可用的 Remote 服务");
+		report?.('E', 'api', t(`请求宿主命令 {__p0__} 失败：{__p1__}`, { __p0__: command, __p1__: reason }));
 		throw error;
 	}
-	const text = await response.text();
-	let payload: Record<string, unknown> = {};
+	let result: RemoteCallResult<unknown>;
 	try {
-		const parsed = text === '' ? {} : JSON.parse(text) as unknown;
-		if (parsed !== null && typeof parsed === 'object') payload = parsed as Record<string, unknown>;
-	} catch {
-		/* 非 JSON 响应：保留状态码作为错误信息 */
+		const { command: _command, ...args } = message;
+		const payload = JSON.parse(JSON.stringify({ repo: cwd, ...args })) as Record<string, unknown>;
+		const method = (namespace as unknown as Record<string, ((request: unknown, signal?: AbortSignal) => Promise<RemoteCallResult<unknown>>) | undefined>)[command];
+		if (typeof method !== 'function') throw new Error(t(`没有注册 Remote 方法：{__p0__}`, { __p0__: command }));
+		result = await method.call(namespace, payload, signal);
+	} catch (error) {
+		if (signal?.aborted !== true) report?.('E', 'api', t(`请求宿主命令 {__p0__} 失败（传输层）：{__p1__}`, { __p0__: command, __p1__: errorText(error) }));
+		throw error;
 	}
-	// 宿主在非 2xx（如未知命令）时同样带 `error` 文本，状态码只在没有该文本时兜底。
+	if (isRemoteFailure(result)) {
+		const code = typeof result.error.code === 'string' ? result.error.code : 'gateway/internal';
+		const message = typeof result.error.message === 'string' ? result.error.message : t("宿主拒绝了该命令");
+		report?.('E', 'api', t(`宿主命令 {__p0__} 被拒绝（{__p1__}）：{__p2__}`, { __p0__: command, __p1__: code, __p2__: message }));
+		const error = new Error(message);
+		if (signal?.aborted === true || code === 'gateway/cancelled') error.name = 'AbortError';
+		throw error;
+	}
+	const value = result.value;
+	const payload: Record<string, unknown> = value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 	const { error } = payload;
 	if (typeof error === 'string' && error !== '') {
-		report?.('W', 'api', `宿主命令 ${command} 返回失败：${error}`);
+		report?.('W', 'api', t(`宿主命令 {__p0__} 返回失败：{__p1__}`, { __p0__: command, __p1__: error }));
 		return payload;
-	}
-	if (!response.ok) {
-		report?.('E', 'api', `宿主命令 ${command} 的 HTTP 响应异常，状态码 ${String(response.status)}`);
-		return { ...payload, error: `宿主返回 ${response.status}` };
 	}
 	return payload;
 }
@@ -135,6 +128,26 @@ export async function callApiRaw(cwd: string, message: Record<string, unknown>, 
  */
 export function throwIfError(error: string | null, describe: (error: string) => string = (text) => text): void {
 	if (error !== null) throw new Error(describe(error));
+}
+
+/**
+ * 发一条命令，失败时抛出。
+ *
+ * 命令级的失败放在 `error` 字段里回投，传输层仍是成功；调用方多数只要「成功就拿到载荷、失败就抛」，
+ * 这一层把两段固定写法收成一句。
+ *
+ * @param cwd - 会话工作区路径；未知时传空串。
+ * @param message - 请求体。
+ * @param signal - 中止信号。
+ * @returns 响应载荷。
+ */
+export async function requireApi(
+	cwd: string, message: Record<string, unknown>, signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+	const payload = await callApi(cwd, message, signal);
+	const error = commandError(payload);
+	if (error !== null) throw new Error(error);
+	return payload;
 }
 
 /**

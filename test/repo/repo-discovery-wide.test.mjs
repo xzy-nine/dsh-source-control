@@ -35,7 +35,7 @@ const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-const { makeTemp, makeRepoAt } = createRepoFixture(temps, statePath);
+const { makeTemp, makeRepoAt } = createRepoFixture(temps);
 
 /** 仓库模板：一次建好已提交仓库，用例按下标克隆到原位，断言与目录布局不变。 */
 const repoTemplate = makeTemp('gg-disc-tmpl-');

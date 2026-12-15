@@ -11,6 +11,7 @@ import { cancellableEntriesOf } from './busy.ts';
 import type { CancellableEntry } from './busy.ts';
 import type { BusyEntry } from '../shared/types.ts';
 import css from '../css/dialog.module.css';
+import { t } from '../i18n.ts';
 
 /** 停止入口的属性。 */
 export interface CancelBannerProps {
@@ -35,9 +36,9 @@ export interface CancelBannerProps {
  */
 async function confirmCancel(entry: CancellableEntry, onCancel: (cancelKey: string) => void): Promise<void> {
 	const ok = await showConfirmation({
-		title: '停止操作',
-		message: `要停止「${entry.label}」吗？\n\n该操作起的 git 进程会被终止，已经取回的数据保留，未完成的部分需要重新执行。`,
-		confirmLabel: '停止', cancelLabel: '继续等待', danger: true,
+		title: t("停止操作"),
+		message: t(`要停止「{__p0__}」吗？\n\n该操作起的 git 进程会被终止，已经取回的数据保留，未完成的部分需要重新执行。`, { __p0__: entry.label }),
+		confirmLabel: t("停止"), cancelLabel: t("继续等待"), danger: true,
 	});
 	if (ok) onCancel(entry.cancelKey);
 }
@@ -57,10 +58,10 @@ export function CancelRow({ busy, onCancel, extraRowKeys = [] }: CancelBannerPro
 		...rows.map((entry) => React.createElement(
 			'div',
 			{ key: entry.cancelKey, className: css.cancelRow },
-			React.createElement('span', { className: css.cancelRowText }, `${entry.label} 进行中…`),
+			React.createElement('span', { className: css.cancelRowText }, t(`{__p0__} 进行中…`, { __p0__: entry.label })),
 			React.createElement(Button, {
 				variant: 'ghost', size: 'sm', onClick: () => { void confirmCancel(entry, onCancel); },
-			}, '停止'),
+			}, t("停止")),
 		)),
 	);
 }
@@ -85,9 +86,9 @@ export function CancelDialog({ busy, onCancel, onClose }: CancelDialogProps): Re
 	return React.createElement(
 		'dialog',
 		{ className: css.cancelDialog, open: true },
-		React.createElement('div', { className: css.dialogTitle }, '正在执行'),
-		React.createElement('div', { className: css.dialogHint }, `${entry.label} 需要一段时间，期间面板的部分功能不可用。`),
-		primaryButton({ label: '停止', onClick: () => { void confirmCancel(entry, onCancel).then(onClose); } }),
-		React.createElement(Button, { variant: 'ghost', size: 'sm', onClick: onClose }, '继续等待'),
+		React.createElement('div', { className: css.dialogTitle }, t("正在执行")),
+		React.createElement('div', { className: css.dialogHint }, t(`{__p0__} 需要一段时间，期间面板的部分功能不可用。`, { __p0__: entry.label })),
+		primaryButton({ label: t("停止"), onClick: () => { void confirmCancel(entry, onCancel).then(onClose); } }),
+		React.createElement(Button, { variant: 'ghost', size: 'sm', onClick: onClose }, t("继续等待")),
 	);
 }

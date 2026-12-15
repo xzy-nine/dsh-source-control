@@ -24,6 +24,7 @@ import {
 	rememberRepoInfo, rememberedPanelState, rememberedRepoInfo, setActiveGraphRepo,
 } from './graph-window-cache.ts';
 import type { KnownRepoInfo } from './graph-window-cache.ts';
+import { t } from '../i18n.ts';
 
 export { dropGraphWindows, dropRenderedGraph, rememberedMaxCommits } from './graph-window-cache.ts';
 
@@ -183,7 +184,7 @@ function mergeWithTail(previous: readonly Commit[], window: readonly Commit[]): 
  * @returns 无。
  */
 function logRefreshDone(level: 'I' | 'D', label: string, repo: string, startedAt: number): void {
-	logClient(level, 'refresh', `${label}，仓库 ${repo}，耗时 ${String(Date.now() - startedAt)} ms`);
+	logClient(level, 'refresh', t(`{__p0__}，仓库 {__p1__}，耗时 {__p2__} ms`, { __p0__: label, __p1__: repo, __p2__: String(Date.now() - startedAt) }));
 }
 
 /**
@@ -541,7 +542,7 @@ export function useGraphData({
 				settled: background ? settleBoth(previous) : previous,
 				detail: mode === 'full' ? null : previous.detail,
 			}));
-			logRefreshDone('I', mode === 'full' ? '主动刷新完成' : '对账刷新完成', workingTreePath, startedAt);
+			logRefreshDone('I', mode === 'full' ? t("主动刷新完成") : t("对账刷新完成"), workingTreePath, startedAt);
 		} catch (error) {
 			if (generation !== generationRef.current || controller.signal.aborted) return;
 			// 完整刷新两路都走过，两处分区一并收回。
@@ -581,7 +582,7 @@ export function useGraphData({
 			if (controller.signal.aborted || repo !== loadedRepoRef.current) return;
 			setState((previous) => mergeSnapshot(endBackground(previous, 'entries', Date.now(), owner), snapshot));
 	
-			logRefreshDone('D', '只取工作区快照完成', repo, startedAt);
+			logRefreshDone('D', t("只取工作区快照完成"), repo, startedAt);
 		} catch (error) {
 			// 与成功分支同一判据：换仓库后该失败属于旧请求，不影响当前仓库。
 			if (controller.signal.aborted || repo !== loadedRepoRef.current) return;

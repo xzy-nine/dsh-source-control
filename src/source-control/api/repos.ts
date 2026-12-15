@@ -6,24 +6,9 @@ import { registerRepositories, registerWorkspace } from '../repo-watch-registry.
 import { whenLocalSettled } from '../git-exec.js';
 import { initRepository } from '../git-actions.js';
 import { logInfo } from '../logger.js';
-import { walkRepoNodes } from '../../shared/repo-node-walk.js';
-import type { RepoNode } from '../repo-discovery.js';
+import { availableRepoPaths } from '../../shared/repo-paths.js';
+import { getDiscoverMaxDepth } from './defaults.js';
 import type { ApiContext } from './context.js';
-
-/**
- * 取节点树里全部可用节点的路径。
- *
- * 只有磁盘上确实存在的节点才纳入：目录已删除的工作树与子模块留在监视集合里，会让此后每一条
- * 名字缺失的事件都判定为仓库集合变化。
- *
- * @param nodes - 仓库节点列表。
- * @returns 全部可用路径，含工作树与子模块。
- */
-function flattenRepoPaths(nodes: readonly RepoNode[]): string[] {
-	const paths: string[] = [];
-	walkRepoNodes(nodes, (node) => { if (node.available) paths.push(node.path); });
-	return paths;
-}
 
 /**
  * 处理仓库发现与同步取数的一条命令。
@@ -41,7 +26,7 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 				const result = await discoverWorkspace(repo, {
 					shallow: bool('shallow'),
 					fullScan: bool('fullScan'),
-					maxDepth: num('maxDepth', 3),
+					maxDepth: num('maxDepth', getDiscoverMaxDepth()),
 					knownRepos: knownRepos.length > 0 ? knownRepos : undefined,
 				});
 				// 顶层仓库纳入结构监视：工作树与子模块的增删由此即时反映。
@@ -58,7 +43,7 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 				if (repos.length === 0) return { nodes: [] };
 				const nodes = await enrichRepositories(repos);
 				// 补齐结果里的工作树与子模块同样纳入监视：它们的登记项增删要即时反映。
-				registerRepositories(flattenRepoPaths(nodes));
+					registerRepositories(availableRepoPaths(nodes));
 				return { nodes };
 			});
 			break;

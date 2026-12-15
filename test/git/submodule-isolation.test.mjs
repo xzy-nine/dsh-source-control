@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -143,33 +144,10 @@ test('isRepoPath 命令判据：未检出的子模块按非仓库处理', async 
 	 * 命令层用同一判据决定「回空结果还是起 git」。以子模块路径发一条只读命令时，若判据向上
 	 * 命中了父仓库，命令会真的去跑 git 并返回父仓库的数据。
 	 */
-	const { registerGgRoutes } = await import(libPath('routes.js'));
-	const routes = new Map();
-	registerGgRoutes({
-		register(spec) {
-			routes.set(spec.path, spec.handler);
-			return () => {};
-		},
-	});
-	const handler = routes.get('/dsh-source-control/gg/api');
-	const call = (repo, message) => new Promise((done, fail) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = {
-			writeHead() {},
-			end(text) {
-				try { done(JSON.parse(text)); } catch { fail(new Error(`非 JSON 响应：${text}`)); }
-			},
-		};
-		Promise.resolve(handler(req, res)).catch(fail);
-	});
+	const { registerGgRoutes, API_CHANNEL } = await import(libPath('routes.js'));
+	const fake = fakeConnection();
+	registerGgRoutes(fake.connection);
+	const call = (repo, message) => callCommand(fake, API_CHANNEL, { repo, ...message });
 
 	const { parent, sub } = makeUninitializedSubmodule();
 	const subSnapshot = await call(sub, { command: 'loadWorkingTreeSnapshot', noCache: true });

@@ -14,6 +14,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
 import { serial, tempPath } from '../harness.mjs';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 
 const module = await importHostModule('source-control/repo-watcher.js');
 const {
@@ -75,29 +76,12 @@ function setRepos(harness, root, paths) {
 /**
  * 经真实路由 handler 发一条命令。
  *
- * @param handler - `/dsh-source-control/gg/api` 的 handler。
+ * @param fake - 接入面替身。
  * @param message - 命令载荷。
  * @returns 解析后的响应。
  */
-function postCommand(handler, message) {
-	return new Promise((resolve, reject) => {
-		const body = JSON.stringify(message);
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = {
-			writeHead() {},
-			end(text) {
-				try { resolve(JSON.parse(text)); } catch { reject(new Error(`非 JSON 响应：${text}`)); }
-			},
-		};
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+function postCommand(fake, message) {
+	return callCommand(fake, '/source-control', message);
 }
 
 /** 在指定目录执行一次 git。 */
@@ -308,7 +292,8 @@ serial('tools/result 的嵌套调用不单独计数', async () => {
 				return () => { listeners.delete(event); };
 			},
 		};
-		disposers.push(...registerGgRoutes({ register() { return () => {}; } }, undefined, ctx));
+		const fake = fakeConnection();
+		disposers.push(...registerGgRoutes(fake.connection, ctx));
 		const onResult = listeners.get('tools/result');
 		assert.equal(typeof onResult, 'function', '应订阅 tools/result');
 
@@ -608,7 +593,7 @@ serial('扫描判定的内容变化会作废该仓库的宿主缓存', async () 
 		registerRepositories([repo]);
 		registerWorkspace(root);
 		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
-		disposers.push(...registerGgRoutes({ register() { return () => {}; } }));
+		disposers.push(...registerGgRoutes(fakeConnection().connection));
 		const cache = await importHostModule('source-control/host-cache.js');
 		const params = {
 			head: 'aaa', maxCommits: 100, ordering: 'topo', showTags: true, showRemoteBranches: true,
@@ -773,13 +758,13 @@ serial('手动刷新把退避复位到初值', async () => {
 		registerRepositories([repo]);
 		registerWorkspace(root);
 		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
-		const routes = new Map();
-		disposers.push(...registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } }));
+		const fake = fakeConnection();
+		disposers.push(...registerGgRoutes(fake.connection));
 		await scanRepositoriesNow();
 		noteToolActivity();
 		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '先进入退避');
 		// 手动刷新走 invalidateCache：那一轮取数由面板直接发起，不经过扫描。
-		await postCommand(routes.get('/dsh-source-control/gg/api'), { command: 'invalidateCache', repo });
+		await postCommand(fake, { command: 'invalidateCache', repo });
 		assert.equal(toolScanDelayForTest(), 40, '手动刷新后复位');
 	} finally {
 		for (const dispose of disposers) dispose();
@@ -798,16 +783,15 @@ serial('用户主动刷新经 loadCommits 的 fresh 复位退避，轮询的 fre
 		registerRepositories([repo]);
 		registerWorkspace(root);
 		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
-		const routes = new Map();
-		disposers.push(...registerGgRoutes({ register(spec) { routes.set(spec.path, spec.handler); return () => {}; } }));
-		const handler = routes.get('/dsh-source-control/gg/api');
+		const fake = fakeConnection();
+		disposers.push(...registerGgRoutes(fake.connection));
 		await scanRepositoriesNow();
 		noteToolActivity();
 		assert.ok(await waitFor(() => toolScanDelayForTest() > 40), '前提：已进入退避');
 		// 后台刷新只带 fresh：它要读当前值，不改动扫描节拍。
-		await postCommand(handler, { command: 'loadCommits', repo, branches: null, limit: 10, skip: 0, fresh: true });
+		await postCommand(fake, { command: 'loadCommits', repo, branches: null, limit: 10, skip: 0, fresh: true });
 		assert.equal(toolScanDelayForTest() > 40, true, '轮询与对账刷新不复位退避');
-		await postCommand(handler, { command: 'loadCommits', repo, branches: null, limit: 10, skip: 0, fresh: true, resetScanBackoff: true });
+		await postCommand(fake, { command: 'loadCommits', repo, branches: null, limit: 10, skip: 0, fresh: true, resetScanBackoff: true });
 		assert.equal(toolScanDelayForTest(), 40, '用户主动刷新复位退避');
 	} finally {
 		for (const dispose of disposers) dispose();

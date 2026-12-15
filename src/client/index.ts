@@ -28,9 +28,9 @@ import { installOverlay } from './ui/overlay-host.ts';
 import { useSharedContextMenu } from './ui/context-menu.ts';
 import type { ContextMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client';
 import {
-	API_PATH, applyHunk as applyHunkCommand, applyMergeChoices, fileDiffContent, installClientLog,
+	applyHunk as applyHunkCommand, applyMergeChoices, fileDiffContent, installClientLog, installClientRemote,
 	loadMergeContents, logClient, resolveConflict, setActiveWorkspaces, stringsOf,
-	type FileDiffContent, type FileHunk, type MergeContentsPayload,
+	type ClientRemoteService, type FileDiffContent, type FileHunk, type MergeContentsPayload, type SourceControlRemoteNamespace,
 } from './api/index.ts';
 import { MergeView } from './diff/merge-view.ts';
 import { DiffRenderGuard } from './diff/render-guard.ts';
@@ -44,7 +44,12 @@ import { analyzeMerge, type MergeChoice } from '../shared/merge-ranges.ts';
 import { showMessage } from './ui/dialog.ts';
 import { runInTerminal as runInTerminalCommand } from './git/terminal-run.ts';
 import { PluginLogoIcon } from './ui/plugin-icon.ts';
+import {
+	WorkspaceDirtyController,
+	WorkspaceStatusOption,
+} from './ui/workspace-status.ts';
 import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace } from './panel/repo-preload.ts';
+import { installClientLocale, t, useLocaleRevision } from './i18n.ts';
 import css from './css/index.module.css';
 import shared from './css/shared.module.css';
 /** 没有补丁块时的稳定空表：避免每次渲染新建数组让下游按引用记忆化失效。 */
@@ -54,11 +59,12 @@ const NO_HUNKS: FileHunk[] = [];
 const TAB_ID = 'dsh-source-control/panel';
 /** 页类型 kind：`ctx.sidebarRight.openTab` 用它打开。 */
 const TAB_KIND = 'devGitGraph';
-/** 页与引导条目的显示名。 */
-const TAB_TITLE = '源代码管理';
 /** 会话 header 入口的席位 id 与位置（-5 位于更多操作菜单左侧）。 */
 const HEADER_ACTION_ID = 'source-control';
 const HEADER_ACTION_ORDER = -5;
+/** 新建对话框右上角工作区状态入口的席位 id 与位置。 */
+const HERO_OPTION_ID = 'dsh-source-control.workspace-status';
+const HERO_OPTION_ORDER = 10;
 
 /** git-diff 页类型身份。 */
 const DIFF_TAB_ID = 'dsh-source-control/diff';
@@ -73,7 +79,7 @@ const DIFF_TAB_KIND = 'devGitGraphDiff';
  * @returns 无。
  */
 async function reportFailure(error: unknown): Promise<void> {
-	await showMessage({ title: '操作失败', message: errorText(error) });
+	await showMessage({ title: t('操作失败'), message: errorText(error) });
 }
 
 /** 布局身份在渲染期保持稳定，供 Panel 内部的 memo 复用。 */
@@ -95,6 +101,7 @@ const EMPTY_RETAIN_INFO = (sessionIdOrSelector, maybeSelector) => {
  * @returns 面板元素。
  */
 function GitGraphTab(props) {
+	useLocaleRevision();
 	const { sessionId, useSessions, useSessionRetainInfo, useTabInfo, inputActions } = props;
 	/**
 	 * 变更区的 `@` 引用终点：把官方文件引用写进当前会话输入框，不发送。
@@ -129,7 +136,7 @@ function GitGraphTab(props) {
 	const onScreen = sessionDisplayed === true && tabVisible;
 	// 上屏条件变化记一条：生成结果不上屏时，日志里要能看出是哪一半不成立。
 	React.useEffect(() => {
-		logClient('D', 'panel', `上屏条件：会话显示=${String(sessionDisplayed === true)}、侧栏页可见=${String(tabVisible)}、合计=${String(onScreen)}`);
+		logClient('D', 'panel', t(`上屏条件：会话显示={__p0__}、侧栏页可见={__p1__}、合计={__p2__}`, { __p0__: String(sessionDisplayed === true), __p1__: String(tabVisible), __p2__: String(onScreen) }));
 	}, [sessionDisplayed, tabVisible, onScreen]);
 	// 目录选择器由 ui-workspace 提供；未装载时克隆流程在选目录处说明原因。
 	const pickDirectory = React.useMemo(() => {
@@ -205,21 +212,23 @@ function GitGraphTab(props) {
 
 /** chip 标题：图标 + 文案。 */
 function GitGraphTitle() {
+	useLocaleRevision();
 	return React.createElement(
 		'span',
 		{ className: css.chip },
 		// 标签页头上的图标：与宿主标签条里同类图标（16）等大。
 		React.createElement(PluginLogoIcon, { size: 18 }),
-		React.createElement('span', null, TAB_TITLE),
+		React.createElement('span', null, t('源代码管理')),
 	);
 }
 
 /** 会话 header 图标按钮。 */
 function GitGraphHeaderAction(props) {
+	useLocaleRevision();
 	return React.createElement(
 		'button',
 		{
-			type: 'button', className: css.open, title: TAB_TITLE, 'aria-label': TAB_TITLE,
+			type: 'button', className: css.open, title: t('源代码管理'), 'aria-label': t('源代码管理'),
 			onClick: props.open,
 		},
 		React.createElement(PluginLogoIcon, { size: 20 }),
@@ -375,7 +384,7 @@ function GitDiffTab(props) {
 				if (!isLatestDiffRequest(request)) return;
 				setDiffData(null);
 				setLoading(false);
-				logClient('E', 'diff', `打开差异页失败，文件 ${request.path}（${side ? '暂存区' : '工作区'}）：${errorText(error)}`);
+				logClient('E', 'diff', t(`打开差异页失败，文件 {__p0__}（{__p1__}）：{__p2__}`, { __p0__: request.path, __p1__: t(side ? "暂存区" : "工作区"), __p2__: errorText(error) }));
 			});
 	}, [parsed, commitHash, currentPath, gitCwd, baseHash]);
 	/**
@@ -496,7 +505,7 @@ function GitDiffTab(props) {
 				if (unresolved === 0) {
 					// 全部处理完：落索引，冲突条目随之离开「合并冲突」分组。
 					const report = await resolveConflict(gitCwd, [currentPath], 'markResolved');
-					if (report.errors.length > 0) await showMessage({ title: '标记已解决失败', message: report.errors.join('\n') });
+					if (report.errors.length > 0) await showMessage({ title: t("标记已解决失败"), message: report.errors.join('\n') });
 				}
 				load();
 				loadMerge();
@@ -690,7 +699,7 @@ function GitDiffTab(props) {
 		return () => { window.removeEventListener('keydown', onKeyDown); };
 	}, [jumpHunk, hunks.length]);
 	if (parsed === null) {
-		return React.createElement('div', { className: shared.empty }, '无效的差异地址');
+		return React.createElement('div', { className: shared.empty }, t("无效的差异地址"));
 	}
 	const counts = diffData !== null && !diffData.binary ? diffStats(diffData.hunks) : null;
 	/** 原生打开使用的绝对路径：仓库根（或会话工作区根）加仓库相对路径。 */
@@ -719,20 +728,20 @@ function GitDiffTab(props) {
 	 * @returns 正文元素。
 	 */
 	const renderDiffBody = () => {
-		if (loading) return React.createElement('p', { className: css.status, role: 'status' }, '正在读取改动…');
+		if (loading) return React.createElement('p', { className: css.status, role: 'status' }, t("正在读取改动…"));
 		if (diffData === null) {
 			return React.createElement('div', { className: css.status },
-				React.createElement('span', null, '无法读取改动'),
-				React.createElement('button', { type: 'button', className: css.tool, onClick: load }, '重试'));
+				React.createElement('span', null, t("无法读取改动")),
+				React.createElement('button', { type: 'button', className: css.tool, onClick: load }, t("重试")));
 		}
-		if (diffData.binary) return React.createElement('p', { className: css.status }, '二进制文件，无法显示改动');
+		if (diffData.binary) return React.createElement('p', { className: css.status }, t("二进制文件，无法显示改动"));
 		/*
 		 * 冲突走逐段左右对照：处理粒度是「这一段取哪边」，动作在中间一列，而不是在顶栏
 		 * 对整个文件取一边。非冲突文件交给 forge 的 DiffFile，分段按钮站它两栏之间的窄列。
 		 */
 		if (diffData.conflict) {
 			if (analysis === null) {
-				return React.createElement('p', { className: css.status, role: 'status' }, '正在读取三方内容…');
+				return React.createElement('p', { className: css.status, role: 'status' }, t("正在读取三方内容…"));
 			}
 			const conflicting = analysis.ranges.filter((range) => range.conflicting).length;
 			const handled = analysis.ranges.filter((range) => range.conflicting && choices.has(range.index)).length;
@@ -744,13 +753,13 @@ function GitDiffTab(props) {
 				React.createElement('div', { className: css.mergeFooter },
 					React.createElement('span', { className: css.mergeFooterText },
 						conflicting === 0
-							? '双方改动没有重叠，可直接写回。'
-							: `已处理 ${String(handled)} / ${String(conflicting)} 处冲突`),
+							? t("双方改动没有重叠，可直接写回。")
+							: t(`已处理 {__p0__} / {__p1__} 处冲突`, { __p0__: String(handled), __p1__: String(conflicting) })),
 					React.createElement('button', {
 						type: 'button', className: css.primaryButton, disabled: mergeBusy,
-						title: '把当前取舍写成结果文件', 'data-sc-apply-merge': '',
+						title: t("把当前取舍写成结果文件"), 'data-sc-apply-merge': '',
 						onClick: handleApplyMerge,
-					}, '写回结果'),
+					}, t("写回结果")),
 				));
 		}
 		/*
@@ -795,7 +804,7 @@ function GitDiffTab(props) {
 					onSelect: (id: string) => { setMenuOpen(false); switchFile(id); },
 					anchor: React.createElement('button', {
 						type: 'button', className: css.fileButton, 'aria-haspopup': 'menu',
-						'aria-expanded': menuOpen, 'aria-label': '选择要查看的文件', title: currentPath,
+						'aria-expanded': menuOpen, 'aria-label': t("选择要查看的文件"), title: currentPath,
 						'data-diff-file': currentPath,
 						onClick: () => { setMenuOpen((value) => !value); },
 					},
@@ -807,7 +816,7 @@ function GitDiffTab(props) {
 			React.createElement('span', { className: css.diffTabHash }, gitDiffTitle(scope ?? { kind: 'worktree', staged: false })),
 			counts !== null && React.createElement('span', { className: css.counts },
 				diffData?.binary === true
-					? React.createElement('span', { className: css.label }, '二进制')
+					? React.createElement('span', { className: css.label }, t("二进制"))
 					: React.createElement(React.Fragment, null,
 						React.createElement('span', { className: css.added }, `+${counts.added}`),
 						React.createElement('span', { className: css.deleted }, `-${counts.deleted}`),
@@ -817,8 +826,8 @@ function GitDiffTab(props) {
 						 */
 						laneVisible && hunks.length > 1 && React.createElement('button', {
 							type: 'button', className: css.hunkAll, disabled: hunkBusy || resolving,
-							title: `${staged ? '取消暂存' : '暂存'}全部块`,
-							'aria-label': `${staged ? '取消暂存' : '暂存'}全部块`,
+							title: t(staged ? "取消暂存全部块" : "暂存全部块"),
+							'aria-label': t(staged ? "取消暂存全部块" : "暂存全部块"),
 							'data-sc-hunk': 'all', 'data-sc-hunk-action': staged ? 'unstage' : 'stage',
 							onClick: () => { handleApplyHunk([]); },
 						}, 'All'))),
@@ -826,43 +835,43 @@ function GitDiffTab(props) {
 
 				hunks.length > 0 && React.createElement(React.Fragment, null,
 					React.createElement(Tooltip, {
-						label: '上一处改动（K）', side: 'bottom', delayMs: 500,
+						label: t("上一处改动（K）"), side: 'bottom', delayMs: 500,
 						children: React.createElement('button', {
-							type: 'button', className: css.tool, 'aria-label': '上一处改动',
+							type: 'button', className: css.tool, 'aria-label': t("上一处改动"),
 							'data-review-tool': 'prev-hunk', disabled: hunkBusy,
 							onClick: () => { jumpHunk(-1); },
 						}, React.createElement(IconChevronUpOutlineRegular)),
 					}),
 					React.createElement(Tooltip, {
-						label: '下一处改动（J）', side: 'bottom', delayMs: 500,
+						label: t("下一处改动（J）"), side: 'bottom', delayMs: 500,
 						children: React.createElement('button', {
-							type: 'button', className: css.tool, 'aria-label': '下一处改动',
+							type: 'button', className: css.tool, 'aria-label': t("下一处改动"),
 							'data-review-tool': 'next-hunk', disabled: hunkBusy,
 							onClick: () => { jumpHunk(1); },
 						}, React.createElement(IconChevronDownOutlineRegular)),
 					}),
 				),
 				React.createElement(Tooltip, {
-					label: wrap ? '关闭自动换行' : '开启自动换行', side: 'bottom', delayMs: 500,
+					label: wrap ? t("关闭自动换行") : t("开启自动换行"), side: 'bottom', delayMs: 500,
 					children: React.createElement('button', {
-						type: 'button', className: css.tool, 'aria-pressed': wrap, 'aria-label': '自动换行',
+						type: 'button', className: css.tool, 'aria-pressed': wrap, 'aria-label': t("自动换行"),
 						'data-review-tool': 'wrap',
 						onClick: () => { diffView.patch({ wrap: !wrap }); },
 					}, wrap ? React.createElement(IconNowrapFillRegular) : React.createElement(IconWrapFillRegular)),
 				}),
 				React.createElement(Tooltip, {
-					label: openGaps.size > 0 ? '折叠全部未变更区段' : '展开全部未变更区段', side: 'bottom', delayMs: 500,
+					label: openGaps.size > 0 ? t("折叠全部未变更区段") : t("展开全部未变更区段"), side: 'bottom', delayMs: 500,
 					children: React.createElement('button', {
 						type: 'button', className: css.tool, 'aria-pressed': openGaps.size > 0,
-						'aria-label': openGaps.size > 0 ? '折叠全部未变更区段' : '展开全部未变更区段',
+						'aria-label': openGaps.size > 0 ? t("折叠全部未变更区段") : t("展开全部未变更区段"),
 						'data-review-tool': 'fold-gaps',
 						onClick: toggleGaps,
 					}, React.createElement(IconChevronsUpDownOutlineRegular)),
 				}),
 				React.createElement(Tooltip, {
-					label: '在侧边栏打开整个文件', side: 'bottom', delayMs: 500,
+					label: t("在侧边栏打开整个文件"), side: 'bottom', delayMs: 500,
 					children: React.createElement('button', {
-						type: 'button', className: css.tool, 'aria-label': `在侧边栏打开 ${currentPath}`,
+						type: 'button', className: css.tool, 'aria-label': t(`在侧边栏打开 {__p0__}`, { __p0__: currentPath }),
 						'data-review-tool': 'open-file',
 						onClick: openWholeFile,
 					}, React.createElement(IconInspectOutlineRegular)),
@@ -890,8 +899,15 @@ function GitDiffTab(props) {
 	);
 }
 
+/** git-diff 页正文入口：订阅 locale 变化触发重渲染，保留组件身份与局部选择状态。 */
+function GitDiffTabEntry(props) {
+	useLocaleRevision();
+	return React.createElement(GitDiffTab, { ...props });
+}
+
 /** git-diff 页标题：当前文件的类型图标与比较作用域。 */
 function GitDiffTitle(props) {
+	useLocaleRevision();
 	// `useTabInfo` 是 hook，必须每次渲染直接调用：把它的返回值存进 state 会把快照冻在旧引用上。
 	const tabInfo = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null;
 	const [, refresh] = React.useReducer((count: number) => count + 1, 0);
@@ -1080,9 +1096,39 @@ function startWorkspacePreload(ctx) {
  * @returns 无。
  */
 export function apply(ctx) {
-	// 浏览器半边的日志走宿主：装上失败转报钩子，并把装载记进日志。
-	installClientLog();
-	logClient('I', 'panel', `源代码管理面板已装载，命令地址 ${API_PATH}`);
+	// 浏览器半边的日志走宿主：转报钩子与合并定时器跟随插件生命周期清理。
+	if (typeof ctx.effect === 'function') ctx.effect(() => installClientLog());
+	else installClientLog();
+	// 样式节点由 apply 拥有：卸载时移除，HMR 重装时由新实例重建。
+	if (typeof document !== 'undefined' && typeof __DSH_SOURCE_CONTROL_CSS__ === 'string' && typeof ctx.effect === 'function') {
+		ctx.effect(() => {
+			const style = document.createElement('style');
+			style.textContent = __DSH_SOURCE_CONTROL_CSS__;
+			style.setAttribute('data-dsh-source-control-style', '');
+			document.head.appendChild(style);
+			return () => { style.remove(); };
+		});
+	}
+	/*
+	 * 传输层经页面 remote 服务挂载本包的 Host-for-Client 贡献；服务或命名空间缺席时由命令调用报出原因。
+	 */
+	if (typeof ctx.inject === 'function') {
+		ctx.inject(['remote'], (scope) => {
+			const remote = scope.get('remote') as ClientRemoteService | undefined;
+			if (remote === undefined || typeof remote.$mount !== 'function') return;
+			scope.effect(() => installClientRemote(remote, () => {
+				const namespaced = (scope.get as (name: string) => unknown)('remote.sourceControl') as SourceControlRemoteNamespace | undefined;
+				return namespaced ?? remote.sourceControl;
+			}));
+		});
+	}
+	if (typeof ctx.inject === 'function') {
+		ctx.inject(['locale'], (scope) => {
+			const locale = scope.get('locale');
+			if (locale !== undefined) scope.effect(() => installClientLocale(locale));
+		});
+	}
+	logClient('I', 'panel', t("源代码管理面板已装载，命令通道 remote.sourceControl"));
 	// ── 后台预加载仓库树 ───────────────────────────────────────
 	// 与页签是否打开无关：页签打开时直接呈现已取回的树。
 	if (typeof ctx.effect === 'function') ctx.effect(() => startWorkspacePreload(ctx));
@@ -1118,12 +1164,12 @@ export function apply(ctx) {
 			// 切到别的侧栏页或工作区再回来时保留挂载：否则面板会重新挂载，
 			// 存储库、更改、图形三区都要从空白重新加载，展开状态也随之丢失。
 			keepMounted: true,
-			title: () => TAB_TITLE,
+			title: () => t('源代码管理'),
 			guide: [{
 				id: TAB_ID,
 				order: 30,
-				title: () => TAB_TITLE,
-				description: () => '当前会话工作区的提交图',
+				title: () => t('源代码管理'),
+				description: () => t('当前会话工作区的提交图'),
 				icon: PluginLogoIcon,
 			}],
 		}));
@@ -1148,18 +1194,18 @@ export function apply(ctx) {
 			const remote = ctx.get?.('remote') as { desktopFiles?: { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ ok?: boolean; value?: { opened: true }; error?: { code?: string } }> } } | undefined;
 			const desktopFiles = remote?.desktopFiles;
 			if (desktopFiles === undefined || typeof desktopFiles.open !== 'function') {
-				logClient('W', 'open-in-app', `宿主未提供文件管理器能力，无法定位路径 ${path}`);
+				logClient('W', 'open-in-app', t(`宿主未提供文件管理器能力，无法定位路径 {__p0__}`, { __p0__: path }));
 				return false;
 			}
 			const answer = await desktopFiles.open({ path, action: 'reveal' }, new AbortController().signal);
 			if (answer.ok === true) {
-				logClient('I', 'open-in-app', `已在文件管理器中打开路径 ${path}`);
+				logClient('I', 'open-in-app', t(`已在文件管理器中打开路径 {__p0__}`, { __p0__: path }));
 				return true;
 			}
-			logClient('W', 'open-in-app', `宿主拒绝在文件管理器中打开路径 ${path}：${answer.error?.code ?? 'unknown'}`);
+			logClient('W', 'open-in-app', t(`宿主拒绝在文件管理器中打开路径 {__p0__}：{__p1__}`, { __p0__: path, __p1__: answer.error?.code ?? 'unknown' }));
 			return false;
 		} catch (error) {
-			logClient('W', 'open-in-app', `在文件管理器中打开路径失败 ${path}：${errorText(error)}`);
+			logClient('W', 'open-in-app', t(`在文件管理器中打开路径失败 {__p0__}：{__p1__}`, { __p0__: path, __p1__: errorText(error) }));
 			return false;
 		}
 	};
@@ -1180,7 +1226,7 @@ export function apply(ctx) {
 	)));
 	ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
 		{ name: 'sidebar.right.pane.tab', key: DIFF_TAB_ID },
-		(props) => React.createElement(GitDiffTab, { ...props, clientContext: ctx }),
+		(props) => React.createElement(GitDiffTabEntry, { ...props, clientContext: ctx }),
 	)));
 	ctx.effect(() => slots.inject('sidebar.right.pane.tab.title', () => slots.register(
 		{ name: 'sidebar.right.pane.tab.title', key: DIFF_TAB_ID },
@@ -1195,7 +1241,7 @@ export function apply(ctx) {
 				name: 'conversation.session.header.utilities',
 				id: HEADER_ACTION_ID,
 				order: HEADER_ACTION_ORDER,
-				label: () => TAB_TITLE,
+				label: () => t('源代码管理'),
 				inject: () => ({
 					open: () => {
 						try {
@@ -1207,6 +1253,34 @@ export function apply(ctx) {
 				}),
 			},
 			GitGraphHeaderAction,
+		)));
+	}
+
+	// ── 新建对话框右上角工作区状态入口 ────────────────────────
+	if (sidebarRight !== undefined && typeof sidebarRight.openTab === 'function') {
+		const controllers = new Map();
+		ctx.effect(() => () => {
+			for (const controller of controllers.values()) controller.dispose();
+			controllers.clear();
+		});
+		/** 取一个会话的状态控制器；与席位实例同生命周期。 */
+		const controllerOf = (sessionId) => {
+			let found = controllers.get(sessionId);
+			if (found === undefined) {
+				found = new WorkspaceDirtyController(ctx, sessionId, () => { sidebarRight.openTab(TAB_KIND); });
+				controllers.set(sessionId, found);
+			}
+			return found;
+		};
+		ctx.effect(() => slots.inject('conversation.hero.options', () => slots.register(
+			{
+				name: 'conversation.hero.options',
+				id: HERO_OPTION_ID,
+				order: HERO_OPTION_ORDER,
+				label: () => t('源代码管理'),
+				inject: (sessionId) => controllerOf(sessionId).face(),
+			},
+			WorkspaceStatusOption,
 		)));
 	}
 }

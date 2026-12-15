@@ -4,7 +4,7 @@
  * 浏览器没有文件系统，日志经 `logEvent` 命令交给宿主。上报是尽力而为：
  * 队列有上限，发送失败把条目放回队首，且不上报自身失败（见 http.ts）。
  */
-import { API_PATH, postJson, setApiFailureReporter } from './http.ts';
+import { callApiRaw, setApiFailureReporter } from './http.ts';
 import { createCoalesceTimer } from '../../shared/coalesce-timer.ts';
 
 /** 客户端日志级别。 */
@@ -58,7 +58,7 @@ export async function flushClientLog(): Promise<void> {
 	queue = [];
 	sending = true;
 	try {
-		await postJson(API_PATH, { repo: '', command: 'logEvent', entries });
+		await callApiRaw('', { command: 'logEvent', entries });
 	} catch {
 		// 放回队首：下一次发送一起带上，仍受总量上限约束。
 		queue = [...entries, ...queue].slice(0, QUEUE_LIMIT);
@@ -69,7 +69,14 @@ export async function flushClientLog(): Promise<void> {
 
 /**
  * 安装命令失败的转报钩子：宿主命令失败自动进日志，无需各处手写。
+ *
+ * @returns 卸载函数：撤掉转报钩子并取消排队的发送。
  */
-export function installClientLog(): void {
+export function installClientLog(): () => void {
 	setApiFailureReporter((level, tag, message) => { logClient(level, tag, message); });
+	return () => {
+		setApiFailureReporter(undefined);
+		flushTimer.cancel();
+		queue = [];
+	};
 }

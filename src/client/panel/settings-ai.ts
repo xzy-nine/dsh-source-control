@@ -6,6 +6,7 @@ import { fetchAiModels, type AiModelCatalog } from '../api/index.ts';
 import { DropdownRow } from './settings-rows.ts';
 import { useMountedRead } from './use-mounted-read.ts';
 import css from '../css/settings.module.css';
+import { t } from '../i18n.ts';
 
 /**
  * AI 提交信息生成的模型配置区。
@@ -34,31 +35,31 @@ export function AiModelConfigSection({ provider, model, rules, onChange, onRules
 		'div',
 		{ className: css.setAiModel },
 		provider === '' && fallback !== null
-			? React.createElement('div', { className: css.setNote }, '未配置专用模型，将使用当前会话模型（', fallback.provider, '/', fallback.model, '）。')
+			? React.createElement('div', { className: css.setNote }, t("未配置专用模型，将使用当前会话模型（{__p0__}/{__p1__}）。", { __p0__: fallback.provider, __p1__: fallback.model }))
 			: provider === ''
-				? React.createElement('div', { className: css.setNote }, '未配置专用模型，且无法获取当前会话模型。')
+				? React.createElement('div', { className: css.setNote }, t("未配置专用模型，且无法获取当前会话模型。"))
 				: null,
 		React.createElement(DropdownRow, {
-			label: '供应商',
+			label: t("供应商"),
 			value: provider,
 			options: [
-				{ value: '', label: '（使用当前会话模型）' },
+				{ value: '', label: t("（使用当前会话模型）") },
 				...providers.map((p) => ({ value: p.id, label: p.name || p.id })),
 			],
 			onChange: (next: string) => { onChange(next, ''); },
 		}),
 		provider !== '' && React.createElement(DropdownRow, {
-			label: '模型',
+			label: t("模型"),
 			value: model,
 			options: models.map((m) => ({ value: m, label: m })),
 			onChange: (next: string) => { onChange(provider, next); },
 		}),
 		React.createElement('div', { className: css.setRow },
-			React.createElement('label', { className: css.setLabel }, '规则'),
+			React.createElement('label', { className: css.setLabel }, t("规则")),
 			React.createElement('textarea', {
 				className: css.setTextarea,
 				value: rules,
-				placeholder: '自定义规则提示词，追加到系统提示词末尾。例如：使用中文；提交信息不超过 50 字符。',
+				placeholder: t("自定义规则提示词，追加到系统提示词末尾。例如：使用中文；提交信息不超过 50 字符。"),
 				onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => { onRulesChange(e.currentTarget.value); },
 				rows: 3,
 			}),

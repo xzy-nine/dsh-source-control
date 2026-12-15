@@ -179,10 +179,10 @@ test('apply 注册右侧栏页类型与 header 入口', () => {
 		sidebarRightTabs: rightTabs,
 		sidebarRight: { openTab: () => {} },
 		effect: (fn) => { effects.push(fn); fn(); },
-		inject: (deps, run) => { injected.push(deps); run({ contextMenus: undefined, effect: () => {} }); },
+		inject: (deps, run) => { injected.push(deps); run({ contextMenus: undefined, effect: () => {}, get: () => undefined }); },
 	};
 	client.apply(ctx);
-	assert.deepEqual(injected, [['contextMenus']], 'apply 应探测宿主的共享菜单服务');
+	assert.deepEqual(injected, [['remote'], ['locale'], ['contextMenus']], 'apply 应取 remote 与 locale 并探测宿主的共享菜单服务');
 	assert.ok(effects.length > 0, 'apply 必须通过 ctx.effect 注册');
 	assert.ok(registered.includes('dsh-source-control/panel'), '应注册面板页类型');
 	assert.ok(registered.includes('dsh-source-control/diff'), '应注册差异页类型');
@@ -194,24 +194,82 @@ test('apply 注册右侧栏页类型与 header 入口', () => {
 	}
 });
 
-test('产物样式表在就地替换后保留，且每次求值写入当前 CSS', () => {
-	// 模块系统的就地替换顺序是「执行新脚本 → 移除 style[data-plugin=包名] → 材料化工厂」；
-	// 产物样式表不标记归属，因此不会被清理带走，且再次求值会整份替换旧表。
+test('apply 的 effect 安装样式节点，清理后移除且可重新安装', () => {
 	const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>');
 	const { window } = dom;
-	window.__ModuleLoader__ = { load: () => {} };
 	const source = readFileSync(bundlePath, 'utf8');
-	const run = () => {
+	const restore = snapshotGlobals();
+	try {
+		const requested = [];
+		const react = makeReact();
+		const primitives = new Proxy({}, {
+			get: (_target, name) => {
+				if (name === '__esModule') return false;
+				return function Stub() { return null; };
+			},
+		});
+		const clientStore = {
+			createSnapshotStore: (init) => {
+				let value = init;
+				const listeners = new Set();
+				return {
+					getSnapshot: () => value,
+					subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+					set: (next) => { value = next; for (const listener of [...listeners]) listener(); },
+					update: (recipe) => { value = recipe(value); for (const listener of [...listeners]) listener(); },
+				};
+			},
+		};
+		let client = null;
+		window.__ModuleLoader__ = {
+			load: ({ factory }) => {
+				client = factory((name) => {
+					requested.push(name);
+					if (name === 'react') return { ...react, default: react };
+					if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: Symbol('Fragment') };
+					if (name === 'react-dom') return { flushSync: (fn) => fn() };
+					if (name === 'react-dom/client') return { createRoot: () => ({ render: () => {}, unmount: () => {} }) };
+					if (name === 'zod') return zodStub;
+					if (name === '@deepseek-ai/dsh-client-store') return clientStore;
+					if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives;
+					throw new Error(`未预期的外部模块请求：${name}`);
+				});
+			},
+		};
+		Object.defineProperty(globalThis, 'document', { value: window.document, configurable: true, writable: true });
+		Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'node' }, configurable: true, writable: true });
 		const module = { exports: {} };
+		// eslint-disable-next-line no-eval
 		new Function('module', 'exports', 'window', 'document', source)(module, module.exports, window, window.document);
-	};
-	run();
-	const first = window.document.getElementById('dsh-source-control-module-style');
-	assert.ok(first !== null, '产物应注入内联样式表');
-	for (const element of [...window.document.querySelectorAll('style[data-plugin]')]) element.remove();
-	assert.equal(window.document.getElementById('dsh-source-control-module-style'), first, '样式表不应被模块系统的清理带走');
-	run();
-	const second = window.document.getElementById('dsh-source-control-module-style');
-	assert.notEqual(second, first, '再次求值应整份替换旧样式表');
-	assert.equal(window.document.querySelectorAll('style').length, 1, '替换后只保留一份样式表');
+		assert.equal(window.document.querySelectorAll('style').length, 0, '模块求值不应写入样式表');
+		assert.match(source, /__DSH_SOURCE_CONTROL_CSS__/, '样式文本应由模块常量携带');
+		const styleCount = () => window.document.querySelectorAll('style[data-dsh-source-control-style]').length;
+		const runApply = () => {
+			const cleanups = [];
+			const injected = [];
+			const slots = {
+				inject: (seat, register) => { injected.push(seat); return register(); },
+				register: (spec) => ({ spec }),
+			};
+			const ctx = {
+				slots,
+				sidebarRightTabs: { register: () => ({}) },
+				sidebarRight: { openTab: () => {} },
+				effect: (fn) => { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose); },
+				inject: (deps, run) => { run({ contextMenus: undefined, effect: () => {}, get: () => undefined }); },
+				get: () => undefined,
+			};
+			(client ?? module.exports).apply(ctx);
+			return () => { for (const dispose of cleanups) dispose(); };
+		};
+		const disposeFirst = runApply();
+		assert.equal(styleCount(), 1, 'apply 安装后恰有一个归属样式节点');
+		disposeFirst();
+		assert.equal(styleCount(), 0, 'effect 清理后没有样式节点');
+		const disposeSecond = runApply();
+		assert.equal(styleCount(), 1, '重新安装后仍恰有一个归属样式节点');
+		disposeSecond();
+	} finally {
+		restore();
+	}
 });

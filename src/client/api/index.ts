@@ -6,6 +6,7 @@
  * 实现按命令域拆分在 ./api/ 下，本目录的 index.ts 是唯一入口。
  */
 export * from './http.ts';
+export * from './remote.ts';
 export * from './repos.ts';
 export * from './state.ts';
 export * from './working-tree.ts';
@@ -21,4 +22,5 @@ export * from './github.ts';
 export * from './ai.ts';
 export * from './repo-events.ts';
 export * from './feedback.ts';
+export * from './debug.ts';
 export * from './log.ts';

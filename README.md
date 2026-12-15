@@ -4,7 +4,7 @@ DSH 插件：在 DSH Web GUI 内置右侧 Sidebar 中以「源代码管理」页
 
 [English](README.en.md)
 
-![源代码管理页：存储库、更改与提交图](.github/assets/panel-overview.jpeg)
+![源代码管理页：存储库、更改与提交图](assets/panel-overview.svg)
 
 ## 功能
 

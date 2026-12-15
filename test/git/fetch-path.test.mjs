@@ -5,6 +5,7 @@
  * 每次测量前作废宿主缓存，确保读到当前状态而非 `runGit` 结果缓存或快照缓存的旧值。
  */
 import test from 'node:test';
+import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
 import { execFileSync } from 'node:child_process';
@@ -98,33 +99,10 @@ function writeHook(path, content) {
  * @returns 发请求的函数。
  */
 async function makeCaller(repo) {
-	const { registerGgRoutes } = await import(pathToFileURL(routesPath).href);
-	const routes = new Map();
-	registerGgRoutes({
-		register(spec) {
-			routes.set(spec.path, spec.handler);
-			return () => {};
-		},
-	});
-	const handler = routes.get('/dsh-source-control/gg/api');
-	return (message) => new Promise((resolve, reject) => {
-		const body = JSON.stringify({ repo, ...message });
-		const req = {
-			method: 'POST',
-			on(event, callback) {
-				if (event === 'data') callback(Buffer.from(body, 'utf8'));
-				if (event === 'end') callback();
-				return req;
-			},
-		};
-		const res = {
-			writeHead() {},
-			end(text) {
-				try { resolve(JSON.parse(text)); } catch (error) { reject(error); }
-			},
-		};
-		Promise.resolve(handler(req, res)).catch(reject);
-	});
+	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
+	const fake = fakeConnection();
+	registerGgRoutes(fake.connection);
+	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
 }
 
 /** 一次常规刷新：提交图（已知远程与贮藏）∥ 工作区快照。 */
