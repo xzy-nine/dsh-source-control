@@ -13,7 +13,7 @@ import shared from '../css/shared.module.css';
 import changesCss from '../css/changes.module.css';
 import { cx } from '../css/cx.ts';
 import { splitPath } from './changes.ts';
-import { handleRowKeyDown } from '../ui/row-keys.ts';
+import { rowKeyHandler } from '../ui/row-keys.ts';
 
 /**
  * 按 depth 生成的竖线层级占位；元素数组按 depth 缓存，同一深度复用同一份元素。
@@ -51,9 +51,7 @@ export function FolderRow({ path, name, depth, open, count, onToggle }: {
 	return React.createElement('div', {
 		className: cx(changesCss.change, changesCss.folder), title: path, role: 'button', tabIndex: 0, 'aria-expanded': open,
 		onClick: onToggle,
-		onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-			handleRowKeyDown(event, { onActivate: onToggle, expanded: open, onToggle });
-		},
+		onKeyDown: rowKeyHandler<HTMLDivElement>({ onActivate: onToggle, expanded: open, onToggle }),
 	},
 		...guidesOf(depth),
 		React.createElement('span', {

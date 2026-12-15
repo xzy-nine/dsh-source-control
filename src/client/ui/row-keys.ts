@@ -62,12 +62,8 @@ export function handleRowKeyDown<E extends HTMLElement>(event: React.KeyboardEve
 		options.onActivate();
 		return;
 	}
-	if (event.key === 'ArrowRight' && options.expanded === false && options.onToggle !== undefined) {
-		event.preventDefault();
-		options.onToggle();
-		return;
-	}
-	if (event.key === 'ArrowLeft' && options.expanded === true && options.onToggle !== undefined) {
+	const arrowTarget = event.key === 'ArrowRight' ? false : (event.key === 'ArrowLeft' ? true : null);
+	if (arrowTarget !== null && options.expanded === arrowTarget && options.onToggle !== undefined) {
 		event.preventDefault();
 		options.onToggle();
 		return;
@@ -76,4 +72,14 @@ export function handleRowKeyDown<E extends HTMLElement>(event: React.KeyboardEve
 		event.preventDefault();
 		options.onContextMenu(rowEventAt(event.currentTarget));
 	}
+}
+
+/**
+ * 生成绑定好回调的键盘事件处理器。
+ *
+ * @param options - 见 {@link RowKeyOptions}。
+ * @returns 可直接传给行元素 `onKeyDown` 的函数。
+ */
+export function rowKeyHandler<E extends HTMLElement>(options: RowKeyOptions<E>): (event: React.KeyboardEvent<E>) => void {
+	return (event) => { handleRowKeyDown(event, options); };
 }

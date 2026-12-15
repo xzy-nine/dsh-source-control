@@ -33,7 +33,7 @@ import {
 import { useGraphWindowing } from './use-graph-windowing.ts';
 import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/use-stuck-folders.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
-import { handleRowKeyDown } from '../ui/row-keys.ts';
+import { rowKeyHandler } from '../ui/row-keys.ts';
 
 /** MarkdownText 所需的本地化标签。 */
 const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
@@ -428,12 +428,10 @@ function CommitRowView({
 			onClick: (event: React.MouseEvent<HTMLDivElement>) => onSelect(commit.hash, event.ctrlKey || event.metaKey),
 			// 未提交行不对应真实提交：不给右键菜单，也不触发悬停卡片。
 			onContextMenu: isUncommitted ? undefined : handleContextMenu,
-			onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-				handleRowKeyDown(event, {
-					onActivate: () => { onSelect(commit.hash, false); },
-					onContextMenu: isUncommitted ? undefined : handleContextMenu,
-				});
-			},
+			onKeyDown: rowKeyHandler<HTMLDivElement>({
+				onActivate: () => { onSelect(commit.hash, false); },
+				onContextMenu: isUncommitted ? undefined : handleContextMenu,
+			}),
 			// 贮藏行与未提交行没有浮动卡片，不必预取统计与完整信息。
 			onPointerEnter: () => { if (!isUncommitted && stashSelector === null) onHover?.(commit.hash); },
 			onPointerLeave: () => { if (!isUncommitted && stashSelector === null) onHover?.(null); },

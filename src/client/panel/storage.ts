@@ -69,6 +69,19 @@ export function reportStorageWriteFailure(error: unknown): void {
 }
 
 /**
+ * 等待一次写入落定：成功时恢复失败上报，失败时经 {@link reportStorageWriteFailure} 上报。
+ *
+ * @param write - 写入 Promise。
+ * @returns 无。
+ */
+function settleWrite(write: Promise<void>): void {
+	void write.then(
+		() => { failureNotified = false; },
+		(error: unknown) => { reportStorageWriteFailure(error); },
+	);
+}
+
+/**
  * 首次预取宿主状态快照到内存缓存。
  *
  * @param cwd - 会话工作区路径。
@@ -132,11 +145,11 @@ function dispatch(mutateCache: () => void, flush: (cwd: string) => Promise<void>
 	if (cwd === null) {
 		pendingWrites.push(() => {
 			const c = currentCwd;
-			if (c !== null) void flush(c).then(() => { failureNotified = false; }, (error: unknown) => { reportStorageWriteFailure(error); });
+			if (c !== null) settleWrite(flush(c));
 		});
 		return;
 	}
-	void flush(cwd).then(() => { failureNotified = false; }, (error: unknown) => { reportStorageWriteFailure(error); });
+	settleWrite(flush(cwd));
 }
 
 /**
@@ -288,10 +301,32 @@ function isDraftKey(key: string): boolean {
  * @returns 无。
  */
 function writeDraftNow(cwd: string, repoPath: string, draft: string): void {
-	void writeDraftToHost(cwd, repoPath, draft).then(
-		() => { failureNotified = false; },
-		(error: unknown) => { reportStorageWriteFailure(error); },
-	);
+	settleWrite(writeDraftToHost(cwd, repoPath, draft));
+}
+
+/**
+ * 取出并取消某个仓库挂起的草稿写入。
+ *
+ * @param repoPath - 仓库根路径。
+ * @returns 挂起的写入；没有时为 undefined。
+ */
+function takePendingDraft(repoPath: string): PendingDraftSave | undefined {
+	const pending = pendingDraftSaves.get(repoPath);
+	if (pending === undefined) return undefined;
+	clearTimeout(pending.timer);
+	pendingDraftSaves.delete(repoPath);
+	return pending;
+}
+
+/**
+ * 把取出的挂起草稿立即写入宿主。
+ *
+ * @param repoPath - 仓库根路径。
+ * @param pending - 挂起的写入。
+ * @returns 无。
+ */
+function flushPendingDraft(repoPath: string, pending: PendingDraftSave): void {
+	writeDraftNow(pending.cwd, repoPath, pending.draft);
 }
 
 /**
@@ -307,10 +342,9 @@ export function scheduleDraftSave(cwd: string, repoPath: string, draft: string):
 	const existing = pendingDraftSaves.get(repoPath);
 	if (existing !== undefined) clearTimeout(existing.timer);
 	const timer = setTimeout(() => {
-		const pending = pendingDraftSaves.get(repoPath);
+		const pending = takePendingDraft(repoPath);
 		if (pending === undefined) return;
-		pendingDraftSaves.delete(repoPath);
-		writeDraftNow(pending.cwd, repoPath, pending.draft);
+		flushPendingDraft(repoPath, pending);
 	}, DRAFT_SAVE_DELAY_MS);
 	pendingDraftSaves.set(repoPath, { timer, cwd, draft });
 }
@@ -322,11 +356,8 @@ export function scheduleDraftSave(cwd: string, repoPath: string, draft: string):
  * @returns 无。
  */
 export function flushDraftSave(repoPath: string): void {
-	const pending = pendingDraftSaves.get(repoPath);
-	if (pending === undefined) return;
-	clearTimeout(pending.timer);
-	pendingDraftSaves.delete(repoPath);
-	writeDraftNow(pending.cwd, repoPath, pending.draft);
+	const pending = takePendingDraft(repoPath);
+	if (pending !== undefined) flushPendingDraft(repoPath, pending);
 }
 
 /**
@@ -337,11 +368,7 @@ export function flushDraftSave(repoPath: string): void {
  * @returns 无。
  */
 export function clearDraftSave(cwd: string, repoPath: string): void {
-	const pending = pendingDraftSaves.get(repoPath);
-	if (pending !== undefined) {
-		clearTimeout(pending.timer);
-		pendingDraftSaves.delete(repoPath);
-	}
+	takePendingDraft(repoPath);
 	writeDraftNow(cwd, repoPath, '');
 }
 

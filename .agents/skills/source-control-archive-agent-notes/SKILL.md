@@ -79,6 +79,6 @@ description: 用于新增、审计、精简、归档、恢复或评审 dsh-sourc
 
 ## 校验并汇报
 
-运行归档校验器的聚焦测试、`pnpm run verify-archived-agent-notes`、`pnpm run verify-all`、`pnpm run lint` 与 `git diff --check`；额外证据按改动面选择。
+运行归档校验器的聚焦测试、`pnpm run verify-archived-agent-notes`、`pnpm run test:docs`、`pnpm run lint` 与 `git diff --check`；额外证据按改动面选择。
 
 汇报保留的活跃已实施记录、删除或归档的已实施记录、保留/删除的 rejected 记录、如有则被否决的 proposed 记录，以及每个真正处于交界处的案例及其字数与所选结论。不要声称归档记录的外向链接有效：归档校验器有意从不检查它们。

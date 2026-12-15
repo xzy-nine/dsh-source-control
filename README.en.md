@@ -9,12 +9,12 @@ A [DeepSeek Harness](https://github.com/DeepSeek-ai/deepseek-harness) (dsh) plug
 ## Features
 
 - **Commit graph**: a lane graph of commits and ref markers, with automatic paging, hover cards, in-place changed-file expansion, and right-click checkout, branch, and tag actions.
-- **Changes and commits**: the working-tree change list is grouped and can be staged or discarded, and the commit box supports Enter to commit, amending the last commit, and AI-generated messages.
+- **Changes and commits**: the working-tree change list is grouped and can be staged or discarded, and the commit box supports Enter to commit, amending the last commit, AI-generated messages, and host-persisted drafts.
 - **Diff page**: side-by-side or unified views, word wrap, and git-hunk-only rendering.
 - **GitHub integration**: create and push a repository, and create pull requests, through the `gh` CLI, degrading gracefully when it is missing, logged out, or short of scopes.
 - **Remote protocols**: a remote address can be switched between HTTPS and SSH in both directions, checking the local SSH status before switching to SSH.
 - **Text logs**: Android logcat threadtime format, one file per startup, grouped by day, kept 15 days with a 15 MB daily cap.
-- **Feedback**: submit an issue from the settings **Feedback** tab or the feedback button in the repositories header; opt in to attach logs and the tool packs a zip, creates the issue, and the user drags the zip into its comment box.
+- **Feedback**: submit an issue from the settings **Feedback** tab or the feedback button in the repositories header; opt in to attach logs and the tool appends the log text to comments on the issue.
 - **Safety**: destructive actions ask for confirmation, failures explain themselves in a dialog, and completed actions report as a light notice.
 
 The complete description of every feature is in [功能说明](Docs/功能/功能说明.md) (Chinese only).
@@ -41,7 +41,7 @@ dsh plugin --profile web add dsh-source-control
 
 ```sh
 pnpm install
-pnpm run verify-all  # documentation gates
+pnpm run test:docs   # documentation gates
 pnpm lint            # static checks
 pnpm test            # build, duplication gate, and unit tests
 ```

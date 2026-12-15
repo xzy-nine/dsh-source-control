@@ -13,7 +13,7 @@ import css from '../css/repo-row.module.css';
 import shared from '../css/shared.module.css';
 import { cx } from '../css/cx.ts';
 import { t } from '../i18n.ts';
-import { handleRowKeyDown, rowEventAt } from '../ui/row-keys.ts';
+import { rowEventAt, rowKeyHandler } from '../ui/row-keys.ts';
 
 /**
  * 存储库树里一行的交互回调。
@@ -72,14 +72,12 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 			'aria-expanded': hasChildren ? expanded : undefined,
 			onClick: () => { onSelect(node); },
 			onContextMenu: (event: React.MouseEvent<HTMLDivElement>) => { event.preventDefault(); onMoreActions?.(node, event); },
-			onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-				handleRowKeyDown(event, {
-					onActivate: () => { onSelect(node); },
-					onContextMenu: onMoreActions === undefined ? undefined : (menuEvent) => { onMoreActions(node, menuEvent); },
-					expanded: hasChildren ? expanded : undefined,
-					onToggle: hasChildren ? () => { onToggle(node); } : undefined,
-				});
-			},
+			onKeyDown: rowKeyHandler<HTMLDivElement>({
+				onActivate: () => { onSelect(node); },
+				onContextMenu: onMoreActions === undefined ? undefined : (menuEvent) => { onMoreActions(node, menuEvent); },
+				expanded: hasChildren ? expanded : undefined,
+				onToggle: hasChildren ? () => { onToggle(node); } : undefined,
+			}),
 		},
 		...guides,
 		React.createElement('span', {

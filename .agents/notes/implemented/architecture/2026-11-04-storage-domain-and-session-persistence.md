@@ -16,7 +16,7 @@ Status: implemented
 
 `state-store.ts` 改为 `ctx.storageDomain.open(defineDomain({ name: 'source_control', version: 1, global: { schema: DocumentSchema, initial: emptyDocument() }, tables: {} }))`，`DocumentSchema` 是 zod 全局槽，与 `StateDocument` 一一对应。
 
-旧的 `state.json`（v1 / v2 / v3）在域为空时（`writtenAt === 0`）导入一次，导入后旧文件**不改不删**：它只是迁移来源，不再是数据源。域未就位时写请求排队重试；重试耗尽后回退旧文件并保留同步 tmp+rename 原子写。`writeFileAtomic` 的异步版本试过后移除，因为异步写让同进程读回旧文件落后一轮事件循环。
+旧的 `state.json`（v1 / v2 / v3）在域为空时（`writtenAt === 0`）导入一次，导入后旧文件**不改不删**：它只是迁移来源，不再是数据源。域缺失或打开失败时装载失败，没有文件回退路径。写入按串行队列落盘，命令等待 `flushState` 并把失败回投给客户端，归属见[提交草稿迁入宿主并明确失败与资源的归属](2026-12-15-host-persisted-drafts-and-failure-ownership.md)。
 
 ### 会话工作区根改读会话持久化服务
 
@@ -52,8 +52,8 @@ Status: implemented
 
 状态落在宿主的 storage domain（`$DSH_HOME/storages/source_control.json`），旧 `state.json` 冻结为迁移来源。会话工作区根从公开 seam 读取，不再依赖宿主内部文件布局。`$DSH_HOME` 只有一个解析入口。
 
-代价是插件持久化依赖 `ctx.storageDomain` 与 `ctx.sessionPersistence` 的可用性：前者缺失时退回旧文件路径，后者缺失时会话条目丢弃（迁移因此可能不完整，但不抛错）。
+代价是插件持久化依赖 `ctx.storageDomain` 与 `ctx.sessionPersistence` 的可用性：前者缺失时装载失败，后者缺失时会话条目丢弃（迁移因此可能不完整，但不抛错）。
 
 ## Testing
 
-`test/state/state-store.test.mjs` 覆盖 v1 / v2 / v3 迁移、域为空时的导入与域不可用时的回退；`test/repo/repo-workspace.test.mjs` 覆盖"命中持久化位置"；`test/refresh/generation-store.test.mjs` 覆盖快照存储的订阅与释放。
+`test/state/state-store.test.mjs` 覆盖 v1 / v2 / v3 迁移、域为空时的导入、域不可用时的装载失败与串行落盘/失败上报；`test/repo/repo-workspace.test.mjs` 覆盖"命中持久化位置"；`test/refresh/generation-store.test.mjs` 覆盖快照存储的订阅与释放。

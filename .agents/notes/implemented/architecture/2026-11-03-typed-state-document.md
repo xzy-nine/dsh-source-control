@@ -23,7 +23,7 @@ Status: implemented
 
 ### 迁移：宿主统一调度
 
-旧版文档（v1 / v2 / v3）在域为空时导入一次并冻结为迁移来源。分类逻辑是纯函数，文档迁移与 `mergeLegacyEntries` 共用。浏览器旧键迁移由客户端 `migrateLegacyState` 收集 localStorage / sessionStorage 里的旧键原样发给宿主 `mergeLegacyEntries` 命令——浏览器不持久化，也不承担格式转换，分类与合并全在宿主。搬完清掉浏览器旧键即幂等。
+旧版文档（v1 / v2 / v3）在域为空时导入一次并冻结为迁移来源。分类逻辑是纯函数，文档迁移与 `mergeLegacyEntries` 共用。浏览器旧键迁移由客户端 `migrateLegacyState` 收集 localStorage / sessionStorage 里的旧键原样发给宿主 `mergeLegacyEntries` 命令——浏览器不持久化，也不承担格式转换，分类与合并全在宿主。提交草稿的浏览器旧键由 `panel/storage.ts` 的 `migrateLegacyDrafts` 写入宿主草稿分区后清除。搬完清掉浏览器旧键即幂等。
 
 ### 工作区清理
 

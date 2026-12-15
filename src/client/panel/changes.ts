@@ -10,7 +10,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { showContextMenu, type ContextMenuItem } from '../ui/context-menu.ts';
 import { showConfirmation } from '../ui/dialog.ts';
-import { handleRowKeyDown, rowEventAt } from '../ui/row-keys.ts';
+import { handleRowKeyDown, rowEventAt, rowKeyHandler } from '../ui/row-keys.ts';
 import { changeMenuItems, type ChangeMenuContext, type ChangeMenuDeps } from './change-menu.ts';
 import { discardEntries, isUntrackedEntry, stageEntries, unstageEntries } from './optimistic.ts';
 import {
@@ -272,9 +272,7 @@ export function ChangeFolderRow({ row, open, onToggle, children, onContextMenu, 
 		{
 			className: cx(css.change, css.folder, css.stickyFolder), title: row.path, role: 'button', tabIndex: 0, 'aria-expanded': open,
 			onClick: onToggle, onContextMenu, ...attrs,
-			onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-				handleRowKeyDown(event, { onActivate: onToggle, onContextMenu, expanded: open, onToggle });
-			},
+			onKeyDown: rowKeyHandler<HTMLDivElement>({ onActivate: onToggle, onContextMenu, expanded: open, onToggle }),
 		},
 		...guidesOf(row.depth),
 		React.createElement('span', { className: cx(shared.repoChevron, !open && shared.isCollapsed) },
@@ -349,10 +347,11 @@ export function changeTreeNodes<Entry extends TreeEntry>(
  * @returns 文件行元素。
  */
 export function ChangeFileShell({ name, depth, title, lead, children, onClick, onContextMenu }: ChangeFileShellProps): React.ReactElement {
+	const className = cx(css.change, css.changeOpenable);
 	return React.createElement(
 		'div',
 		{
-			className: cx(css.change, css.changeOpenable), title, role: 'button', tabIndex: 0,
+			className, title, role: 'button', tabIndex: 0,
 			onClick, onContextMenu,
 			onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
 				handleRowKeyDown(event, { onActivate: () => { onClick(rowEventAt(event.currentTarget)); }, onContextMenu });
@@ -617,9 +616,7 @@ export function ChangeGroupShell({ title, count, open, onToggleGroup, onContextM
 			{
 				className: cx(css.change, css.groupRoot), role: 'button', tabIndex: 0, 'aria-expanded': open,
 				onClick: () => { onToggleGroup(); }, onContextMenu,
-				onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-					handleRowKeyDown(event, { onActivate: onToggleGroup, onContextMenu, expanded: open, onToggle: onToggleGroup });
-				},
+				onKeyDown: rowKeyHandler<HTMLDivElement>({ onActivate: onToggleGroup, onContextMenu, expanded: open, onToggle: onToggleGroup }),
 			},
 			React.createElement('span', { className: cx(shared.repoChevron, !open && shared.isCollapsed) },
 				React.createElement(IconChevronDownOutlineRegular, { size: 14 })),
