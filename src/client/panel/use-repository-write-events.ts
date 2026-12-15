@@ -67,7 +67,15 @@ export function useRepositoryWriteEvents({
 			refresh: () => refreshRef.current(),
 		});
 
+		let opened = false;
 		const unsubscribe = subscribeRepositoryWrites({
+			onState: (state) => {
+				if (state === 'closed') return;
+				if (!opened) { opened = true; return; }
+				logClient('I', 'events', t("事件流已重新连接，安排对账刷新"));
+				scheduler.scheduleRefresh();
+				refreshTreeRef.current();
+			},
 			onWrite: (event) => {
 				/*
 				 * 仓库树里该仓库的领先/落后同样要更新：那一份只在预加载与整棵重扫时取过，

@@ -45,6 +45,8 @@ button.btnDanger:hover:not(:disabled){background:var(--dsw-alias-state-error-sec
 /* 非阻塞操作的一行入口：占一行，不遮挡面板内容。 */
 .cancelRow{display:flex;align-items:center;gap:8px;padding:2px 8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 
+.cancelRowMain{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+
 .cancelRowText{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* 阻塞操作的弹窗：定位在面板范围内，不接管 DSH 本体的交互。 */

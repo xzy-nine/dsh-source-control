@@ -158,8 +158,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		const cancelled = { current: false };
 		void (async () => {
 			// 先迁移浏览器里的旧数据，再预取：顺序反了会把旧值当成已迁移。
-			// 草稿是会话级数据，不经过宿主迁移，也不受宿主迁移标记约束。
-			migrateLegacyDrafts();
+			await migrateLegacyDrafts(cwd);
 			await migrateLegacyState(cwd);
 			await primeStorage(cwd);
 			if (cancelled.current) return;

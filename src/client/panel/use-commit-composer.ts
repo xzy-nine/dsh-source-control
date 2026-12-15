@@ -1,17 +1,16 @@
 /**
  * 提交框的状态与动作：提交信息草稿、钩子勾选、AI 生成、翻译与提交。
  *
- * 草稿按仓库根存会话级存储（sessionStorage），键为 `ggg-commit-msg:<仓库根绝对路径>`：
- * 草稿存会话级存储，不落宿主；键取仓库根，因此同一工作区下的不同仓库各存各的。
+ * 草稿按仓库根存宿主持久化；键取仓库根，因此同一工作区下的不同仓库各存各的。
  */
 import React from 'react';
 import { errorText } from '../../shared/error-text.ts';
 import {
-	clearPersistedDraft, commitStaged, generateCommitMessage, loadCommitMessage, loadHooksState, logClient,
+	commitStaged, generateCommitMessage, loadCommitMessage, loadHooksState, logClient,
 	takePersistedDraft, translateAvailable, translateText,
 } from '../api/index.ts';
 import type { HooksState } from '../api/index.ts';
-import { draftKeyOf, loadSessionValue, saveSessionValue } from './storage.ts';
+import { flushDraftSave, scheduleDraftSave } from './storage.ts';
 import { interfaceLanguage, showTranslateEntry, translateCommitMessage } from './language.ts';
 import { canSubmitOf, commitButtonDisabledOf } from './submit-state.ts';
 import { stagedCountOf, unresolvedConflictCountOf } from './conflicts.ts';
@@ -182,8 +181,6 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 	/** 当前 message 所属的仓库；与 workingTreePath 不同时不得写入。 */
 	const [draftPath, setDraftPath] = React.useState<string | null>(null);
 	/** message 的当前值：切换仓库的收尾里读取它，避免把旧值写进新仓库的键。 */
-	const messageRef = React.useRef(message);
-	messageRef.current = message;
 
 	/*
 	 * 上屏：当前仓库的生成已完成、提交框在屏幕上、草稿已读完时，把结果写进提交框。
@@ -225,35 +222,26 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 		const path = workingTreePath;
 		if (path === null) { setDraftReadDone(false); setDraftPath(null); return undefined; }
 		const cancelled = { current: false };
-		// 读取是否完成：cleanup 只在完成后写回，否则会把上一个仓库的 message 写进当前仓库的键。
+		// 读取是否完成：cleanup 只在完成后写出，否则会把上一个仓库的 message 写进当前仓库的键。
 		let readDone = false;
 		setDraftReadDone(false);
-		const key = draftKeyOf(path);
 		void (async () => {
-			// 宿主侧可能留有更早写入的草稿：取回一次，转入会话存储后删除宿主那一份。
-			const persisted = await takePersistedDraft(path, path);
+			const saved = await takePersistedDraft(path, path);
 			if (cancelled.current) return;
-			const saved = loadSessionValue<string | null>(key, null);
-			if (saved === null && persisted !== null) {
-				saveSessionValue(key, persisted);
-				// 草稿写入会话存储后再清宿主那一份；删除失败不影响已取回的草稿。
-				void clearPersistedDraft(path, path).catch(() => { /* 删除失败时草稿仍在会话存储 */ });
-			}
-			setMessage(saved ?? persisted ?? '');
+			setMessage(saved ?? '');
 			setDraftPath(path);
 			readDone = true;
 			setDraftReadDone(true);
 		})();
 		return () => {
 			cancelled.current = true;
-			// 离开本仓库：读回完成后 message 才是本仓库的内容，此时才把草稿写回它自己的键。
 			if (!readDone) return;
-			saveSessionValue(key, messageRef.current);
+			flushDraftSave(path);
 		};
 	}, [workingTreePath]);
 	React.useEffect(() => {
 		if (workingTreePath === null || !draftReadDone || draftPath !== workingTreePath) return;
-		saveSessionValue(draftKeyOf(workingTreePath), message);
+		scheduleDraftSave(workingTreePath, workingTreePath, message);
 	}, [workingTreePath, message, draftReadDone, draftPath]);
 
 	/*

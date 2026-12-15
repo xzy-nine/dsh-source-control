@@ -1121,6 +1121,26 @@ export function readDraft(repoPath: string): string | null {
 }
 
 /**
+ * 写入或清除一个仓库的提交信息草稿。
+ *
+ * 文本为空串时删除该仓库的草稿条目；其余写入按归一化路径分键。
+ *
+ * @param repoPath - 仓库根路径。
+ * @param text - 草稿文本；空串表示清除。
+ * @returns 无。
+ */
+export function writeDraft(repoPath: string, text: string): void {
+	const key = normalizePath(repoPath);
+	if (key === '') return;
+	const current = load();
+	const commitMessages: Record<string, string> = { ...(current.drafts?.commitMessages ?? {}) };
+	if (text === '') Reflect.deleteProperty(commitMessages, key);
+	else commitMessages[key] = text;
+	const drafts = Object.keys(commitMessages).length > 0 ? { commitMessages } : null;
+	save({ ...current, drafts });
+}
+
+/**
  * 删除一个仓库的遗留提交信息草稿。
  *
  * @param repoPath - 仓库路径。

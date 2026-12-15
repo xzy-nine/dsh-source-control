@@ -13,6 +13,7 @@ import type { BusyEntry } from '../shared/types.ts';
 import css from '../css/dialog.module.css';
 import { t } from '../i18n.ts';
 import { useModalFocus } from '../ui/modal-focus.ts';
+import { IndeterminateProgress } from '../ui/progress.ts';
 
 /** 停止入口的属性。 */
 export interface CancelBannerProps {
@@ -59,7 +60,9 @@ export function CancelRow({ busy, onCancel, extraRowKeys = [] }: CancelBannerPro
 		...rows.map((entry) => React.createElement(
 			'div',
 			{ key: entry.cancelKey, className: css.cancelRow },
-			React.createElement('span', { className: css.cancelRowText }, t(`{__p0__} 进行中…`, { __p0__: entry.label })),
+			React.createElement('div', { className: css.cancelRowMain },
+				React.createElement('span', { className: css.cancelRowText }, t(`{__p0__} 进行中…`, { __p0__: entry.label })),
+				React.createElement(IndeterminateProgress, { label: t(`{__p0__} 进行中…`, { __p0__: entry.label }) })),
 			React.createElement(Button, {
 				variant: 'ghost', size: 'sm', onClick: () => { void confirmCancel(entry, onCancel); },
 			}, t("停止")),
@@ -90,6 +93,7 @@ export function CancelDialog({ busy, onCancel, onClose }: CancelDialogProps): Re
 		{ className: css.cancelDialog, open: true, 'aria-modal': 'true', 'aria-label': t("正在执行"), tabIndex: -1, ref: dialogRef },
 		React.createElement('div', { className: css.dialogTitle }, t("正在执行")),
 		React.createElement('div', { className: css.dialogHint }, t(`{__p0__} 需要一段时间，期间面板的部分功能不可用。`, { __p0__: entry.label })),
+		React.createElement(IndeterminateProgress, { label: t(`{__p0__} 进行中…`, { __p0__: entry.label }) }),
 		primaryButton({ label: t("停止"), onClick: () => { void confirmCancel(entry, onCancel).then(onClose); } }),
 		React.createElement(Button, { variant: 'ghost', size: 'sm', onClick: onClose }, t("继续等待")),
 	);

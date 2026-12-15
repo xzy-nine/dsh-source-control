@@ -3,7 +3,7 @@
  */
 import {
 	clearDraft, coerceRefFilters, flushState, mergeLegacyEntries, readDraft, readRepoLocations, readSnapshot,
-	writeLayout, writeRefFilters, writeRepoLocations, writeWorkspace, writeSettings,
+	writeDraft, writeLayout, writeRefFilters, writeRepoLocations, writeWorkspace, writeSettings,
 } from '../state-store.js';
 import type { ApiContext } from './context.js';
 
@@ -73,6 +73,13 @@ export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
 			break;
 		case 'readDraft':
 			await respondResult('readDraft', () => ({ draft: readDraft(str('repoPath')) }));
+			break;
+		case 'writeDraft':
+			await respondResult('writeDraft', async () => {
+				writeDraft(str('repoPath'), str('draft'));
+				await flushState();
+				return { repo };
+			});
 			break;
 		case 'clearDraft':
 			await respondResult('clearDraft', async () => { clearDraft(str('repoPath')); await flushState(); return { repo }; });

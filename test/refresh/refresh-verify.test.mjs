@@ -320,6 +320,10 @@ function installFetchStub(hostEntries) {
 					else hostEntries[body.key] = body.value;
 				}
 				if (body.command === 'readDraft') reply = { ...reply, draft: hostEntries[body.repoPath] ?? null };
+				if (body.command === 'writeDraft') {
+					if (body.draft === '') delete hostEntries[body.repoPath];
+					else hostEntries[body.repoPath] = body.draft;
+				}
 				if (body.command === 'clearDraft') delete hostEntries[body.repoPath];
 				return reply;
 			},
@@ -328,100 +332,55 @@ function installFetchStub(hostEntries) {
 	return { calls, restore: () => { installClientConnection(undefined); } };
 }
 
-test('草稿按仓库根绑定：同一工作区两个仓库各写各的', async () => {
+test('草稿按仓库根写宿主：同一工作区两个仓库各写各的', async () => {
 	const { storage, sessionStorage } = await loadDraftModules();
 	const cwd = tempPath('gg-refresh-workspace-');
 	tempDirs.push(cwd);
 	const repoA = join(cwd, 'repo-a');
 	const repoB = join(cwd, 'repo-b');
 
-	const keyA = storage.draftKeyOf(repoA);
-	const keyB = storage.draftKeyOf(repoB);
-	assert.notEqual(keyA, keyB);
-	assert.equal(keyA, 'ggg-commit-msg:' + repoA);
-	assert.equal(keyB, 'ggg-commit-msg:' + repoB);
-	assert.ok(sessionStorage.keys().includes(keyA) === false, '写入前不应存在草稿键');
-
-	storage.saveSessionValue(keyA, 'draft-A');
-	storage.saveSessionValue(keyB, 'draft-B');
-	assert.equal(storage.loadSessionValue(keyA, ''), 'draft-A');
-	assert.equal(storage.loadSessionValue(keyB, ''), 'draft-B');
-	assert.equal(storage.loadSessionValue(storage.draftKeyOf(join(cwd, 'repo-c')), 'none'), 'none');
-
-	// 改 B 不影响 A。
-	storage.saveSessionValue(keyB, 'draft-B2');
-	assert.equal(storage.loadSessionValue(keyA, ''), 'draft-A');
-	assert.equal(storage.loadSessionValue(keyB, ''), 'draft-B2');
-
-	// 置空删除后回退值生效。
-	storage.saveSessionValue(keyB, null);
-	assert.equal(storage.loadSessionValue(keyB, 'none'), 'none');
-	assert.equal(storage.loadSessionValue(keyA, ''), 'draft-A');
-});
-
-test('切换仓库：上一个仓库的草稿写回它自己的键', async () => {
-	const { storage } = await loadDraftModules();
-	const cwd = tempPath('gg-refresh-switch-');
-	tempDirs.push(cwd);
-	const repoA = join(cwd, 'repo-a');
-	const repoB = join(cwd, 'repo-b');
-	const keyA = storage.draftKeyOf(repoA);
-	const keyB = storage.draftKeyOf(repoB);
-
-	// 在 A 编辑并写回，随后切到 B。
-	storage.saveSessionValue(keyA, 'A-edit-1');
-	const loadedForB = storage.loadSessionValue(keyB, '');
-	assert.equal(loadedForB, '', 'B 的键不应读到 A 的草稿');
-
-	// 切回 A 时写回仍落在 A 的键上。
-	storage.saveSessionValue(keyA, 'A-edit-2');
-	storage.saveSessionValue(keyB, 'B-edit-1');
-	assert.equal(storage.loadSessionValue(keyA, ''), 'A-edit-2');
-	assert.equal(storage.loadSessionValue(keyB, ''), 'B-edit-1');
-
-	// 清 A 的键不影响 B。
-	storage.clearSessionValue(keyA);
-	assert.equal(storage.loadSessionValue(keyA, 'none'), 'none');
-	assert.equal(storage.loadSessionValue(keyB, ''), 'B-edit-1');
-});
-
-test('草稿不落宿主：宿主 entries 不出现 ggg-commit-msg:* 新写入', async () => {
-	const { storage, state, sessionStorage } = await loadDraftModules();
-	const cwd = tempPath('gg-refresh-host-');
-	tempDirs.push(cwd);
-	const repoA = join(cwd, 'repo-a');
-	const keyA = storage.draftKeyOf(repoA);
-
 	const hostEntries = {};
 	const fetchStub = installFetchStub(hostEntries);
 	try {
-		storage.saveSessionValue(keyA, 'session-only');
-		assert.equal(fetchStub.calls.length, 0, '写草稿不应发起宿主请求');
-		assert.equal(hostEntries[keyA], undefined);
+		storage.scheduleDraftSave(cwd, repoA, 'draft-A');
+		storage.scheduleDraftSave(cwd, repoB, 'draft-B');
+		storage.flushDraftSave(repoA);
+		storage.flushDraftSave(repoB);
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		assert.equal(hostEntries[repoA], 'draft-A');
+		assert.equal(hostEntries[repoB], 'draft-B');
+		assert.equal(fetchStub.calls.filter((call) => call.command === 'writeDraft').length, 2);
+		assert.equal(sessionStorage.length, 0, '草稿不写浏览器存储');
+		storage.clearDraftSave(cwd, repoA);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		assert.equal(hostEntries[repoA], undefined);
+		assert.equal(hostEntries[repoB], 'draft-B');
+	} finally {
+		fetchStub.restore();
+	}
+});
 
-		// 宿主里遗留的旧草稿：读取本身不写宿主，也不删键。
-		hostEntries[repoA] = 'persisted';
+test('宿主草稿读取、写入与清除走显式命令', async () => {
+	const { state } = await loadDraftModules();
+	const cwd = tempPath('gg-refresh-host-');
+	tempDirs.push(cwd);
+	const repoA = join(cwd, 'repo-a');
+	const hostEntries = { [repoA]: 'persisted' };
+	const fetchStub = installFetchStub(hostEntries);
+	try {
 		const first = await state.takePersistedDraft(cwd, repoA);
 		assert.equal(first, 'persisted');
-		assert.equal(hostEntries[repoA], 'persisted', '取回不应删除宿主键');
+		assert.equal(hostEntries[repoA], 'persisted', '读取不删除宿主草稿');
 		assert.equal(
 			fetchStub.calls.some((call) => call.command === 'writeState' || call.command === 'writeSettings'),
 			false,
-			'取回不应发起写请求',
+			'读取不发起写请求',
 		);
-
-		// 草稿落到会话存储后由调用方删除宿主端原有键；删除是一次显式 clearDraft。
-		storage.saveSessionValue(keyA, first);
-		const writeCountBefore = fetchStub.calls.length;
+		await state.writeDraft(cwd, repoA, 'edited');
+		assert.equal(hostEntries[repoA], 'edited');
 		await state.clearPersistedDraft(cwd, repoA);
-		const clearCall = fetchStub.calls.slice(writeCountBefore)
-			.find((call) => call.command === 'clearDraft' && call.repoPath === repoA);
-		assert.ok(clearCall !== undefined, '删除应发一次 clearDraft');
-		assert.equal(hostEntries[repoA], undefined, '删除后宿主键应被清掉');
-		assert.equal(sessionStorage.getItem(keyA), JSON.stringify('persisted'), '草稿留在会话存储');
-
-		const second = await state.takePersistedDraft(cwd, repoA);
-		assert.equal(second, null);
+		assert.equal(hostEntries[repoA], undefined);
+		assert.equal(await state.takePersistedDraft(cwd, repoA), null);
 	} finally {
 		fetchStub.restore();
 	}

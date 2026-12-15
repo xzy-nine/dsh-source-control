@@ -174,7 +174,9 @@ function CommitBoxView({
 	return React.createElement(
 		'div',
 		{ className: css.commitBox },
-		(aiBusy || anyBusy(busy) || phase === 'loading') && React.createElement('div', { className: css.aiLoadingBar }),
+			(aiBusy || anyBusy(busy) || phase === 'loading') && React.createElement('div', {
+				className: css.aiLoadingBar, role: 'progressbar', 'aria-label': t('正在执行'),
+			}),
 		React.createElement('div', { className: css.commitInputWrap },
 			React.createElement('textarea', {
 				className: css.commitInput,

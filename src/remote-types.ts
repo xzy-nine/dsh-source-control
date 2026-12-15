@@ -397,6 +397,26 @@ export interface ClearDraftResult {
 	readonly repo?: SourceControlJsonValue;
 }
 
+/** `writeDraft` 命令请求。 */
+export interface WriteDraftRequest {
+	/** 仓库根路径。 */
+	readonly repo: string;
+	/** 请求字段。 */
+	readonly repoPath?: string | null;
+	/** 草稿文本；空串表示清除。 */
+	readonly draft?: string | null;
+}
+
+/** `writeDraft` 命令结果。 */
+export interface WriteDraftResult {
+	/** 失败文本；成功为 null。 */
+	readonly error?: string | null;
+	/** 回投的命令名。 */
+	readonly command?: string;
+	/** 响应字段。 */
+	readonly repo?: SourceControlJsonValue;
+}
+
 /** `commitDetails` 命令请求。 */
 /** `commitDetails` 命令请求。 */
 export interface CommitDetailsRequest {

@@ -185,6 +185,8 @@ import type {
 	UnstagePathsResult,
 	WriteLayoutRequest,
 	WriteLayoutResult,
+	WriteDraftRequest,
+	WriteDraftResult,
 	WriteRefFiltersRequest,
 	WriteRefFiltersResult,
 	WriteRepoLocationsRequest,
@@ -411,6 +413,17 @@ export class SourceControlRemote extends TypertRemoteService {
 	@Remote('clearDraft')
 	clearDraft(request: ClearDraftRequest, signal: AbortSignal): Promise<ClearDraftResult> {
 		return this.runCommand<ClearDraftResult>('clearDraft', request, signal);
+	}
+
+	/**
+	 * `writeDraft` 命令。
+	 * @param request - 命令请求。
+	 * @param signal - 取消信号。
+	 * @returns 命令结果。
+	 */
+	@Remote('writeDraft')
+	writeDraft(request: WriteDraftRequest, signal: AbortSignal): Promise<WriteDraftResult> {
+		return this.runCommand<WriteDraftResult>('writeDraft', request, signal);
 	}
 
 	/**

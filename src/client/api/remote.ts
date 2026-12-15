@@ -180,6 +180,8 @@ import type {
 	UnstagePathsResult,
 	WriteLayoutRequest,
 	WriteLayoutResult,
+	WriteDraftRequest,
+	WriteDraftResult,
 	WriteRefFiltersRequest,
 	WriteRefFiltersResult,
 	WriteRepoLocationsRequest,
@@ -297,6 +299,7 @@ export interface SourceControlRemoteNamespace {
 	unshallow(request: UnshallowRequest, signal?: AbortSignal): Promise<RemoteCallResult<UnshallowResult>>;
 	unstagePaths(request: UnstagePathsRequest, signal?: AbortSignal): Promise<RemoteCallResult<UnstagePathsResult>>;
 	writeLayout(request: WriteLayoutRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteLayoutResult>>;
+	writeDraft(request: WriteDraftRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteDraftResult>>;
 	writeRefFilters(request: WriteRefFiltersRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteRefFiltersResult>>;
 	writeRepoLocations(request: WriteRepoLocationsRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteRepoLocationsResult>>;
 	writeSettings(request: WriteSettingsRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteSettingsResult>>;
