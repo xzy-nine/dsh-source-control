@@ -7,6 +7,7 @@
 import { callApi } from './http.ts';
 import { recordListOf } from '../../shared/record-list.ts';
 import type { ConflictStages } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /**
  * 一批路径的阶段。
@@ -29,11 +30,11 @@ export async function loadConflictStagesOf(repo: string, paths: readonly string[
 	return out;
 }
 
-/** 解决动作的展示文案。 */
+/** 解决动作的展示文案：保存源文案，读取时按当前语言翻译。 */
 export const CONFLICT_ACTION_TEXT = {
-	ours: '采用我方版本',
-	theirs: '采用对方版本',
-	delete: '删除文件',
-	markResolved: '标记为已解决',
-	restoreMarkers: '重新生成冲突标记',
-} as const;
+	get ours() { return t("采用我方版本"); },
+	get theirs() { return t("采用对方版本"); },
+	get delete() { return t("删除文件"); },
+	get markResolved() { return t("标记为已解决"); },
+	get restoreMarkers() { return t("重新生成冲突标记"); },
+};

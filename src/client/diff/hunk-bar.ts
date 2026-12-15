@@ -10,7 +10,7 @@
  */
 import React from 'react';
 import type { FileHunk } from '../api/merge.ts';
-import { hunkLineText, markHunkRows, type HunkSlot } from './hunk-lane.ts';
+import { hunkActionTitle, markHunkRows, type HunkSlot } from './hunk-lane.ts';
 import { AddBlockIcon, RemoveBlockIcon } from '../ui/ref-icons.ts';
 import css from '../css/hunk-bar.module.css';
 
@@ -42,7 +42,6 @@ export interface HunkLaneProps {
  */
 export function HunkLane({ hunks, slots, host, staged, busy, onApply }: HunkLaneProps): React.ReactElement | null {
 	if (hunks.length === 0 || slots.length === 0) return null;
-	const verb = staged ? '取消暂存' : '暂存';
 	const icon = staged ? React.createElement(RemoveBlockIcon) : React.createElement(AddBlockIcon);
 	const byIndex = new Map(hunks.map((hunk) => [hunk.index, hunk]));
 	return React.createElement(
@@ -60,8 +59,8 @@ export function HunkLane({ hunks, slots, host, staged, busy, onApply }: HunkLane
 				},
 				React.createElement('button', {
 					type: 'button', className: css.button, disabled: busy,
-					title: `${verb}${hunkLineText(hunk)}`,
-					'aria-label': `${verb}${hunkLineText(hunk)}`,
+					title: hunkActionTitle(hunk, staged),
+					'aria-label': hunkActionTitle(hunk, staged),
 					'data-sc-hunk': hunk.index, 'data-sc-hunk-action': staged ? 'unstage' : 'stage',
 					onClick: () => { onApply([hunk.index]); },
 					// 指到按钮时把它要处理的那几行淡出来，让人确认按钮管的是哪一段。

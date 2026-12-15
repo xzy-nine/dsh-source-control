@@ -15,6 +15,7 @@ import { dropGraphWindows } from './graph-window-cache.ts';
 import type { HookSelection } from './hook-selection.ts';
 import type { Commit, RepoNode, PanelRun, Settings } from '../shared/types.ts';
 import type { PanelState } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /** 仓库行菜单的依赖面。 */
 export interface RepoMenuDeps extends HookSelection {
@@ -61,24 +62,28 @@ export function openRepoMenu(deps: RepoMenuDeps, node: RepoNode, event: React.Mo
 	const isUninitializedSubmodule = node.kind === 'submodule' && !node.available;
 	// 浅克隆的历史被截断，补全只能从远端取：没有工作区的节点没有可读的仓库状态。
 	const isShallowClone = node.shallowClone && node.available;
+	/** 抓取目标仓库的全部远程。 */
+	const fetchAction = async (cancelKey: string): Promise<void> => {
+		await fetchRepo(node.path, null, settings.fetchAndPrune, settings.fetchAndPruneTags, null, cancelKey);
+	};
 	const items: ContextMenuItem[] = [
-		{ title: '刷新', onClick: () => { selectNodeAndReset(node); void run('read', () => refresh('full'), node.path, undefined, { intent: `刷新仓库 ${node.name}` }); } },
-		{ title: '抓取', disabled: isRepoBusy(state.busy, node.path, 'network'), onClick: () => { selectNodeAndReset(node); void run('network', async (cancelKey) => { await fetchRepo(node.path, null, settings.fetchAndPrune, settings.fetchAndPruneTags, null, cancelKey); }, node.path, undefined, { intent: `抓取仓库 ${node.name}`, cancellable: true, label: `抓取 ${node.name}` }); } },
+		{ title: t("刷新"), onClick: () => { selectNodeAndReset(node); void run('read', () => refresh('full'), node.path, undefined, { intent: t(`刷新仓库 {__p0__}`, { __p0__: node.name }) }); } },
+		{ title: t("抓取"), disabled: isRepoBusy(state.busy, node.path, 'network'), onClick: () => { selectNodeAndReset(node); void run('network', fetchAction, node.path, undefined, { intent: t(`抓取仓库 {__p0__}`, { __p0__: node.name }), cancellable: true, label: t(`抓取 {__p0__}`, { __p0__: node.name }) }); } },
 		{
-			title: '推送', disabled: isRepoBusy(state.busy, node.path, 'network') || branchName === '',
+			disabled: isRepoBusy(state.busy, node.path, 'network') || branchName === '',
+			title: t("推送"),
 			onClick: () => {
 				selectNodeAndReset(node);
 				void run('network', async () => {
 					await pushCurrentBranch(node.path, deps.pushHookActive && !deps.runHooks);
-				}, node.path, undefined, { intent: `推送仓库 ${node.name}` }).finally(() => { deps.setRunHooks(true); });
+				}, node.path, undefined, { intent: t(`推送仓库 {__p0__}`, { __p0__: node.name }) }).finally(() => { deps.setRunHooks(true); });
 			},
 		},
 		{ type: 'divider' },
-		{ title: '复制路径', onClick: () => { void writeClipboard(node.path); } },
+		{ title: t("复制路径"), onClick: () => { void writeClipboard(node.path); } },
 	];
 	if (isShallowClone) {
 		items.push({ type: 'divider' }, {
-			title: '恢复完整历史', disabled: isRepoBusy(state.busy, node.path, 'network'),
 			onClick: () => {
 				/*
 				 * 恢复要先补齐远程的分支与标签跟随，再取回截断的历史，都是远端往返，因此按网络影响面记录。
@@ -88,15 +93,18 @@ export function openRepoMenu(deps: RepoMenuDeps, node: RepoNode, event: React.Mo
 				/** 恢复成功才重取：失败时这一行仍带浅克隆标记与入口。 */
 				let restored = false;
 				void run('network', async () => {
-					if (await restoreFullHistory(node.path)) throw new Error('该仓库仍是浅克隆：远端没有取回完整历史。');
+					if (await restoreFullHistory(node.path)) throw new Error(t("该仓库仍是浅克隆：远端没有取回完整历史。"));
 					restored = true;
-				}, node.path, undefined, { intent: `恢复完整历史 ${node.name}` }).then(() => { if (restored) refreshTree(); });
+				}, node.path, undefined, { intent: t(`恢复完整历史 {__p0__}`, { __p0__: node.name }) }).then(() => { if (restored) refreshTree(); });
 			},
+			title: t("恢复完整历史"),
+			disabled: isRepoBusy(state.busy, node.path, 'network'),
 		});
 	}
 	if (isUninitializedSubmodule) {
 		items.push({ type: 'divider' }, {
-			title: '初始化子模块', disabled: isRepoBusy(state.busy, node.path, 'network'),
+			disabled: isRepoBusy(state.busy, node.path, 'network'),
+			title: t("初始化子模块"),
 			onClick: () => {
 				void (async () => {
 					/*
@@ -104,7 +112,7 @@ export function openRepoMenu(deps: RepoMenuDeps, node: RepoNode, event: React.Mo
 					 * 检出（目录里没有 `.git`）时也能执行。该命令可能访问远端，按网络影响面记录。
 					 */
 					selectNodeAndReset(node);
-					logClient('I', 'action', `用户操作：初始化子模块 ${node.name}（${node.path}）`);
+					logClient('I', 'action', t(`用户操作：初始化子模块 {__p0__}（{__p1__}）`, { __p0__: node.name, __p1__: node.path }));
 					setState((previous) => ({ ...previous, busy: addBusy(previous.busy, node.path, 'network'), error: null }));
 					try {
 						await initSubmodule(node.path, node.path);
@@ -121,17 +129,17 @@ export function openRepoMenu(deps: RepoMenuDeps, node: RepoNode, event: React.Mo
 	}
 	if (isLinkedWorktree) {
 		items.push({ type: 'divider' }, {
-			title: '移除工作树…', danger: true, disabled: isRepoBusy(state.busy, deps.workingTreePath, 'history'),
+			title: t("移除工作树…"), danger: true, disabled: isRepoBusy(state.busy, deps.workingTreePath, 'history'),
 			onClick: checkboxThenRun({
-				title: '移除工作树',
-				message: `移除工作树 ${node.path}？\n工作树内有未提交改动时需要强制移除。`,
-				checkboxLabel: '强制移除（丢弃工作树内的未提交改动）', danger: true,
+				title: t("移除工作树"),
+				message: t(`移除工作树 {__p0__}？\n工作树内有未提交改动时需要强制移除。`, { __p0__: node.path }),
+				checkboxLabel: t("强制移除（丢弃工作树内的未提交改动）"), danger: true,
 			}, () => {
 					/*
 					 * 直接以该工作树路径为目标执行移除，不经面板的 `run`：被移除的可能正是当前
 					 * 选中的工作树，之后对它的 git 调用会因工作目录不存在而 `spawn git ENOENT`。
 					 */
-					logClient('I', 'action', `用户操作：移除工作树 ${node.name}（${node.path}，强制）`);
+					logClient('I', 'action', t(`用户操作：移除工作树 {__p0__}（{__p1__}，强制）`, { __p0__: node.name, __p1__: node.path }));
 					void (async () => {
 						try {
 							await removeWorktree(node.path, node.path, true);
@@ -171,6 +179,6 @@ export function openRepoBranchMenu(deps: RepoMenuDeps, node: RepoNode, event: Re
 	if (branches.size === 0) return;
 	openTargetMenu(event, () => [...branches].sort().map((name) => ({
 		title: name,
-		onClick: () => { selectNodeAndReset(node); void run('history', async () => { throwIfError(await checkoutBranch(node.path, name), checkoutFailureText); }, node.path, undefined, { intent: `检出分支 ${name}` }); },
+		onClick: () => { selectNodeAndReset(node); void run('history', async () => { throwIfError(await checkoutBranch(node.path, name), checkoutFailureText); }, node.path, undefined, { intent: t(`检出分支 {__p0__}`, { __p0__: name }) }); },
 	})));
 }

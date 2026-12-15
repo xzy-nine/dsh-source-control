@@ -36,24 +36,46 @@
     "./client": {
       "default": "./lib/client.js"
     },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    },
+    "./types": {
+      "types": "./lib/src/remote-types.d.ts",
+      "default": "./lib/src/remote-types.js"
+    },
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon": "./assets/icons/plugin-logo.svg",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
+    "lib/typert.host.js",
+    "lib/typert.host.d.ts",
+    "lib/typert.remote-client.js",
+    "lib/typert.remote-client.d.ts",
+    "lib/typert.remote-client.d.ts.map",
     "cordis.patch.yml",
     "assets/icons/plugin-logo.svg",
+    "locale/*.json",
     "README.md",
     "README.en.md",
-    "LICENSE"
+    "LICENSE",
+    "assets/panel-overview.svg"
   ],
   "scripts": {
-    "build": "pnpm run build:host && pnpm run build:client",
+    "build": "pnpm run build:typert && pnpm run build:host && pnpm run build:client",
+    "build:typert": "node scripts/build-typert.mjs",
     "build:host": "tsc -p tsconfig.json",
     "build:client": "node scripts/build-client.mjs",
     "prepublishOnly": "pnpm run build",
     "prepare": "pnpm run build && node scripts/install-hooks.mjs",
-    "typecheck": "pnpm run typecheck:host && pnpm run typecheck:client",
+    "typecheck": "pnpm run build:typert && pnpm run build:host && pnpm run typecheck:host && pnpm run typecheck:client",
     "typecheck:host": "tsc -p tsconfig.json --noEmit",
     "typecheck:client": "tsc -p tsconfig.client.json --noEmit",
     "dev": "tsc -p tsconfig.json --watch",
@@ -80,8 +102,10 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-client-store",
-        "@deepseek-ai/dsh-client-ui-primitives"
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-locale"
       ]
     }
   },
@@ -91,6 +115,7 @@
   "dependencies": {
     "@deepseek-ai/dsh-home-paths": "0.3.0-rc.1",
     "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
     "@deepseek-ai/schemastery": "3.20.0",
     "zod": "4.6.6"
   },
@@ -105,6 +130,7 @@
     "@deepseek-ai/dsh-experimental-forge": "0.3.0-rc.1",
     "@deepseek-ai/dsh-experimental-forge-session": "0.3.0-rc.1",
     "@deepseek-ai/dsh-native-command": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.2",
     "@deepseek-ai/dsh-util-values": "0.3.0-rc.1",
     "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.1",
     "@types/mdast": "^4.0.4",

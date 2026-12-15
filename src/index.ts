@@ -1,15 +1,11 @@
 /**
- * dsh-source-control host entry：把命令通道、事件流与 AI 路由注册到 `ctx.connection`，并接入宿主能力与状态文档。
+ * dsh-source-control host entry：注册 Typert Remote 服务、事件流与宿主能力。
  *
- * 1) `ctx.connection.rpc.handle('/source-control', ...)` 承载面板命令集（host 直跑 git 命令）。
- * 2) 精确 Fetch 路由承载事件流与 AI 模型目录、AI 提交信息（SSE 流式）。
+ * 1) `SourceControlRemote` 经 API Gateway 暴露一元命令与 AI 提交信息流。
+ * 2) 精确 Fetch 路由只承载事件流。
  * 3) 提交图、工作区变更、工作树与差异由 src/source-control/ 下的本地数据层提供。
  * 4) 注册后按已持久化的工作区根预扫一次仓库树；预扫 fire-and-forget，失败静默。
  * 5) 可调值集中在 `Config`，用户在 profile 的 `cordis.patch.yml` 覆盖。
- *
- * 依赖的服务全部写在 `inject` 里：缺 `connection` / `webServer` / `fs` / `subprocess` / `storageDomain`
- * 时插件不装载，不做原生回退，也不轮询等待。`llm`、`agentDefaultModel`、`translator` 是可选能力，
- * 对应命令在缺失时降级。
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { errorText } from './shared/error-text.js';
@@ -21,14 +17,17 @@ import { installHostCapabilities, setHostRuntimePolicy, type FsLike, type Subpro
 import { installLogBridge } from './source-control/log-bridge.js';
 import { initLog, logError, logInfo, logRoot } from './source-control/logger.js';
 import { Config, DEFAULT_CONFIG, type SourceControlConfig } from './source-control/config.js';
+import { SourceControlRemote } from './source-control/remote-service.js';
+export { SourceControlRemote };
+export type * from './remote-types.js';
 
 export const name = 'source-control';
 
 /**
  * 承载路由、宿主能力与状态文档的必需服务。
  *
- * `connection` 的 RPC 通道要挂到 `webServer` 的路由上，因此 `webServer` 也是硬依赖：
- * 缺它时 connection 注册通道会抛错，插件在装载期失败而不是把面板放到运行时才发现不可用。
+ * `connection` 的精确 Fetch 路由要挂到 `webServer` 的路由上，因此 `webServer` 也是硬依赖：
+ * 缺它时 connection 注册路由会抛错，插件在装载期失败而不是把面板放到运行时才发现不可用。
  */
 export const inject = ['connection', 'webServer', 'fs', 'subprocess', 'storageDomain'];
 
@@ -80,15 +79,17 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	const disposers: Array<() => void> = [];
 	/** 插件已卸载。置位后，等待域打开的注册与预扫直接返回。 */
 	let unloaded = false;
+	const aiDeps = { getLlm, getAgentDefaultModel, getTranslator };
 	void ready.then(() => {
 		if (unloaded) return;
-		disposers.push(...registerGgRoutes(connection, { getLlm, getAgentDefaultModel, getTranslator }, asToolEvents(ctx), {
+		disposers.push(...registerGgRoutes(connection, asToolEvents(ctx), {
 			maxEventStreams: resolved.maxEventStreams,
 			eventStreamHeartbeatMs: resolved.eventStreamHeartbeatMs,
 			repoPathTtlMs: resolved.repoPathTtlMs,
 			discoverMaxDepth: resolved.discoverMaxDepth,
 		}));
-		logInfo('source-control', `已注册 ${String(disposers.length)} 项宿主接入，面板命令可用`);
+		new SourceControlRemote(ctx, aiDeps);
+		logInfo('source-control', `已注册 ${String(disposers.length)} 项宿主接入与 sourceControl Remote 服务`);
 	}).catch((error: unknown) => {
 		logError('source-control', `状态存储域不可用，面板命令未注册：${errorText(error)}`);
 	});

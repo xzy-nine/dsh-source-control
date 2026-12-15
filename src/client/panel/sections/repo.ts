@@ -14,6 +14,7 @@ import { iconButton } from './icon-button.ts';
 import { refreshIconButton } from './refresh-button.ts';
 import css from '../../css/sections.module.css';
 import shared from '../../css/shared.module.css';
+import { t } from '../../i18n.ts';
 
 /** 存储库分区。 */
 export interface RepoSectionProps extends RepoRowCallbacks {
@@ -73,16 +74,16 @@ function RepoSectionView({
 	const headActions = React.createElement(
 		React.Fragment,
 		null,
-		refreshIconButton('重新扫描仓库树', refreshing, false, onRescanTree),
-		iconButton({ title: '克隆远程仓库', disabled: busy.network || cloneBusy, onClick: onClone, children: React.createElement(IconPlusOutlineRegular, { size: 14 }) }),
-		iconButton({ title: '反馈', onClick: onOpenFeedback, children: React.createElement(IconPaperPlaneOutlineRegular, { size: 14 }) }),
-		iconButton({ title: '设置', onClick: onOpenSettings, children: React.createElement(IconSettingsOutlineRegular, { size: 14 }) }),
+		refreshIconButton(t('重新扫描仓库树'), refreshing, false, onRescanTree),
+		iconButton({ title: t('克隆远程仓库'), disabled: busy.network || cloneBusy, onClick: onClone, children: React.createElement(IconPlusOutlineRegular, { size: 14 }) }),
+		iconButton({ title: t('反馈'), onClick: onOpenFeedback, children: React.createElement(IconPaperPlaneOutlineRegular, { size: 14 }) }),
+		iconButton({ title: t('设置'), onClick: onOpenSettings, children: React.createElement(IconSettingsOutlineRegular, { size: 14 }) }),
 	);
 	return React.createElement(
 		'div',
 		{ className: css.sec },
 		React.createElement(SectionHead, {
-			title: '存储库',
+			title: t('存储库'),
 			open,
 			onToggle: onToggleSection,
 			refreshing,
@@ -92,9 +93,9 @@ function RepoSectionView({
 		open && React.createElement(
 			'div',
 			{ className: css.repos, style: { maxHeight: height, overflowY: 'auto' } },
-			treeStatus === 'loading' && React.createElement('div', { className: shared.hint }, '正在发现仓库…'),
+			treeStatus === 'loading' && React.createElement('div', { className: shared.hint }, t('正在发现仓库…')),
 			treeStatus !== 'loading' && visibleRows.length === 0
-				&& React.createElement('div', { className: shared.hint }, '没有发现 git 仓库'),
+				&& React.createElement('div', { className: shared.hint }, t('没有发现 git 仓库')),
 			...visibleRows.map(({ node, depth }) => React.createElement(RepoRow, {
 				key: node.id, node, depth,
 				active: node.id === selectedId,
@@ -111,7 +112,7 @@ function RepoSectionView({
 		),
 		open && React.createElement('div', {
 			className: shared.secResize,
-			title: '拖动调整存储库区高度',
+			title: t('拖动调整存储库区高度'),
 			onPointerDown: onResizeStart,
 		}),
 	);

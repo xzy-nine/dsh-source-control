@@ -14,22 +14,23 @@ import {
 	copyRefNameItem, deleteRemoteBranchClick, isUnmergedRefusal, localBranchItem, refNameOf, remoteRefOf, runHistory, textThenRun, titledItem, withRefName, type MenuBuilders, type MenuContext,
 } from './shared.ts';
 import type { MenuActionMeta } from '../menu-actions.ts';
+import { t } from '../../i18n.ts';
 
 /** 合并方式，按菜单里的排列顺序。 */
 const MERGE_MODES: readonly MergeMode[] = ['default', 'no-ff', 'squash'];
 
 /** 每种合并方式的菜单项文案。 */
 const MERGE_MODE_TITLES: Readonly<Record<MergeMode, string>> = {
-	default: '默认合并',
-	'no-ff': '强制合并提交',
-	squash: '压缩为一次改动',
+	default: "默认合并",
+	'no-ff': "强制合并提交",
+	squash: "压缩为一次改动",
 };
 
 /** 每种合并方式在确认框里的动作描述。 */
 const MERGE_MODE_ACTIONS: Readonly<Record<MergeMode, string>> = {
-	default: '合并过去',
-	'no-ff': '以合并提交的方式合并过去',
-	squash: '压缩合并过去',
+	default: "合并过去",
+	'no-ff': "以合并提交的方式合并过去",
+	squash: "压缩合并过去",
 };
 
 /**
@@ -101,14 +102,14 @@ export const BUILDERS: MenuBuilders = {
 			: localCheckoutItem(ctx, name, name === deps.head ? fillText(meta.commitCurrentTitle, { name }) : name)));
 	},
 	createBranchFromRef: withRefName((ctx, meta, name) => titledItem(meta.title,
-		textThenRun({ title: '创建分支', label: '新分支名', value: name, placeholder: 'feature/xxx' },
+		textThenRun({ title: t("创建分支"), label: t("新分支名"), value: name, placeholder: 'feature/xxx' },
 			(newName) => { runHistory(ctx, () => createBranch(ctx.repo, newName, `refs/heads/${name}`, true))(); }))),
 	renameBranch: (ctx, meta) => {
 		const name = refNameOf(ctx);
 		if (name === null) return null;
 		return localBranchItem(ctx, name, {
 			title: meta.title, disabled: name === ctx.deps.head,
-			onClick: textThenRun({ title: '重命名分支', label: '新分支名', value: name }, (newName) => {
+			onClick: textThenRun({ title: t("重命名分支"), label: t("新分支名"), value: name }, (newName) => {
 				if (newName === name) return;
 				runHistory(ctx, () => renameBranch(ctx.repo, name, newName))();
 			}),
@@ -119,11 +120,9 @@ export const BUILDERS: MenuBuilders = {
 		/* 目标必须是该提交所在的分支尖端：非尖端时合并位置无法确定。 */
 		const mergeInto = (name: string, mode: MergeMode) => (): void => {
 			void (async () => {
-				const ok = await showConfirmation({
-					title: MERGE_MODE_TITLES[mode],
-					message: `检出 ${name}，把当前分支${MERGE_MODE_ACTIONS[mode]}，保持未提交状态？`,
-					confirmLabel: '合并', danger: true,
-				});
+				const titleText = t(MERGE_MODE_TITLES[mode]);
+				const actionText = t(MERGE_MODE_ACTIONS[mode]);
+				const ok = await showConfirmation({ title: titleText, message: t(`检出 {__p0__}，把当前分支{__p1__}，保持未提交状态？`, { __p0__: name, __p1__: actionText }), confirmLabel: t("合并"), danger: true });
 				if (!ok) return;
 				// 冲突提示放在刷新之后：run 内部先刷新面板，提示框不应挡住刷新。
 				const conflicted = { current: false };
@@ -132,15 +131,15 @@ export const BUILDERS: MenuBuilders = {
 					if (result.error !== null) throw new Error(result.error);
 					if (result.mergeMessage !== null) deps.setCommitMessage(result.mergeMessage);
 					conflicted.current = result.conflicted;
-				}, `${MERGE_MODE_TITLES[mode]} ${name}`);
+			}, `${t(MERGE_MODE_TITLES[mode])} ${name}`);
 				if (conflicted.current) {
-					await deps.announce('已检出到该分支并保持待合并状态，请在变更列表中解决冲突后再提交。');
+					await deps.announce(t("已检出到该分支并保持待合并状态，请在变更列表中解决冲突后再提交。"));
 				}
 			})();
 		};
 		/* 同一目标分支的三种合并方式做成二级菜单，默认方式排在最前。 */
 		const modeItems = (name: string): ContextMenuItem[] => MERGE_MODES.map((mode) => ({
-			title: MERGE_MODE_TITLES[mode],
+			title: t(MERGE_MODE_TITLES[mode]),
 			onClick: mergeInto(name, mode),
 		}));
 		if (ctx.ref !== null) {
@@ -170,7 +169,7 @@ export const BUILDERS: MenuBuilders = {
 			title: meta.title, disabled: ctx.isUncommitted,
 			onClick: () => {
 				void (async () => {
-					const ok = await showConfirmation({ title: '变基', message: `把当前分支变基到 ${label}？`, confirmLabel: '变基', danger: true });
+					const ok = await showConfirmation({ title: t("变基"), message: t(`把当前分支变基到 {__p0__}？`, { __p0__: label }), confirmLabel: t("变基"), danger: true });
 					if (ok) runHistory(ctx, () => rebase(ctx.repo, obj))();
 				})();
 			},
@@ -183,7 +182,7 @@ export const BUILDERS: MenuBuilders = {
 			void (async () => {
 				// 当前分支不可删除：直接说明原因，而不是置灰等 git 报错。
 				if (name === deps.head) {
-					await deps.notify(`分支 ${name} 是当前检出的分支，不能删除。请先切换到其他分支再删除。`);
+					await deps.notify(t(`分支 {__p0__} 是当前检出的分支，不能删除。请先切换到其他分支再删除。`, { __p0__: name }));
 					return;
 				}
 				/*
@@ -196,8 +195,9 @@ export const BUILDERS: MenuBuilders = {
 				 * 操作体里接收、不抛错，由外层决定下一步。
 				 */
 				const confirmed = await showConfirmation({
-					title: '删除本地分支', message: `确定删除本地分支 ${name}？`,
-					confirmLabel: '删除', danger: true,
+					title: t("删除本地分支"), message: t(`确定删除本地分支 {__p0__}？`, { __p0__: name }),
+					danger: true,
+					confirmLabel: t("删除"),
 				});
 				if (!confirmed) return;
 				const first = { refusal: null as string | null };
@@ -207,13 +207,13 @@ export const BUILDERS: MenuBuilders = {
 				});
 				if (first.refusal === null) return;
 				if (!isUnmergedRefusal(first.refusal)) {
-					await deps.notify(`删除分支 ${name} 失败：${first.refusal}`);
+					await deps.notify(t(`删除分支 {__p0__} 失败：{__p1__}`, { __p0__: name, __p1__: first.refusal }));
 					return;
 				}
 				const force = await showConfirmation({
-					title: '分支尚未合并',
-					message: `分支 ${name} 还有未合并到其他分支的提交，删除后无法通过该分支找回。\n\n确定要强制删除吗？`,
-					confirmLabel: '强制删除', danger: true,
+					title: t("分支尚未合并"),
+					message: t(`分支 {__p0__} 还有未合并到其他分支的提交，删除后无法通过该分支找回。\n\n确定要强制删除吗？`, { __p0__: name }),
+					confirmLabel: t("强制删除"), danger: true,
 				});
 				if (!force) return;
 				void deps.run('history', async () => { throwIfError(await deleteBranch(ctx.repo, name, true)); });

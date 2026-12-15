@@ -12,6 +12,7 @@ import { remotePushFailureText } from '../git-messages.ts';
 import type { MenuActionMeta } from '../menu-actions.ts';
 import type { BusyScope, Commit, Remote } from '../../shared/types.ts';
 import type { RepoCommands } from '../use-repo-commands.ts';
+import { t } from '../../i18n.ts';
 
 /** 引用菜单识别出的目标。 */
 export interface RefMenuTarget {
@@ -118,7 +119,7 @@ export function isUnmergedRefusal(message: string): boolean {
 }
 
 /** 分支被别的工作树检出时给出的说明；用于不可用的菜单项。 */
-const FOREIGN_BRANCH_HINT = '该分支正被别的工作树检出，不能在此工作树操作';
+const FOREIGN_BRANCH_HINT = "该分支正被别的工作树检出，不能在此工作树操作";
 
 /**
  * 判定一个本地分支能否在本工作树操作。
@@ -141,7 +142,7 @@ export function isForeignBranch(ctx: MenuContext, name: string): boolean {
  */
 export function localBranchItem(ctx: MenuContext, name: string, item: ContextMenuItem): ContextMenuItem {
 	if (!isForeignBranch(ctx, name)) return item;
-	return { ...item, disabled: true, title: `${item.title}（${FOREIGN_BRANCH_HINT}）` };
+	return { ...item, disabled: true, title: `${item.title}（${t(FOREIGN_BRANCH_HINT)}）` };
 }
 
 /**
@@ -183,7 +184,7 @@ export function branchFromRemoteItem(
 		title: meta.title,
 		onClick: () => {
 			void (async () => {
-				const localName = await showText({ title, label: '本地分支名', value: localNameForRemoteBranch(ref.name), placeholder });
+				const localName = await showText({ title, label: t("本地分支名"), value: localNameForRemoteBranch(ref.name), placeholder });
 				if (localName !== null && localName !== '') act(ref, localName);
 			})();
 		},
@@ -286,8 +287,8 @@ export function runHistory(ctx: MenuContext, act: () => Promise<string>, failure
  */
 export function deleteRemoteBranchClick(ctx: MenuContext, name: string, remote: string): () => void {
 	return checkboxThenRun({
-		title: '删除远程分支', message: `确定删除远程分支 ${name}？`,
-		checkboxLabel: '我已知晓并继续', danger: true,
+		title: t("删除远程分支"), message: t(`确定删除远程分支 {__p0__}？`, { __p0__: name }),
+		checkboxLabel: t("我已知晓并继续"), danger: true,
 	}, runHistory(ctx, () => deleteRemoteBranch(ctx.repo, shortBranchName(name), remote), remotePushFailureText));
 }
 

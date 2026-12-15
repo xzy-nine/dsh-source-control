@@ -69,7 +69,14 @@ export async function flushClientLog(): Promise<void> {
 
 /**
  * 安装命令失败的转报钩子：宿主命令失败自动进日志，无需各处手写。
+ *
+ * @returns 卸载函数：撤掉转报钩子并取消排队的发送。
  */
-export function installClientLog(): void {
+export function installClientLog(): () => void {
 	setApiFailureReporter((level, tag, message) => { logClient(level, tag, message); });
+	return () => {
+		setApiFailureReporter(undefined);
+		flushTimer.cancel();
+		queue = [];
+	};
 }

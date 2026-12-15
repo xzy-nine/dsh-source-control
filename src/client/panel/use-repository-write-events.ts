@@ -16,6 +16,7 @@ import { refreshRepoSync } from './repo-preload.ts';
 import { dropGraphWindows } from './use-graph-data.ts';
 import { createRefreshScheduler, type RefreshGateOptions } from './refresh-scheduler.ts';
 import { isReadBlocked } from './busy.ts';
+import { t } from '../i18n.ts';
 
 /** 仓库写事件订阅的入参。 */
 export interface UseRepositoryWriteEventsOptions extends RefreshGateOptions {
@@ -80,7 +81,7 @@ export function useRepositoryWriteEvents({
 				const target = targetRef.current;
 				if (target === null) return;
 				if (!matchesRepository(target, event.repo)) return;
-				logClient('D', 'events', `收到仓库写事件，安排刷新：${event.repo}`);
+				logClient('D', 'events', t(`收到仓库写事件，安排刷新：{__p0__}`, { __p0__: event.repo }));
 				scheduler.scheduleRefresh();
 			},
 			onTree: (event) => {
@@ -88,16 +89,16 @@ export function useRepositoryWriteEvents({
 				if (root === null || root === '') return;
 				// 结构事件可能来自工作区内的任一仓库：命中即按最新结构重取整棵树。
 				if (!matchesRepository(root, event.repo) && !matchesRepository(event.repo, root)) return;
-				logClient('D', 'events', `收到仓库结构事件，重取仓库树：${event.repo}`);
+				logClient('D', 'events', t(`收到仓库结构事件，重取仓库树：{__p0__}`, { __p0__: event.repo }));
 				refreshTreeRef.current();
 			},
 		});
-		logClient('I', 'events', '已订阅宿主事件流（仓库写事件与仓库结构事件）');
+		logClient('I', 'events', t("已订阅宿主事件流（仓库写事件与仓库结构事件）"));
 
 		return () => {
 			scheduler.dispose();
 			unsubscribe();
-			logClient('I', 'events', '已取消订阅宿主事件流');
+			logClient('I', 'events', t("已取消订阅宿主事件流"));
 		};
 	}, [enabled, busyRef]);
 }

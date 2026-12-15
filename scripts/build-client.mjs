@@ -65,23 +65,12 @@ const bundle = `/**
  * ${pkg.name} 浏览器半边 —— 由 scripts/build-client.mjs 从 src/client/ 生成，请勿手改。
  * ModuleLoader 包络：id 为包名，工厂函数收到 web 运行时的 require。
  */
-${css === '' ? '' : `(function () {
-  if (typeof document === 'undefined') return;
-  var id = 'dsh-source-control-module-style';
-  var style = document.createElement('style');
-  style.id = id;
-  style.textContent = ${JSON.stringify(css)};
-  // 不加 data-plugin：模块系统在就地替换时先执行新脚本、再移除 style[data-plugin=包名]，
-  // 标记归属会让刚注入的这份样式被一并删掉。每次求值整份替换，样式表因此既不残留旧内容也不丢失。
-  var previous = document.getElementById(id);
-  if (previous !== null) previous.replaceWith(style);
-  else document.head.appendChild(style);
-})();
-`}window.__ModuleLoader__.load({
+window.__ModuleLoader__.load({
   id: ${JSON.stringify(pkg.name)},
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;
+    var __DSH_SOURCE_CONTROL_CSS__ = ${JSON.stringify(css)};
 ${body}
     return module.exports;
   },

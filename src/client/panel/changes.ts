@@ -21,6 +21,7 @@ import { guidesOf } from './tree-rows.tsx';
 import { indexGroupOf, worktreeGroupOf } from './conflicts.ts';
 import type { ChangeActions, CommitFile, WorkingTreeEntry } from '../shared/types.ts';
 import css from '../css/changes.module.css';
+import { t } from '../i18n.ts';
 
 /** 样式映射的对外出口：渲染测试要按作用域化后的真实类名查询元素。 */
 export const changesStyles = css;
@@ -154,10 +155,10 @@ function splitUntracked(entries: readonly WorkingTreeEntry[]): { tracked: string
  * @returns 确认文案。
  */
 function discardMessage(scope: string, count: number, untrackedCount: number): string {
-	const head = `确定丢弃 ${scope}这 ${count} 个文件的改动？`;
+	const head = t(`确定丢弃 {__p0__}这 {__p1__} 个文件的改动？`, { __p0__: scope, __p1__: count });
 	return untrackedCount > 0
-		? `${head}其中 ${untrackedCount} 个未跟踪文件会被删除，均无法恢复。`
-		: `${head}未提交的改动会丢失，且无法恢复。`;
+		? t(`{__p0__}其中 {__p1__} 个未跟踪文件会被删除，均无法恢复。`, { __p0__: head, __p1__: untrackedCount })
+		: t(`{__p0__}未提交的改动会丢失，且无法恢复。`, { __p0__: head });
 }
 
 /** 变更树里文件行的外壳属性：行高亮、点击与右键、缩进、图标与文件名。 */
@@ -406,7 +407,7 @@ function iconButtonNode(
  * @returns 按钮元素。
  */
 export function addToChatButton(busy: boolean, action: () => void): React.ReactElement {
-	return changeButtonNode({ title: '插入对话引用', busy, extraClass: css.mentionBtn, content: '@', action });
+	return changeButtonNode({ title: t("插入对话引用"), busy, extraClass: css.mentionBtn, content: '@', action });
 }
 
 /**
@@ -443,11 +444,11 @@ function folderRowActions(row: FolderChangeRow, fields: WorktreeRowFields): Reac
 	const path = row.path;
 	const nodes: React.ReactNode[] = [addToChatButton(busy, () => { onAddToChat(path, true); })];
 	if (staged) {
-		nodes.push(iconButtonNode('取消暂存此文件夹', busy, IconCloseOutlineRegular, () => { onUnstage([path + '/']); }));
+		nodes.push(iconButtonNode(t("取消暂存此文件夹"), busy, IconCloseOutlineRegular, () => { onUnstage([path + '/']); }));
 		return nodes;
 	}
-	nodes.push(iconButtonNode('丢弃此文件夹的改动', busy, IconTrashOutlineRegular, () => { onDiscardFolder(path); }));
-	nodes.push(iconButtonNode('暂存此文件夹', busy, IconPlusOutlineRegular, () => { onStage([path + '/']); }));
+	nodes.push(iconButtonNode(t("丢弃此文件夹的改动"), busy, IconTrashOutlineRegular, () => { onDiscardFolder(path); }));
+	nodes.push(iconButtonNode(t("暂存此文件夹"), busy, IconPlusOutlineRegular, () => { onStage([path + '/']); }));
 	return nodes;
 }
 
@@ -480,12 +481,12 @@ function worktreeFileNode(
 			// 悬停按钮排在状态字符之前：不悬停时状态字符落在最右列，与文件夹数量同列。
 			addToChatButton(busy, () => { onAddToChat(entry.path, false); }),
 			staged
-				? iconButtonNode('取消暂存', busy, IconCloseOutlineRegular, () => { onUnstage([entry.path]); })
+				? iconButtonNode(t("取消暂存"), busy, IconCloseOutlineRegular, () => { onUnstage([entry.path]); })
 				: React.createElement(
 					React.Fragment,
 					null,
-					iconButtonNode('丢弃改动', busy, IconTrashOutlineRegular, () => { onDiscard([entry.path], untracked); }),
-					iconButtonNode('暂存改动', busy, IconPlusOutlineRegular, () => { onStage([entry.path]); }),
+					iconButtonNode(t("丢弃改动"), busy, IconTrashOutlineRegular, () => { onDiscard([entry.path], untracked); }),
+					iconButtonNode(t("暂存改动"), busy, IconPlusOutlineRegular, () => { onStage([entry.path]); }),
 				),
 			React.createElement('span', { key: 'status', className: cx(css.rowTail, css.status), 'data-type': type }, type),
 		],
@@ -540,7 +541,7 @@ function CommitDetailView({ files, busy, loading, truncated, collapsed, onToggle
 	if (files.length === 0) {
 		// 读取中与「确实没有改动」必须分开：空提交（如 --allow-empty）不是加载中。
 		return React.createElement('div', { className: shared.hint },
-			loading ? '正在加载改动文件…' : '该提交没有文件改动');
+			loading ? t("正在加载改动文件…") : t("该提交没有文件改动"));
 	}
 	return React.createElement(
 		'div',
@@ -566,7 +567,7 @@ function CommitDetailView({ files, busy, loading, truncated, collapsed, onToggle
 			() => ({ onToggle }),
 		),
 		// 宿主侧按完整深度截断改动列表：保留下来的是浅层那一段，须说明。
-		truncated && React.createElement('div', { className: shared.hint }, '改动过多，仅列出较浅层的改动'),
+		truncated && React.createElement('div', { className: shared.hint }, t("改动过多，仅列出较浅层的改动")),
 	);
 }
 
@@ -644,13 +645,13 @@ function ChangeGroupView({
 	);
 	const rows = React.useMemo<NestedChangeRow[]>(() => nestedRowsOf(changeRowsOf(visible, collapsed)), [visible, collapsed]);
 	const allPaths = React.useMemo(() => visible.map((entry) => entry.path), [visible]);
-	const title = staged ? '暂存的更改' : '更改';
+	const title = staged ? t("暂存的更改") : t("更改");
 	// 暂存与取消暂存只改工作区条目，不动引用与提交历史：对账只重取工作区快照。
 	const onStage = React.useCallback((paths: readonly string[]): void => {
-		void run('commit', async () => { await stagePaths(workingTreePath, paths); }, undefined, (entries) => stageEntries(entries, paths), { historyChanged: false, intent: `暂存 ${String(paths.length)} 个路径` });
+		void run('commit', async () => { await stagePaths(workingTreePath, paths); }, undefined, (entries) => stageEntries(entries, paths), { historyChanged: false, intent: t(`暂存 {__p0__} 个路径`, { __p0__: String(paths.length) }) });
 	}, [run, stagePaths, workingTreePath]);
 	const onUnstage = React.useCallback((paths: readonly string[]): void => {
-		void run('commit', async () => { await unstagePaths(workingTreePath, paths); }, undefined, (entries) => unstageEntries(entries, paths), { historyChanged: false, intent: `取消暂存 ${String(paths.length)} 个路径` });
+		void run('commit', async () => { await unstagePaths(workingTreePath, paths); }, undefined, (entries) => unstageEntries(entries, paths), { historyChanged: false, intent: t(`取消暂存 {__p0__} 个路径`, { __p0__: String(paths.length) }) });
 	}, [run, unstagePaths, workingTreePath]);
 	/**
 	 * 暂存该分组内的全部改动。
@@ -659,7 +660,7 @@ function ChangeGroupView({
 	 * 乐观更新仍按可见条目推算，界面立刻反映结果。
 	 */
 	const onStageAll = React.useCallback((): void => {
-		void run('commit', async () => { await stagePaths(workingTreePath, []); }, undefined, (entries) => stageEntries(entries, allPaths), { historyChanged: false, intent: '暂存全部' });
+		void run('commit', async () => { await stagePaths(workingTreePath, []); }, undefined, (entries) => stageEntries(entries, allPaths), { historyChanged: false, intent: t("暂存全部") });
 	}, [run, stagePaths, workingTreePath, allPaths]);
 	/**
 	 * 取消暂存该分组内的全部改动。
@@ -667,7 +668,7 @@ function ChangeGroupView({
 	 * 与 {@link onStageAll} 同理：空路径表示全部，宿主按 `git restore --staged -- .` 执行。
 	 */
 	const onUnstageAll = React.useCallback((): void => {
-		void run('commit', async () => { await unstagePaths(workingTreePath, []); }, undefined, (entries) => unstageEntries(entries, allPaths), { historyChanged: false, intent: '取消暂存全部' });
+		void run('commit', async () => { await unstagePaths(workingTreePath, []); }, undefined, (entries) => unstageEntries(entries, allPaths), { historyChanged: false, intent: t("取消暂存全部") });
 	}, [run, unstagePaths, workingTreePath, allPaths]);
 	/**
 	 * 丢弃一批路径的改动；未跟踪与已跟踪分两条命令下发。
@@ -686,7 +687,7 @@ function ChangeGroupView({
 		await run('commit', async () => {
 			if (tracked.length > 0) discarded.push(...(await discardPaths(workingTreePath, tracked, false)).discarded);
 			if (untrackedPaths.length > 0) discarded.push(...(await discardPaths(workingTreePath, untrackedPaths, true)).discarded);
-		}, undefined, (entries) => discardEntries(entries, discarded), { historyChanged: false, intent: `丢弃改动（${String(tracked.length)} 个已跟踪、${String(untrackedPaths.length)} 个未跟踪）` });
+		}, undefined, (entries) => discardEntries(entries, discarded), { historyChanged: false, intent: t(`丢弃改动（{__p0__} 个已跟踪、{__p1__} 个未跟踪）`, { __p0__: String(tracked.length), __p1__: String(untrackedPaths.length) }) });
 	}, [run, discardPaths, workingTreePath]);
 	/**
 	 * 文件夹、分组与单条路径共用同一条确认与执行路径。
@@ -697,11 +698,12 @@ function ChangeGroupView({
 	 * @param confirmLabel - 确认按钮文案。
 	 * @returns 无。
 	 */
-	const confirmDiscard = React.useCallback((message: string, tracked: readonly string[], untrackedPaths: readonly string[], confirmLabel = '丢弃'): void => {
-		void (async () => {
-			const ok = await showConfirmation({ title: '丢弃改动', message, confirmLabel, danger: true });
-			if (ok) await discardBoth(tracked, untrackedPaths);
-		})();
+	const confirmDiscard = React.useCallback((message: string, tracked: readonly string[], untrackedPaths: readonly string[], confirmLabel = t("丢弃")): void => {
+		const options = { title: t("丢弃改动"), message, confirmLabel, danger: true };
+		void showConfirmation(options).then((confirmed) => {
+			if (!confirmed) return;
+			return discardBoth(tracked, untrackedPaths);
+		});
 	}, [discardBoth]);
 	/**
 	 * 丢弃某个文件夹下的全部改动。
@@ -711,19 +713,19 @@ function ChangeGroupView({
 	const onDiscardFolder = React.useCallback((folderPath: string): void => {
 		const inside = visible.filter((entry) => entry.path.startsWith(folderPath + '/'));
 		const { tracked, untracked: untrackedPaths } = splitUntracked(inside);
-		confirmDiscard(discardMessage(folderPath + ' 下', inside.length, untrackedPaths.length), tracked, untrackedPaths);
+		confirmDiscard(discardMessage(folderPath + t(" 下"), inside.length, untrackedPaths.length), tracked, untrackedPaths);
 	}, [visible, confirmDiscard]);
 	const onDiscard = React.useCallback((paths: readonly string[], untracked: boolean): void => {
 		// 丢弃改动不可撤销：文件与文件夹右键、行内按钮、丢弃全部都经这里，统一先确认。
 		// 未跟踪文件经 `git clean` 删除。
 		const message = untracked
 			? (paths.length === 1
-				? '确定删除未跟踪文件 ' + paths[0] + '？删除后无法恢复。'
-				: '确定删除这 ' + String(paths.length) + ' 个未跟踪文件？删除后无法恢复。')
+				? t("确定删除未跟踪文件 ") + paths[0] + t("？删除后无法恢复。")
+				: t("确定删除这 ") + String(paths.length) + t(" 个未跟踪文件？删除后无法恢复。"))
 			: (paths.length === 1
-				? '确定丢弃 ' + paths[0] + ' 的改动？未提交的改动会丢失，且无法恢复。'
-				: '确定丢弃这 ' + String(paths.length) + ' 个文件的改动？未提交的改动会丢失，且无法恢复。');
-		confirmDiscard(message, untracked ? [] : paths, untracked ? paths : [], untracked ? '删除' : '丢弃');
+				? t("确定丢弃 ") + paths[0] + t(" 的改动？未提交的改动会丢失，且无法恢复。")
+				: t("确定丢弃这 ") + String(paths.length) + t(" 个文件的改动？未提交的改动会丢失，且无法恢复。"));
+		confirmDiscard(message, untracked ? [] : paths, untracked ? paths : [], untracked ? t("删除") : t("丢弃"));
 	}, [confirmDiscard]);
 	/**
 	 * 丢弃该分组内全部改动。

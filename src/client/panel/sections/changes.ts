@@ -4,6 +4,7 @@
  * 只接收已算好的数据与回调，状态与数据加载由面板主体持有。
  */
 import React from 'react';
+import { t } from '../../i18n.ts';
 import {
 	Button, Checkbox, IconArchiveOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular,
 	IconCloseOutlineRegular, IconSparkleRegular, FileTypeIcon, Menu, writeClipboard,
@@ -143,8 +144,8 @@ function CommitBoxView({
 			key: 'local-exclude',
 			variant: 'ghost', size: 'sm',
 			className: css.stashBtn, onClick: onShowLocalExclude,
-			title: '打开本地排除文件', 'aria-label': '本地排除',
-		}, React.createElement(FileTypeIcon, { path: '.gitignore', size: 14 }), '本地排除'));
+			title: t('打开本地排除文件'), 'aria-label': t('本地排除'),
+		}, React.createElement(FileTypeIcon, { path: '.gitignore', size: 14 }), t('本地排除')));
 	}
 	if (showTranslate) {
 		// AI 生成的内容不是当前语言时提供翻译：仅图标。
@@ -152,24 +153,24 @@ function CommitBoxView({
 			key: 'translate',
 			variant: 'ghost', size: 'sm', disabled: translateBusy,
 			className: css.stashBtn, onClick: onTranslate,
-			title: '把提交信息翻译为当前语言', 'aria-label': '翻译',
+			title: t('把提交信息翻译为当前语言'), 'aria-label': t('翻译'),
 		}, React.createElement(TranslateIcon)));
 	}
 	if (operation !== null) {
 		// 入口文案按停在哪一步给出，动作照操作名落到对应的 `--abort`。
-		const name = REPO_OPERATION_TEXT[operation];
+		const name = t(REPO_OPERATION_TEXT[operation]);
 		rightActions.push(React.createElement(Button, {
 			key: 'abort-operation',
 			variant: 'ghost', size: 'sm', disabled: busy.commit || busy.history,
 			className: css.abortMergeBtn, onClick: () => { onAbortOperation(operation); },
-			title: `中止当前${name}，恢复到${name}前的状态`, 'aria-label': `取消${name}`,
-		}, React.createElement(IconCloseOutlineRegular, { size: 14 }), `取消${name}`));
+			title: t(`中止当前{__p0__}，恢复到{__p1__}前的状态`, { __p0__: name, __p1__: name }), 'aria-label': t(`取消{__p0__}`, { __p0__: name }),
+		}, React.createElement(IconCloseOutlineRegular, { size: 14 }), t(`取消{__p0__}`, { __p0__: name })));
 	}
 	rightActions.push(React.createElement(Button, {
 		key: 'stash',
 		variant: 'ghost', size: 'sm', disabled: busy.commit || entries.length === 0,
-		className: css.stashBtn, onClick: onStash, title: '把当前改动存入贮藏',
-	}, React.createElement(IconArchiveOutlineRegular, { size: 14 }), '贮藏'));
+		className: css.stashBtn, onClick: onStash, title: t('把当前改动存入贮藏'),
+	}, React.createElement(IconArchiveOutlineRegular, { size: 14 }), t('贮藏')));
 	return React.createElement(
 		'div',
 		{ className: css.commitBox },
@@ -177,7 +178,7 @@ function CommitBoxView({
 		React.createElement('div', { className: css.commitInputWrap },
 			React.createElement('textarea', {
 				className: css.commitInput,
-				placeholder: aiBusy ? 'AI 正在生成…' : '提交变更内容(Ctrl+Enter 在 ' + (head ?? 'master') + '提交)',
+				placeholder: aiBusy ? t('AI 正在生成…') : t('提交变更内容(Ctrl+Enter 在 {head} 提交)', { head: head ?? 'master' }),
 				value: message,
 				disabled: aiBusy,
 				onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => { onMessageChange(event.currentTarget.value); },
@@ -190,7 +191,7 @@ function CommitBoxView({
 			}),
 			React.createElement('div', { className: css.commitInputActions },
 				React.createElement('button', {
-					type: 'button', className: cx(css.commitInputBtn, aiBusy && css.isBusy), title: 'AI 辅助提交',
+					type: 'button', className: cx(css.commitInputBtn, aiBusy && css.isBusy), title: t('AI 辅助提交'),
 					disabled: aiBusy || busy.commit,
 					onClick: onAiCommit,
 				}, React.createElement(IconSparkleRegular, { size: 14 })),
@@ -199,16 +200,16 @@ function CommitBoxView({
 					align: 'end', side: 'bottom', dense: true, portal: true, autoFocus: true,
 					onClose: () => { setAiMenuOpen(false); },
 					items: [
-						{ id: 'rules', label: '配置自定义规则' },
-						{ id: 'model', label: '选择生成模型' },
+						{ id: 'rules', label: t('配置自定义规则') },
+						{ id: 'model', label: t('选择生成模型') },
 					],
 					onSelect: () => {
 						setAiMenuOpen(false);
 						onOpenAiSettings();
 					},
 					anchor: React.createElement('button', {
-						type: 'button', className: css.commitInputBtn, title: 'AI 生成设置',
-						'aria-haspopup': 'menu', 'aria-expanded': aiMenuOpen, 'aria-label': 'AI 生成设置',
+						type: 'button', className: css.commitInputBtn, title: t('AI 生成设置'),
+						'aria-haspopup': 'menu', 'aria-expanded': aiMenuOpen, 'aria-label': t('AI 生成设置'),
 						onClick: () => { setAiMenuOpen((value) => !value); },
 					}, React.createElement(IconChevronDownOutlineRegular, { size: 14 })),
 				}),
@@ -220,27 +221,27 @@ function CommitBoxView({
 		 * 冲突清零后回到当前停在哪一步那条说明。
 		 */
 		unresolvedConflicts > 0
-			? React.createElement('div', { className: css.mergeHint }, `还有 ${String(unresolvedConflicts)} 个冲突未解决：解决后才能提交。`)
+			? React.createElement('div', { className: css.mergeHint }, t('还有 {count} 个冲突未解决：解决后才能提交。', { count: unresolvedConflicts }))
 			: merging
-				? React.createElement('div', { className: css.mergeHint }, '合并中：提交即结束合并，提交信息留空时沿用 git 生成的合并信息。')
+				? React.createElement('div', { className: css.mergeHint }, t('合并中：提交即结束合并，提交信息留空时沿用 git 生成的合并信息。'))
 				: operation !== null && React.createElement('div', { className: css.mergeHint },
-					`${REPO_OPERATION_TEXT[operation]}中：解决冲突并提交后由 git 接着走下一步；右侧可中止这一步。`),
+					t(`{__p0__}中：解决冲突并提交后由 git 接着走下一步；右侧可中止这一步。`, { __p0__: REPO_OPERATION_TEXT[operation] })),
 		aiStats !== null && React.createElement('div', { className: css.commitAiStats },
 			String(aiStats.tps) + ' tok/s',
-			' · 输入 ' + String(aiStats.inputTokens),
-			' · 输出 ' + String(aiStats.outputTokens),
-			' · 缓存读 ' + String(aiStats.cacheReadTokens),
-			' · 缓存写 ' + String(aiStats.cacheWriteTokens),
+			t(" · 输入 ") + String(aiStats.inputTokens),
+			t(" · 输出 ") + String(aiStats.outputTokens),
+			t(" · 缓存读 ") + String(aiStats.cacheReadTokens),
+			t(" · 缓存写 ") + String(aiStats.cacheWriteTokens),
 			' · ' + aiStats.elapsed + '+' + aiStats.ttft,
 		),
 		React.createElement('div', { className: css.commitActionsRow },
 			React.createElement('span', { className: css.commitActionsLeft },
-				React.createElement(Checkbox, { checked: amend, onChange: onToggleAmend, label: '修补上一次提交' }),
+				React.createElement(Checkbox, { checked: amend, onChange: onToggleAmend, label: t('修补上一次提交') }),
 				// 一个勾选项同时管提交与推送：主按钮无论落在提交、同步还是发布上，它都在同一处。
 				hooksActive && React.createElement('span', { className: css.githookSlot },
 					React.createElement(Checkbox, {
 						checked: runHooks, onChange: onToggleRunHooks,
-						label: 'githook', title: '取消后本次提交与推送跳过 pre-commit / pre-push 等钩子（--no-verify），下次恢复',
+						label: 'githook', title: t('取消后本次提交与推送跳过 pre-commit / pre-push 等钩子（--no-verify），下次恢复'),
 					}),
 				),
 			),
@@ -250,21 +251,21 @@ function CommitBoxView({
 			? React.createElement(Button, {
 				variant: 'primary', size: 'sm', disabled: busy.network || busy.history,
 				onClick: onSync, onContextMenu: onSyncContextMenu,
-			}, '同步更改',
+			}, t('同步更改'),
 				syncBehind > 0 && React.createElement('span', null, ' ↓' + String(syncBehind)),
 				syncAhead > 0 && React.createElement('span', null, ' ↑' + String(syncAhead)),
 			)
 			: showPublishButton
 				? React.createElement(Button, {
 					variant: 'primary', size: 'sm', disabled: busy.network,
-					title: '把当前分支推送到远程并建立跟踪',
+					title: t('把当前分支推送到远程并建立跟踪'),
 					onClick: onPublish,
-				}, React.createElement(PublishIcon), '发布')
+				}, React.createElement(PublishIcon), t('发布'))
 				: React.createElement(Button, {
 					variant: 'primary', size: 'sm',
 					disabled: commitButtonDisabledOf({ busy: busy.commit, canSubmit, messageEmpty: message.trim() === '', merging }),
 					onClick: onSubmit,
-				}, React.createElement(IconCheckOutlineRegular, { size: 15 }), '提交 Ctrl+Enter'),
+				}, React.createElement(IconCheckOutlineRegular, { size: 15 }), t('提交 Ctrl+Enter')),
 	);
 }
 
@@ -292,7 +293,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 		'div',
 		{ className: cx(css.sec, css.workspace) },
 		React.createElement(SectionHead, {
-			title: '更改',
+			title: t('更改'),
 			open: true,
 			refreshing,
 			lastRefresh,
@@ -330,7 +331,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 					 * 有条目时不显示——刷新期间保留旧数据正是 reconcile 模式的目的。
 					 */
 					phase === 'loading' && entries.length === 0
-						&& React.createElement('div', { className: shared.hint, style: { padding: '12px 10px' } }, '正在读取工作区…'),
+						&& React.createElement('div', { className: shared.hint, style: { padding: '12px 10px' } }, t('正在读取工作区…')),
 					React.createElement(ChangeLists, props),
 				),
 			),

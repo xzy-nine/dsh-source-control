@@ -21,6 +21,7 @@ import {
 } from './generation-store.ts';
 import { canLandGeneration } from './generation-landing.ts';
 import type { AiStats, Commit, PanelRun, Settings, WorkingTreeEntry } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /**
  * 依赖工作树的异步读取：卸载或换工作树后，迟到结果与失败都丢弃。
@@ -204,7 +205,7 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 		if (!landed) {
 			// 有结果却上不了屏时记一条：日志里要能看出是哪一条不成立。
 			if (generation.text !== '' && !generation.busy) {
-				logClient('D', 'ai', `生成结果暂存，等待上屏：仓库 ${active}，会话显示=${String(onScreen)}，草稿就绪=${String(draftReadDone)}`);
+				logClient('D', 'ai', t(`生成结果暂存，等待上屏：仓库 {__p0__}，会话显示={__p1__}，草稿就绪={__p2__}`, { __p0__: active, __p1__: String(onScreen), __p2__: String(draftReadDone) }));
 			}
 			return;
 		}
@@ -212,7 +213,7 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 		if (text === null) return;
 		setMessage(text);
 		setTranslatedFrom(null);
-		logClient('I', 'ai', `生成结果已写入提交框：仓库 ${active}`);
+		logClient('I', 'ai', t(`生成结果已写入提交框：仓库 {__p0__}`, { __p0__: active }));
 	}, [workingTreePath, onScreen, draftReadDone, draftPath, generation.busy, generation.text]);
 
 	/*
@@ -313,7 +314,7 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 			setMessage('');
 			setAmend(false);
 			setRunHooks(true);
-		}, undefined, commitEntries, { intent: amend ? '修补上一次提交' : (merging ? '提交并结束合并' : '提交暂存的更改') });
+		}, undefined, commitEntries, { intent: amend ? t("修补上一次提交") : (merging ? t("提交并结束合并") : t("提交暂存的更改")) });
 	};
 
 	/**

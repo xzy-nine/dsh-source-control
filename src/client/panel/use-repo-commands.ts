@@ -5,6 +5,7 @@
  * 过程状态（克隆进行中、用户身份、本地排除条目）也在这里维护。
  */
 import React from 'react';
+import { t } from '../i18n.ts';
 import {
 	addRemote, addToGitignore, addToLocalExclude, createArchive, deleteRemote, deleteUserDetails, editRemote,
 	editUserDetails, exportRepoConfig, ghAccount, ghCreatePullRequest, ghRepoInfo, loadConfig, localExcludeState, throwIfError,
@@ -132,7 +133,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 
 	/** 删除远程并刷新。 */
 	const deleteRemoteByName = React.useCallback((name: string) => {
-		void run('history', async () => { throwIfError(await deleteRemote(workingTreePath as string, name)); }, undefined, undefined, { intent: `删除远程 ${name}` });
+		void run('history', async () => { throwIfError(await deleteRemote(workingTreePath as string, name)); }, undefined, undefined, { intent: t(`删除远程 {__p0__}`, { __p0__: name }) });
 	}, [workingTreePath, run]);
 
 	/* 打开设置时加载仓库配置（用户身份等）。 */
@@ -171,25 +172,25 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 			const errors = await write();
 			if (errors.length > 0) throw new Error(errors[0]);
 			await reloadUserDetails();
-		}, undefined, undefined, { intent: `${action}（${location === 'global' ? '全局' : '当前仓库'}）` });
+		}, undefined, undefined, { intent: t(`{__p0__}（{__p1__}）`, { __p0__: action, __p1__: t(location === 'global' ? "全局" : "当前仓库") }) });
 	}, [run, reloadUserDetails]);
 
 	const handleEditUserDetails = React.useCallback((name: string, email: string, location: string, deleteLocalName: boolean, deleteLocalEmail: boolean) => {
-		runUserDetailsCommand('修改用户身份', location, () => editUserDetails(workingTreePath as string, name, email, location, deleteLocalName, deleteLocalEmail));
+		runUserDetailsCommand(t("修改用户身份"), location, () => editUserDetails(workingTreePath as string, name, email, location, deleteLocalName, deleteLocalEmail));
 	}, [workingTreePath, runUserDetailsCommand]);
 
 	const handleDeleteUserDetails = React.useCallback((delName: boolean, delEmail: boolean, location: string) => {
-		runUserDetailsCommand('删除用户身份', location, () => deleteUserDetails(workingTreePath as string, delName, delEmail, location));
+		runUserDetailsCommand(t("删除用户身份"), location, () => deleteUserDetails(workingTreePath as string, delName, delEmail, location));
 	}, [workingTreePath, runUserDetailsCommand]);
 
 	/** 添加远程并刷新。 */
 	const handleAddRemote = React.useCallback((name: string, url: string, pushUrl: string | null) => {
-		void run('history', async () => { throwIfError(await addRemote(workingTreePath as string, name, url, pushUrl, false)); }, undefined, undefined, { intent: `添加远程 ${name}` });
+		void run('history', async () => { throwIfError(await addRemote(workingTreePath as string, name, url, pushUrl, false)); }, undefined, undefined, { intent: t(`添加远程 {__p0__}`, { __p0__: name }) });
 	}, [workingTreePath, run]);
 
 	/** 编辑远程并刷新。 */
 	const handleEditRemote = React.useCallback((nameOld: string, nameNew: string, urlOld: string | null, urlNew: string | null, pushUrlOld: string | null, pushUrlNew: string | null) => {
-		void run('history', async () => { throwIfError(await editRemote(workingTreePath as string, nameOld, nameNew, urlOld, urlNew, pushUrlOld, pushUrlNew)); }, undefined, undefined, { intent: `编辑远程 ${nameOld}` });
+		void run('history', async () => { throwIfError(await editRemote(workingTreePath as string, nameOld, nameNew, urlOld, urlNew, pushUrlOld, pushUrlNew)); }, undefined, undefined, { intent: t(`编辑远程 {__p0__}`, { __p0__: nameOld }) });
 	}, [workingTreePath, run]);
 
 	/**
@@ -224,9 +225,9 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 	 * 因此按普通文件打开而不是差异。
 	 */
 	const handleAddToGitignore = React.useCallback((path: string) => {
-		writeIgnoreRule<IgnoreWriteResult>(path, addToGitignore, `加入 .gitignore：${path}`, async (result) => {
+		writeIgnoreRule<IgnoreWriteResult>(path, addToGitignore, t(`加入 .gitignore：{__p0__}`, { __p0__: path }), async (result) => {
 			if (result.file === '') return;
-			await announce(result.rule === null ? `${result.file} 已包含该忽略规则。` : `已写入 ${result.file}：${result.rule}`, 'success');
+			await announce(result.rule === null ? t(`{__p0__} 已包含该忽略规则。`, { __p0__: result.file }) : t(`已写入 {__p0__}：{__p1__}`, { __p0__: result.file, __p1__: result.rule }), 'success');
 			await openDiff('*', result.file, false, !result.tracked);
 		});
 	}, [writeIgnoreRule, openDiff, announce]);
@@ -237,7 +238,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 	 * 该文件在 `.git` 目录内，以宿主返回的绝对路径按普通文件打开。
 	 */
 	const handleAddToLocalExclude = React.useCallback((path: string) => {
-		writeIgnoreRule<LocalExcludeState>(path, addToLocalExclude, `加入本地排除：${path}`, async (state) => {
+		writeIgnoreRule<LocalExcludeState>(path, addToLocalExclude, t(`加入本地排除：{__p0__}`, { __p0__: path }), async (state) => {
 			// 写入失败时 run 已提示错误：保留原有状态，不清掉已有的查看入口。
 			if (state.path === '') return;
 			setLocalExclude(state);
@@ -262,22 +263,22 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 	const handleClone = React.useCallback(() => {
 		void (async () => {
 			if (cwd === undefined) {
-				await notify('没有可用的会话工作区，无法克隆。');
+				await notify(t("没有可用的会话工作区，无法克隆。"));
 				return;
 			}
 			if (cloneBusy) return;
 			const form = await showForm({
-				title: '克隆远程仓库',
-				message: '输入远程仓库地址，下一步选择存放位置；克隆在 DSH 终端里执行。',
+				title: t("克隆远程仓库"),
+				message: t("输入远程仓库地址，下一步选择存放位置；克隆在 DSH 终端里执行。"),
 				fields: [
-					{ type: 'text', name: 'url', label: '仓库地址', placeholder: 'https://github.com/owner/repo.git 或 git@github.com:owner/repo.git' },
-					{ type: 'checkbox', name: 'shallow', label: '浅克隆（只取最近的历史）', value: false },
+					{ type: 'text', name: 'url', label: t("仓库地址"), placeholder: t("https://github.com/owner/repo.git 或 git@github.com:owner/repo.git") },
+					{ type: 'checkbox', name: 'shallow', label: t("浅克隆（只取最近的历史）"), value: false },
 					{
-						type: 'text', name: 'depth', label: '浅克隆深度', value: '1', placeholder: '1',
+						type: 'text', name: 'depth', label: t("浅克隆深度"), value: '1', placeholder: '1',
 						visibleWhen: (values) => values.shallow === true,
 					},
 				],
-				confirmLabel: '下一步',
+				confirmLabel: t("下一步"),
 			});
 			if (form === null) return;
 			const url = trimmedTextOf(form.url);
@@ -287,25 +288,25 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 			const parsedDepth = Number.parseInt(textOf(form.depth), 10);
 			const depth = shallow && Number.isInteger(parsedDepth) && parsedDepth > 0 ? parsedDepth : 0;
 			if (pickDirectory === undefined) {
-				await notify('当前界面没有装载目录选择器，无法选择存放位置。');
+				await notify(t("当前界面没有装载目录选择器，无法选择存放位置。"));
 				return;
 			}
 			const parent = await pickDirectory();
 			if (parent === null) return;
 			const command = cloneTerminalCommand(parent, url, { depth });
 			if (command === null) {
-				await notify('地址或目录含无法自动转义的字符，请在终端里手动克隆。');
+				await notify(t("地址或目录含无法自动转义的字符，请在终端里手动克隆。"));
 				return;
 			}
 			if (runInTerminal === undefined) {
-				await notify('当前界面没有装载终端，无法在其中克隆。');
+				await notify(t("当前界面没有装载终端，无法在其中克隆。"));
 				return;
 			}
 			setCloneBusy(true);
 			try {
 				const started = await runInTerminal(sessionId, command);
-				if (started) await announce(`已在终端执行克隆：${command}`, 'success');
-				else await notify('无法在终端里执行克隆命令，请在终端里手动执行。');
+				if (started) await announce(t(`已在终端执行克隆：{__p0__}`, { __p0__: command }), 'success');
+				else await notify(t("无法在终端里执行克隆命令，请在终端里手动执行。"));
 				// 回到本窗口时重扫一次：克隆可能已经完成，也可能还在跑。
 				if (started) rescanPending.current = true;
 			} finally {
@@ -326,7 +327,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 
 		const account = await withProgress('network', () => ghAccount(path));
 		if (account === null || !account.loggedIn) {
-			await notify('未检测到可用的 GitHub 登录，请先运行 gh auth login。');
+			await notify(t("未检测到可用的 GitHub 登录，请先运行 gh auth login。"));
 			return;
 		}
 		const blocked = account.unavailable.find((item) => item.feature === 'create-pr');
@@ -338,20 +339,20 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 		const info = await withProgress('network', () => ghRepoInfo(path));
 		const branches = (info?.branches ?? []).filter((name) => name !== headRef);
 		if (branches.length === 0) {
-			await notify('没有可作为目标的分支，请先把分支推送到远程。');
+			await notify(t("没有可作为目标的分支，请先把分支推送到远程。"));
 			return;
 		}
 		const base = info?.defaultBranch !== null && info?.defaultBranch !== undefined && branches.includes(info.defaultBranch)
 			? info.defaultBranch
 			: branches[0];
 		const form = await showForm({
-			title: '创建 Pull Request',
-			message: `把 ${headRef} 合并到目标分支。`,
+			title: t("创建 Pull Request"),
+			message: t(`把 {__p0__} 合并到目标分支。`, { __p0__: headRef }),
 			fields: [
-				{ type: 'select', name: 'base', label: '目标分支', value: base, options: branches.map((name) => ({ value: name, label: name })) },
-				{ type: 'text', name: 'title', label: '标题', value: detail !== null && detail.commit.hash !== '*' ? (detail.commit.message ?? '') : '', placeholder: 'PR 标题' },
-				{ type: 'textarea', name: 'body', label: '正文（可选）', placeholder: '' },
-				{ type: 'checkbox', name: 'draft', label: '创建为草稿', value: false },
+				{ type: 'select', name: 'base', label: t("目标分支"), value: base, options: branches.map((name) => ({ value: name, label: name })) },
+				{ type: 'text', name: 'title', label: t("标题"), value: detail !== null && detail.commit.hash !== '*' ? (detail.commit.message ?? '') : '', placeholder: t("PR 标题") },
+				{ type: 'textarea', name: 'body', label: t("正文（可选）"), placeholder: '' },
+				{ type: 'checkbox', name: 'draft', label: t("创建为草稿"), value: false },
 			],
 		});
 		if (form === null) return;
@@ -365,8 +366,8 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 				body: textOf(form.body),
 				draft: form.draft === true,
 			});
-			await announce(url === '' ? 'Pull Request 已创建。' : `Pull Request 已创建：${url}`, 'success');
-		}, undefined, undefined, { intent: `创建 Pull Request：${title}` });
+			await announce(url === '' ? t("Pull Request 已创建。") : t(`Pull Request 已创建：{__p0__}`, { __p0__: url }), 'success');
+		}, undefined, undefined, { intent: t(`创建 Pull Request：{__p0__}`, { __p0__: title }) });
 	}, [workingTreePath, head, busyFlags.network, detail, run, notify, announce, withProgress]);
 
 	/** 导出仓库配置为 JSON 文件下载。 */
@@ -391,8 +392,8 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 	/** 创建归档。 */
 	const handleCreateArchive = React.useCallback(async (ref: string, refLabel: string) => {
 		const format = await showSelect({
-			title: '创建归档',
-			message: `从 ${refLabel} 创建归档`,
+			title: t("创建归档"),
+			message: t(`从 {__p0__} 创建归档`, { __p0__: refLabel }),
 			options: [
 				{ value: 'zip', label: 'zip' },
 				{ value: 'tar', label: 'tar' },
@@ -403,8 +404,8 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 		if (format === null) return;
 		const defaultName = `${ref.replace(/[^a-zA-Z0-9._-]/g, '-')}.${format}`;
 		const outputPath = await showText({
-			title: '归档输出路径',
-			label: '文件路径',
+			title: t("归档输出路径"),
+			label: t("文件路径"),
 			placeholder: defaultName,
 			value: defaultName,
 		});
@@ -412,7 +413,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 		void run('read', async () => {
 			const err = await createArchive(workingTreePath as string, ref, format, outputPath);
 			if (err !== null) reportError(setState, err);
-		}, undefined, undefined, { intent: `导出归档 ${ref}` });
+		}, undefined, undefined, { intent: t(`导出归档 {__p0__}`, { __p0__: ref }) });
 	}, [workingTreePath, run, setState]);
 	const canCreatePullRequest = hasGitHubRemote(remotes) && head !== null;
 

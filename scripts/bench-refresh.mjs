@@ -13,7 +13,7 @@ const COOLDOWN_MS = 300;
 
 const { call: send } = await benchConnection();
 
-/** 经真实路由发一条命令；命令与仓库一并下发。 */
+/** 经命令分派发一条命令；命令与仓库一并下发。 */
 function call(message) {
 	return send({ repo, ...message });
 }

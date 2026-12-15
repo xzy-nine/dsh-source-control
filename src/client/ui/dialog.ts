@@ -12,8 +12,25 @@ import { AnsiText } from './ansi.ts';
 import { pushDialog, removeDialog } from './overlay-host.ts';
 import css from '../css/dialog.module.css';
 import { cx } from '../css/cx.ts';
+import { t, useLocaleRevision } from '../i18n.ts';
 
 export type { DropdownOption };
+/**
+ * 订阅语言变化并返回弹窗按钮文案：调用方明确提供时用原值，否则按当前语言取默认译文。
+ *
+ * @param explicit - 调用方提供的文案。
+ * @param fallback - 缺省文案的源 key。
+ * @returns 当前文案。
+ */
+function useDefaultLabel(explicit: string | undefined, fallback: string): string {
+	useLocaleRevision();
+	return explicit ?? t(fallback);
+}
+/** 订阅语言变化并返回确认与取消两个默认标签。 */
+function useConfirmLabels(confirm: string | undefined, cancel: string | undefined): readonly [string, string] {
+	useLocaleRevision();
+	return [confirm ?? t("确认"), cancel ?? t("取消")];
+}
 
 /**
  * 说明文字节点：按 ANSI 颜色渲染探测与命令的输出，纯文本原样呈现。
@@ -75,7 +92,7 @@ function dialogModal(title: string, onClose: () => void, body: React.ReactNode, 
 		open: true,
 		onClose,
 		title,
-		closeLabel: '关闭',
+		closeLabel: t("关闭"),
 		children: body,
 		footer,
 	});
@@ -96,7 +113,7 @@ function confirmFooter(
 	onCancel: () => void,
 	onConfirm: () => void,
 	confirmLabel: string,
-	cancelLabel = '取消',
+	cancelLabel = t("取消"),
 	confirmDisabled = false,
 	danger = false,
 ): React.ReactElement {
@@ -184,7 +201,7 @@ function cancelableModal(
 	confirmLabel: string,
 	confirmDisabled = false,
 ): React.ReactElement {
-	return dialogModal(title, () => { finish(null); }, body, confirmFooter(() => { finish(null); }, onConfirm, confirmLabel, '取消', confirmDisabled));
+	return dialogModal(title, () => { finish(null); }, body, confirmFooter(() => { finish(null); }, onConfirm, confirmLabel, t("取消"), confirmDisabled));
 }
 
 /** 带确认与取消的弹窗选项。 */
@@ -225,11 +242,12 @@ function closedDialog<T>(
  * @param options - 见 {@link ConfirmationOptions}。
  * @returns 用户点确认返回 true，否则 false。
  */
-export function showConfirmation({ title, message, confirmLabel = '确认', cancelLabel = '取消', danger = false }: ConfirmationOptions): Promise<boolean> {
+export function showConfirmation({ title, message, confirmLabel, cancelLabel, danger = false }: ConfirmationOptions): Promise<boolean> {
 	return dialogContent<boolean>((finish) => {
+		const [confirmText, cancelText] = useConfirmLabels(confirmLabel, cancelLabel);
 		return closedDialog(title, finish, false,
 			React.createElement('div', { style: { whiteSpace: 'pre-wrap', lineHeight: 1.6 } }, messageText(message)),
-			confirmFooter(() => { finish(false); }, () => { finish(true); }, confirmLabel, cancelLabel, false, danger));
+			confirmFooter(() => { finish(false); }, () => { finish(true); }, confirmText, cancelText, false, danger));
 	});
 }
 
@@ -249,11 +267,12 @@ export interface MessageOptions {
  * @param options - 见 {@link MessageOptions}。
  * @returns 用户关闭后完成。
  */
-export function showMessage({ title, message, closeLabel = '知道了' }: MessageOptions): Promise<void> {
+export function showMessage({ title, message, closeLabel }: MessageOptions): Promise<void> {
 	return dialogContent<undefined>((finish) => {
+		const closeText = useDefaultLabel(closeLabel, "知道了");
 		return closedDialog(title, finish, undefined,
 			React.createElement('div', { className: css.dialogHint }, messageText(message)),
-			primaryButton({ label: closeLabel, onClick: () => { finish(undefined); } }));
+			primaryButton({ label: closeText, onClick: () => { finish(undefined); } }));
 	});
 }
 
@@ -292,8 +311,9 @@ export interface MessageLinksOptions {
  * @param options - 见 {@link MessageLinksOptions}。
  * @returns 关闭时是否勾选；没有勾选项时恒为 false。
  */
-export function showMessageWithLinks({ title, message, links = [], checkboxLabel, checked = true, closeLabel = '知道了' }: MessageLinksOptions): Promise<boolean> {
+export function showMessageWithLinks({ title, message, links = [], checkboxLabel, checked = true, closeLabel }: MessageLinksOptions): Promise<boolean> {
 	return statefulDialog<boolean, boolean>(checked, (finish, on, setOn) => {
+		const closeText = useDefaultLabel(closeLabel, "知道了");
 		const close = (): void => { finish(checkboxLabel === undefined ? false : on); };
 		return dialogModal(
 			title,
@@ -310,7 +330,7 @@ export function showMessageWithLinks({ title, message, links = [], checkboxLabel
 				),
 				checkboxLabel !== undefined && React.createElement(Checkbox, { checked: on, label: checkboxLabel, onChange: setOn }),
 			),
-			primaryButton({ label: closeLabel, onClick: close }),
+			primaryButton({ label: closeText, onClick: close }),
 		);
 	});
 }
@@ -323,6 +343,7 @@ export function showMessageWithLinks({ title, message, links = [], checkboxLabel
  */
 export function showError(message: string): Promise<void> {
 	return statefulDialog<undefined, boolean>(false, (finish, copied, setCopied) => {
+		useLocaleRevision();
 		/** 复制正文；写入失败时按钮文案保持「复制」。 */
 		const copy = async (): Promise<void> => {
 			try {
@@ -332,7 +353,7 @@ export function showError(message: string): Promise<void> {
 			}
 		};
 		return dialogModal(
-			'操作失败',
+			t("操作失败"),
 			() => { finish(undefined); },
 			React.createElement(
 				'div',
@@ -340,7 +361,7 @@ export function showError(message: string): Promise<void> {
 				messageText(message),
 			),
 			// 取消位承担复制，确认位承担关闭。
-			confirmFooter(() => { void copy(); }, () => { finish(undefined); }, '知道了', copied ? '已复制' : '复制'),
+			confirmFooter(() => { void copy(); }, () => { finish(undefined); }, t("知道了"), copied ? t("已复制") : t("复制")),
 		);
 	});
 }
@@ -356,15 +377,16 @@ export interface CheckboxOptions extends ConfirmOptions {
  * @param options - 见 {@link CheckboxOptions}。
  * @returns 用户勾选并确认返回 true，否则 false。
  */
-export function showCheckbox({ title, message, checkboxLabel, confirmLabel = '确认', cancelLabel = '取消' }: CheckboxOptions): Promise<boolean> {
+export function showCheckbox({ title, message, checkboxLabel, confirmLabel, cancelLabel }: CheckboxOptions): Promise<boolean> {
 	return statefulDialog<boolean, boolean>(false, (finish, acknowledged, setAcknowledged) => {
+		const [confirmText, cancelText] = useConfirmLabels(confirmLabel, cancelLabel);
 		return React.createElement(RiskConfirmation, {
 			open: true,
 			title,
 			description: message,
-			closeLabel: '关闭',
-			cancelLabel,
-			confirmLabel,
+			closeLabel: t("关闭"),
+			cancelLabel: cancelText,
+			confirmLabel: confirmText,
 			acknowledged,
 			acknowledgeLabel: checkboxLabel,
 			onAcknowledgedChange: setAcknowledged,
@@ -390,8 +412,9 @@ export interface TextOptions {
  * @param options - 见 {@link TextOptions}。
  * @returns 用户确认返回输入文本，取消返回 null。
  */
-export function showText({ title, message = '', label = '', value = '', placeholder = '', confirmLabel = '确定' }: TextOptions): Promise<string | null> {
+export function showText({ title, message = '', label = '', value = '', placeholder = '', confirmLabel }: TextOptions): Promise<string | null> {
 	return statefulDialog<string | null, string>(value, (finish, text, setText) => {
+		const labelText = useDefaultLabel(confirmLabel, "确定");
 		const submit = (): void => { if (text.trim() !== '') finish(text.trim()); };
 		return cancelableModal(title, finish, dialogBody(
 			message,
@@ -406,7 +429,7 @@ export function showText({ title, message = '', label = '', value = '', placehol
 					if (event.key === 'Enter') { event.preventDefault(); submit(); }
 				},
 			}),
-		), submit, confirmLabel, text.trim() === '');
+		), submit, labelText, text.trim() === '');
 	});
 }
 
@@ -430,8 +453,9 @@ export interface SelectOptions {
  * @param options - 见 {@link SelectOptions}。
  * @returns 用户确认返回所选值，取消返回 null。
  */
-export function showSelect({ title, message = '', options, value, confirmLabel = '确定' }: SelectOptions): Promise<string | null> {
+export function showSelect({ title, message = '', options, value, confirmLabel }: SelectOptions): Promise<string | null> {
 	return statefulDialog<string | null, string>(value ?? options.at(0)?.value ?? '', (finish, selected, setSelected) => {
+		const confirmText = useDefaultLabel(confirmLabel, "确定");
 		const detail = options.find((option) => option.value === selected)?.description;
 		return cancelableModal(title, finish, dialogBody(
 			message,
@@ -444,7 +468,7 @@ export function showSelect({ title, message = '', options, value, confirmLabel =
 				options: options.map((option) => ({ value: option.value, label: option.label, title: option.title ?? option.label })),
 			}),
 			detail !== undefined && detail !== '' && React.createElement('div', { className: css.selectDescription }, detail),
-		), () => { finish(selected); }, confirmLabel);
+		), () => { finish(selected); }, confirmText);
 	});
 }
 
@@ -537,7 +561,7 @@ function fieldWriter<S>(
  * @param options - 见 {@link FormOptions}。
  * @returns 用户确认返回字段值对象，取消返回 null。
  */
-export function showForm({ title, message = '', fields, confirmLabel = '确定' }: FormOptions): Promise<Record<string, unknown> | null> {
+export function showForm({ title, message = '', fields, confirmLabel }: FormOptions): Promise<Record<string, unknown> | null> {
 	return statefulDialog<Record<string, unknown> | null, Record<string, unknown>>(
 		() => initialValues(fields),
 		(finish, values, setValues) => {
@@ -548,7 +572,7 @@ export function showForm({ title, message = '', fields, confirmLabel = '确定' 
 				finish,
 				dialogBody(message, ...fields.map((field) => buildField(field, values, setField, submit))),
 				submit,
-				confirmLabel,
+				useDefaultLabel(confirmLabel, "确定"),
 			);
 		},
 	);
@@ -583,7 +607,7 @@ export interface TabbedFormOptions {
  * @param options - 见 {@link TabbedFormOptions}。
  * @returns 用户确认返回当前页的字段值（含 `page`），取消返回 null。
  */
-export function showTabbedForm({ title, pages, confirmLabel = '确定' }: TabbedFormOptions): Promise<Record<string, unknown> | null> {
+export function showTabbedForm({ title, pages, confirmLabel }: TabbedFormOptions): Promise<Record<string, unknown> | null> {
 	// 每页一份值对象，同名不跨页覆盖。
 	const initial: Record<string, Record<string, unknown>> = {};
 	for (const page of pages) initial[page.value] = initialValues(page.fields);
@@ -615,7 +639,7 @@ export function showTabbedForm({ title, pages, confirmLabel = '确定' }: Tabbed
 				}),
 				hintNode(active.message ?? ''),
 				...active.fields.map((field) => buildField(field, activeValues, setField, submit)),
-			), submit, confirmLabel);
+			), submit, useDefaultLabel(confirmLabel, "确定"));
 		},
 	);
 }

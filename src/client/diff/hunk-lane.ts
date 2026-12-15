@@ -10,6 +10,7 @@
 
 import { rowNumber, selectableRows } from './line-range.ts';
 import type { FileHunk } from '../api/merge.ts';
+import { t } from '../i18n.ts';
 
 /** 一个块在轨道上的落位；单位是相对差异正文顶部的像素。 */
 export interface HunkSlot {
@@ -177,8 +178,31 @@ export function scrollToHunk(host: Element | null, hunks: readonly FileHunk[], i
  * @returns 形如「第 10 行」或「第 10-12 行」。
  */
 export function hunkLineText(hunk: FileHunk): string {
+	return hunkText(hunk);
+}
+/**
+ * 分段按钮的悬停提示与无障碍名称：含暂存方向与行号的完整译文。
+ *
+ * @param hunk - 补丁块。
+ * @param staged - 当前作用域是否已暂存，决定动作是暂存还是取消暂存。
+ * @returns 完整提示文案。
+ */
+export function hunkActionTitle(hunk: FileHunk, staged: boolean): string {
+	return hunkText(hunk, staged);
+}
+/**
+ * 一块改动区间的行号文案；给出 `staged` 时译出含暂存方向的完整动作文案。
+ *
+ * @param hunk - 补丁块。
+ * @param staged - 是否取消暂存；省略时只译行号。
+ * @returns 文案。
+ */
+function hunkText(hunk: FileHunk, staged?: boolean): string {
 	const { from, to } = changedSpan(hunk);
-	return from === to ? `第 ${String(from)} 行` : `第 ${String(from)}-${String(to)} 行`;
+	if (from === to) {
+		return staged === undefined ? t(`第 {__p0__} 行`, { __p0__: String(from) }) : t(staged ? "取消暂存第 {__p0__} 行" : "暂存第 {__p0__} 行", { __p0__: String(from) });
+	}
+	return staged === undefined ? t(`第 {__p0__}-{__p1__} 行`, { __p0__: String(from), __p1__: String(to) }) : t(staged ? "取消暂存第 {__p0__}-{__p1__} 行" : "暂存第 {__p0__}-{__p1__} 行", { __p0__: String(from), __p1__: String(to) });
 }
 /**
  * 两组落位是否等价。

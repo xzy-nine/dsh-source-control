@@ -14,7 +14,7 @@ import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
-import { installClientConnection } from '../../src/client/api/http.ts';
+import { installLegacyClientConnection as installClientConnection } from '../client-remote.mjs';
 
 /* 本文件的用例必须串行执行：用例逐个替换 globalThis.sessionStorage 与 fetch */
 

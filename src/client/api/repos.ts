@@ -7,6 +7,7 @@ import type { Commit, RefItem, Remote, RepoNode, RepoSync, WorkingTreeEntry } fr
 import type { StashEntry } from '../../shared/stash.ts';
 import { recordListOf } from '../../shared/record-list.ts';
 import { callApi, requireApi } from './http.ts';
+import { t } from '../i18n.ts';
 
 /**
  * 给一条请求体附上刷新编号。
@@ -381,8 +382,8 @@ export async function loadGraph(cwd: string, {
 		windowLimitReached: commitsPayload.windowLimitReached === true,
 	};
 }
-/** 引用类型到展示词。 */
-const REF_KIND: Record<'branch' | 'remote' | 'tag', string> = { branch: '分支', remote: '远程', tag: '标记' };
+/** 引用类型到展示文案的源 key；读取时按当前语言翻译。 */
+export const REF_KIND_LABEL: Record<'branch' | 'remote' | 'tag', string> = { branch: "分支", remote: "远程", tag: "标记" };
 
 /**
  * 读取仓库的全部引用，供引用筛选弹窗与手选校验使用。
@@ -401,7 +402,7 @@ export async function loadRefs(cwd: string, showRemoteBranches = true, signal?: 
 		if (typeof record.id !== 'string' || typeof record.name !== 'string' || typeof record.hash !== 'string') continue;
 		const type = record.type === 'branch' || record.type === 'remote' || record.type === 'tag' ? record.type : null;
 		if (type === null) continue;
-		refs.push({ id: record.id, name: record.name, hash: record.hash, type, kind: REF_KIND[type] });
+		refs.push({ id: record.id, name: record.name, hash: record.hash, type, kind: t(REF_KIND_LABEL[type]) });
 	}
 	return refs;
 }

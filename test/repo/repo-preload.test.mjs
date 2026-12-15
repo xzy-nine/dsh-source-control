@@ -12,7 +12,7 @@ import {
 	activeWorkspaceOf, chunkPaths, dropWorkspace, getWorkspaceSnapshot, preloadWorkspace, refreshWorkspace, rescanWorkspace,
 	subscribeWorkspace, retryDelayMs, setRetryDelay,
 } from '../../src/client/panel/repo-preload.ts';
-import { installClientConnection } from '../../src/client/api/http.ts';
+import { installLegacyClientConnection as installClientConnection } from '../client-remote.mjs';
 
 /** 一个仓库节点。 */
 function repoNode(path, children = []) {

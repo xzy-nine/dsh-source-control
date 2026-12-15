@@ -1,5 +1,5 @@
 /**
- * 首屏空白时间度量：经真实路由 handler 度量「仓库列表 / 更改区 / 图形区」出现内容前的等待。
+ * 首屏空白时间度量：经真实命令分派度量「仓库列表 / 更改区 / 图形区」出现内容前的等待。
  *
  * 每个采样之间留出冷却，避开宿主只读子命令结果缓存的 200ms TTL：否则同一仓库的相邻采样会命中
  * 上一次的 `git worktree list` / `git status` 结果，读数偏小且不可复现。
@@ -19,7 +19,7 @@ const { call: send } = await benchConnection();
 const { discoverRepositories, discoverWorkspace, clearDiscoveryCache } = await import(pathToFileURL(hostProduct('repo-discovery.js')).href);
 const { writeRepoLocations } = await import(pathToFileURL(hostProduct('state-store.js')).href);
 
-/** 经真实路由发一条命令；命令与仓库一并下发。 */
+/** 经命令分派发一条命令；命令与仓库一并下发。 */
 function call(message) {
 	return send({ repo, ...message });
 }

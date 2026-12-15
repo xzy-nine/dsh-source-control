@@ -16,6 +16,7 @@ import {
 import { mapsEqual } from '../shared/cache.ts';
 import { toggleIn } from '../shared/set-ops.ts';
 import type { RepoNode, RepoSync } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /** 仓库发现 hook 的入参。 */
 export interface UseReposOptions {
@@ -97,7 +98,7 @@ function treeStatusOf(
 function noteOf(snapshot: WorkspaceSnapshot | null): string | null {
 	if (snapshot === null) return null;
 	if (snapshot.status === 'error') return snapshot.error;
-	return snapshot.truncated ? '已达到扫描上限，仅显示部分仓库' : null;
+	return snapshot.truncated ? t("已达到扫描上限，仅显示部分仓库") : null;
 }
 
 /**

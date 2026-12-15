@@ -142,7 +142,8 @@ parallel('客户端跨文件契约', (t) => {
 		const script = readFileSync(join(root, 'scripts', 'build-client.mjs'), 'utf8');
 		assert.match(script, /'\.css': 'local-css'/, 'CSS 应作为模块处理');
 		assert.match(script, /endsWith\('\.css'\)/, '应收集 esbuild 产出的样式');
-		assert.match(script, /dsh-source-control-module-style/, '应把样式内联为一段 style');
+		assert.match(script, /__DSH_SOURCE_CONTROL_CSS__/, '应把样式内联为模块常量');
+		assert.doesNotMatch(script, /document\.head\.appendChild/, '构建脚本不应在模块求值时写 DOM');
 		assert.match(script, /jsx: 'automatic'/, '复制的视图使用自动 JSX 运行时');
 	});
 

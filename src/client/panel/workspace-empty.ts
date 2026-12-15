@@ -5,6 +5,7 @@
  * 空态、另一处显示取数占位。不依赖 React，可直接单测。
  */
 import type { RepoNode } from '../shared/types.ts';
+import { t } from '../i18n.ts';
 
 /** 空态里可执行的动作。 */
 export type WorkspaceEmptyAction = 'init-workspace' | 'init-submodule' | 'none';
@@ -45,16 +46,16 @@ function unavailableNodeEmpty(node: RepoNode): WorkspaceEmpty | null {
 	if (node.available) return null;
 	if (node.kind === 'submodule') {
 		return {
-			title: `子模块 ${node.name} 尚未检出`,
-			description: '该目录在当前磁盘上没有工作区，分支与提交都读不到。初始化后即可查看。',
-			action: '初始化子模块',
+			title: t('子模块 {name} 尚未检出', { name: node.name }),
+			description: t('该目录在当前磁盘上没有工作区，分支与提交都读不到。初始化后即可查看。'),
+			action: t('初始化子模块'),
 			actionKind: 'init-submodule',
 			path: node.path,
 		};
 	}
 	return {
-		title: `${node.name} 不在磁盘上`,
-		description: '该目录已被删除或移动。刷新存储库区后这个节点会随之消失。',
+		title: t('{name} 不在磁盘上', { name: node.name }),
+		description: t('该目录已被删除或移动。刷新存储库区后这个节点会随之消失。'),
 		action: null,
 		actionKind: 'none',
 		path: node.path,
@@ -71,9 +72,9 @@ function unavailableNodeEmpty(node: RepoNode): WorkspaceEmpty | null {
 function absentRepositoryEmpty(treeLoading: boolean, workspaceIsRepo: boolean): WorkspaceEmpty | null {
 	if (treeLoading || workspaceIsRepo) return null;
 	return {
-		title: '该工作区还没有 git 仓库',
-		description: '在工作区根初始化一个空仓库后，这里会显示更改与提交图。',
-		action: '初始化仓库',
+		title: t('该工作区还没有 git 仓库'),
+		description: t('在工作区根初始化一个空仓库后，这里会显示更改和提交图。'),
+		action: t('初始化仓库'),
 		actionKind: 'init-workspace',
 		path: '',
 	};

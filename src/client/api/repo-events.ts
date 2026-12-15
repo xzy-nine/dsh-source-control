@@ -13,6 +13,7 @@ import { readStreamText } from './stream.ts';
 import { routeUrl } from './http.ts';
 import { errorText } from '../../shared/error-text.ts';
 import { logClient } from './log.ts';
+import { t } from '../i18n.ts';
 
 /** 事件流地址，文档相对形式。 */
 const EVENTS_PATH = 'api/source-control/events';
@@ -173,7 +174,7 @@ export function subscribeRepositoryWrites(options: RepositoryWriteStreamOptions)
 		if (disposed.current) return;
 		attempt++;
 		const delay = reconnectDelayMs(attempt);
-		logClient('W', 'events', `事件流已断开，${String(delay)} ms 后第 ${String(attempt)} 次重连`);
+		logClient('W', 'events', t(`事件流已断开，{__p0__} ms 后第 {__p1__} 次重连`, { __p0__: String(delay), __p1__: String(attempt) }));
 		timer = window.setTimeout(() => { timer = null; void connect(); }, delay);
 	};
 
@@ -186,9 +187,9 @@ export function subscribeRepositoryWrites(options: RepositoryWriteStreamOptions)
 				headers: { accept: 'text/event-stream' },
 				signal: controller.signal,
 			});
-			if (!response.ok || response.body === null) throw new Error(`事件流不可用（HTTP ${String(response.status)}）`);
+			if (!response.ok || response.body === null) throw new Error(t(`事件流不可用（HTTP {__p0__}）`, { __p0__: String(response.status) }));
 			attempt = 0;
-			logClient('I', 'events', '事件流已连接');
+			logClient('I', 'events', t("事件流已连接"));
 			options.onState?.('open');
 			let buffer = '';
 			await readStreamText(response.body, (text) => {
@@ -204,7 +205,7 @@ export function subscribeRepositoryWrites(options: RepositoryWriteStreamOptions)
 			}, () => disposed.current);
 		} catch (error) {
 			// 取消订阅导致的断开不是异常。
-			if (!disposed.current) logClient('W', 'events', `事件流连接失败：${errorText(error)}`);
+			if (!disposed.current) logClient('W', 'events', t(`事件流连接失败：{__p0__}`, { __p0__: errorText(error) }));
 		} finally {
 			options.onState?.('closed');
 		}

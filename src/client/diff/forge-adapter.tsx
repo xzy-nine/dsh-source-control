@@ -20,6 +20,7 @@ import { placeAction, sameBox, type ActionBox } from './action-placement.ts';
 import type { GitDiffScope } from './resource-path.ts';
 import type { FileDiffContent } from '../api/commits.ts';
 import css from '../css/forge-adapter.module.css';
+import { t as translate } from '../i18n.ts';
 
 export { SectionReach };
 
@@ -357,7 +358,7 @@ export function ForgeDiffView(props: ForgeDiffViewProps): ReactNode {
 				// 按下不夺焦点：选区与页面滚动位置都保持到点击落定。
 				onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => { event.preventDefault(); },
 				onClick: insert,
-			}, '加入对话'),
+			}, translate("加入对话")),
 		),
 	);
 }

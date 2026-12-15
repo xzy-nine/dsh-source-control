@@ -32,9 +32,10 @@ import {
 } from './row-model.ts';
 import { useGraphWindowing } from './use-graph-windowing.ts';
 import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/use-stuck-folders.ts';
+import { t, useLocaleRevision } from '../i18n.ts';
 
 /** MarkdownText 所需的本地化标签。 */
-const MD_LABELS = { code: { copyLabel: '复制', copiedLabel: '已复制' }, footnotes: '脚注' };
+const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
 
 /**
  * 画作者头像：依次尝试候选地址，全部失败时回退到用户图标。
@@ -273,9 +274,9 @@ function CommitCard({
 				type: 'button',
 				className: cx(css.cardAction, fullTranslated && css.cardActionOn),
 				title: fullTranslated
-					? '取消翻译，显示原文'
-					: (translating === true ? '正在翻译…' : '把提交信息翻译为当前语言'),
-				'aria-label': fullTranslated ? '取消翻译' : '翻译',
+					? t("取消翻译，显示原文")
+					: (translating === true ? t("正在翻译…") : t("把提交信息翻译为当前语言")),
+				'aria-label': fullTranslated ? t("取消翻译") : t("翻译"),
 				'data-translated': fullTranslated ? '1' : undefined,
 				'data-translating': translating === true ? '1' : undefined,
 				onClick: () => {
@@ -284,7 +285,7 @@ function CommitCard({
 					else onTranslate?.(original);
 				},
 			}, React.createElement(TranslateIcon, { inverted: fullTranslated }),
-				fullTranslated ? '取消翻译' : (translating === true ? '翻译中…' : '翻译')),
+				fullTranslated ? t("取消翻译") : (translating === true ? t("翻译中…") : t("翻译"))),
 		),
 		React.createElement(
 			'div',
@@ -295,14 +296,14 @@ function CommitCard({
 			body.length > 0 && (markdown
 				// compact 变体把段落间距从 16px 收到 4px，适合卡片这种小空间。
 				? React.createElement('div', { className: css.cardBody },
-					React.createElement(MarkdownText, { text: body.join('\n'), labels: MD_LABELS, variant: 'compact' }))
+					React.createElement(MarkdownText, { text: body.join('\n'), labels: { code: { copyLabel: t(MD_LABELS.code.copyLabel), copiedLabel: t(MD_LABELS.code.copiedLabel) }, footnotes: t(MD_LABELS.footnotes) }, variant: 'compact' }))
 				: React.createElement('div', { className: css.cardBody },
 					...body.map((line, index) => React.createElement('div', { key: `line-${index}` }, line)))),
 		),
 		stats !== null && stats !== undefined && React.createElement(
 			'div',
 			{ className: css.cardStats },
-			`已更改 ${stats.files} 个文件，${stats.additions} 行插入(+)，${stats.deletions} 行删除(-)`,
+			t(`已更改 {__p0__} 个文件，{__p1__} 行插入(+)，{__p2__} 行删除(-)`, { __p0__: stats.files, __p1__: stats.additions, __p2__: stats.deletions }),
 		),
 		labels.length > 0 && React.createElement(
 			'div',
@@ -316,8 +317,8 @@ function CommitCard({
 			React.createElement('button', {
 				type: 'button',
 				className: css.cardCopy,
-				title: '复制完整哈希',
-				'aria-label': '复制完整哈希',
+				title: t("复制完整哈希"),
+				'aria-label': t("复制完整哈希"),
 				onClick: () => { void writeClipboard(commit.hash); },
 			}, React.createElement(IconCopyOutlineRegular, { size: 13 })),
 		),
@@ -392,6 +393,8 @@ function CommitRowView({
 	stats, message, onHover, widthAnchorRef, stickyHead,
 	translation, translatedFrom, translating, translateReady, onTranslateCommit, onCancelTranslateCommit,
 }) {
+	// 语言变化时重算行内文案（标题、引用标记、卡片译文按钮）并取消 memo 缓存。
+	useLocaleRevision();
 	const isUncommitted = commit.hash === '*';
 	// 贮藏标记行不是提交：与它的引用标记同源，右键走引用菜单，也不显示提交浮动卡片。
 	const stashSelector = commit.stash?.selector ?? null;
@@ -473,12 +476,14 @@ const CommitRow = React.memo(CommitRowView);
  * @returns 行元素。
  */
 function IndicatorRowView({ row, indicator }) {
+	// 语言变化时刷新「云端领先／本地领先」文案并取消 memo 缓存。
+	useLocaleRevision();
 	return React.createElement(
 		'div',
 		{ className: cx(css.row, css.rowIndicator) },
 		React.createElement(LaneCell, { row, isUncommitted: false, isHead: false, isMerge: false }),
 		React.createElement('span', { className: css.subject },
-			indicator === 'incoming' ? '云端领先' : '本地领先'),
+			indicator === 'incoming' ? t("云端领先") : t("本地领先")),
 	);
 }
 
@@ -609,7 +614,7 @@ function CommitGraphView({
 	onVisibleCommitsRef.current = onVisibleCommits;
 	React.useEffect(() => { onVisibleCommitsRef.current?.(visibleCommits); }, [visibleCommits]);
 	if (commits.length === 0) {
-		return React.createElement('div', { className: shared.empty }, '这个仓库还没有提交');
+		return React.createElement('div', { className: shared.empty }, t("这个仓库还没有提交"));
 	}
 	const { first, last } = range;
 	const items = [];
@@ -675,7 +680,7 @@ function CommitGraphView({
 		moreCommitsAvailable && React.createElement(
 			'div',
 			{ key: 'pager', className: css.pager },
-			loadingMore ? '正在加载更多提交…' : '滚动到底部自动加载更多',
+			loadingMore ? t("正在加载更多提交…") : t("滚动到底部自动加载更多"),
 		),
 	);
 }

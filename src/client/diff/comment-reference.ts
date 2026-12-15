@@ -7,6 +7,7 @@
  */
 
 import type { GitDiffScope } from './resource-path.ts';
+import { t } from '../i18n.ts';
 
 /** 引用里被评论的那几行。 */
 interface CommentRange {
@@ -25,9 +26,9 @@ interface CommentRange {
  * @returns 一句描述，例如 `提交 abc1234`、`工作区`、`暂存区`。
  */
 function scopeLabel(scope: GitDiffScope): string {
-	if (scope.kind === 'worktree') return scope.staged ? '暂存区' : '工作区';
-	if (scope.kind === 'commit') return `提交 ${scope.hash.slice(0, 7)}`;
-	return `提交 ${scope.baseHash.slice(0, 7)} → ${scope.hash.slice(0, 7)}`;
+	if (scope.kind === 'worktree') return scope.staged ? t("暂存区") : t("工作区");
+	if (scope.kind === 'commit') return t(`提交 {__p0__}`, { __p0__: scope.hash.slice(0, 7) });
+	return t(`提交 {__p0__} → {__p1__}`, { __p0__: scope.baseHash.slice(0, 7), __p1__: scope.hash.slice(0, 7) });
 }
 
 /**
@@ -41,10 +42,10 @@ function scopeLabel(scope: GitDiffScope): string {
  * @returns 行号来源的说明。
  */
 function sideNote(scope: GitDiffScope, side: CommentRange['side']): string {
-	if (side === 'R') return '（行号为该版本文件的行号）';
-	if (scope.kind === 'commit') return `（行号为改动前的提交 ${scope.hash.slice(0, 7)}~1 的行号）`;
-	if (scope.kind === 'compare') return `（行号为改动前侧 ${scope.baseHash.slice(0, 7)} 的行号）`;
-	return '（行号为改动前内容的行号）';
+	if (side === 'R') return t("（行号为该版本文件的行号）");
+	if (scope.kind === 'commit') return t(`（行号为改动前的提交 {__p0__}~1 的行号）`, { __p0__: scope.hash.slice(0, 7) });
+	if (scope.kind === 'compare') return t(`（行号为改动前侧 {__p0__} 的行号）`, { __p0__: scope.baseHash.slice(0, 7) });
+	return t("（行号为改动前内容的行号）");
 }
 
 /**
@@ -72,8 +73,8 @@ function linesOfRange(startLine: number, endLine: number): string {
  */
 export function commentReference(path: string, scope: GitDiffScope, range: CommentRange): string {
 	const lines = linesOfRange(range.startLine, range.endLine);
-	const where = range.side === 'R' ? '' : ` 旧侧${sideNote(scope, range.side)}`;
-	return `${scopeLabel(scope)} ${path} 第 ${lines} 行${where}`;
+	const where = range.side === 'R' ? '' : t(` 旧侧{__p0__}`, { __p0__: sideNote(scope, range.side) });
+	return t(`{__p0__} {__p1__} 第 {__p2__} 行{__p3__}`, { __p0__: scopeLabel(scope), __p1__: path, __p2__: lines, __p3__: where });
 }
 
 /**
@@ -89,6 +90,6 @@ export function commentReference(path: string, scope: GitDiffScope, range: Comme
  * @returns 可插入对话输入框的定位文本。
  */
 export function formatMergeComment(path: string, side: 'ours' | 'theirs', startLine: number, endLine: number): string {
-	const label = side === 'ours' ? '当前更改' : '传入的更改';
-	return `合并冲突 ${path} ${label}第 ${linesOfRange(startLine, endLine)} 行（行号为该侧内容自身的行号）`;
+	const label = side === 'ours' ? t("当前更改") : t("传入的更改");
+	return t(`合并冲突 {__p0__} {__p1__}第 {__p2__} 行（行号为该侧内容自身的行号）`, { __p0__: path, __p1__: label, __p2__: linesOfRange(startLine, endLine) });
 }

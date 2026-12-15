@@ -1,5 +1,5 @@
 /**
- * 刷新耗时度量：经真实路由 handler 度量提交图与工作区读取的耗时。
+ * 刷新耗时度量：经真实命令分派度量提交图与工作区读取的耗时。
  *
  * 用法：node scripts/bench-verify.mjs [仓库路径] [轮数]
  * 依赖宿主产物 lib/src/source-control/routes.js。
@@ -15,7 +15,7 @@ const second = process.argv[3];
 const repo = first === undefined || isCount(first) ? process.cwd() : first;
 const rounds = Math.max(1, Number.parseInt(isCount(first) ? first : (second ?? '3'), 10));
 
-/** 注册真实路由并返回发请求的函数；命令与仓库一并下发。 */
+/** 取命令分派入口；命令与仓库一并下发。 */
 async function makeCaller() {
 	const { call: send } = await benchConnection();
 	return (message) => send({ repo, ...message });

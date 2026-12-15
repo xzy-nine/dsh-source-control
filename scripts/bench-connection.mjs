@@ -1,8 +1,8 @@
 /**
- * 基准脚本用的宿主接入面：按当前连接接口注册命令通道与 Fetch 路由，并按命令的形状发请求。
+ * 基准脚本用的宿主接入面：装载真实路由依赖后返回命令分派入口。
  *
- * 生产接入面由 `ctx.connection` 提供；这里只复现本插件用到的那两个方法，通道与命令名由
- * `routes.js` 导出的常量给出，脚本不自行拼写路径。
+ * 基准只测命令分派，不测 Remote 往返。一元命令由 ./remote-service.ts 的 @Remote 注册暴露，
+ * 其实现经 handleApi 分派；这里直接调 handleApi，跳过 Typert 传输层。
  */
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -30,7 +30,7 @@ export function hostProduct(rel) {
 }
 
 /**
- * 注册真实路由并返回发命令的函数。
+ * 装载真实路由依赖并返回发命令的函数。
  *
  * @returns 发命令的函数：入参是命令载荷（含 `command`），返回业务载荷。
  */
@@ -42,25 +42,7 @@ export async function benchConnection() {
 	const runtime = await import(pathToFileURL(hostProduct('host-runtime.js')).href);
 	const fixture = await import(pathToFileURL(fixturePath).href);
 	runtime.installHostCapabilities(fixture.nodeBackedFs(), fixture.nodeBackedSubprocess());
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(hostProduct('routes.js')).href);
-	const rpcHandlers = new Map();
-	const fetchRoutes = new Map();
-	registerGgRoutes({
-		rpc: {
-			handle(channel, handler) {
-				rpcHandlers.set(channel, handler);
-				return () => {};
-			},
-		},
-		fetch: {
-			register(route) {
-				fetchRoutes.set(route.path, route);
-				return () => {};
-			},
-		},
-	});
-	const handler = rpcHandlers.get(API_CHANNEL);
-	if (handler === undefined) throw new Error('没有注册 RPC 通道 ' + API_CHANNEL);
+	const { handleApi } = await import(pathToFileURL(hostProduct('routes.js')).href);
 	return {
 		/**
 		 * 发一条命令。
@@ -70,10 +52,9 @@ export async function benchConnection() {
 		 */
 		async call(message) {
 			const { command, ...rest } = message;
-			const result = await handler(command, rest, new AbortController().signal, { principal: { kind: 'owner' } });
-			if (result.ok !== true) throw new Error(result.error.message);
-			return result.value;
+			const result = await handleApi(command, rest, new AbortController().signal);
+			if (typeof result.error === 'string' && result.error !== '') throw new Error(result.error);
+			return result;
 		},
-		fetchRoutes,
 	};
 }

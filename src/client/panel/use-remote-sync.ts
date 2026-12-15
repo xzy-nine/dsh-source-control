@@ -21,6 +21,7 @@ import type { HookSelection } from './hook-selection.ts';
 import { textOf, trimmedTextOf } from '../shared/text.ts';
 import type { BusyFlags, RepoSync, Settings } from '../shared/types.ts';
 import type { PanelActionDeps } from './action-deps.ts';
+import { t } from '../i18n.ts';
 
 /** 远程动作的依赖面。 */
 export interface RemoteSyncDeps extends HookSelection {
@@ -153,10 +154,10 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		const error = await pushUpstream(repoPath ?? (workingTreePath as string), skipHooks, cancelKey, target);
 		if (error === null) return;
 		if (/no configured push destination|no configured remote/i.test(error)) {
-			throw new Error('未配置远程仓库，请先在设置中添加远程。');
+			throw new Error(t("未配置远程仓库，请先在设置中添加远程。"));
 		}
 		if (/has no upstream branch/i.test(error)) {
-			throw new Error('当前分支没有上游分支，请先设置上游后再推送。');
+			throw new Error(t("当前分支没有上游分支，请先设置上游后再推送。"));
 		}
 		throw new Error(error);
 	}, [workingTreePath]);
@@ -184,8 +185,8 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		const status = await handleCheckSsh(host, sshUrl);
 		if (status !== null && status.ready) return true;
 		await showMessage({
-			title: 'SSH 未就绪',
-			message: status === null ? '无法获取本地 SSH 状态，请稍后重试。' : status.message ?? `本地 SSH 无法用于 ${status.host}。`,
+			title: t("SSH 未就绪"),
+			message: status === null ? t("无法获取本地 SSH 状态，请稍后重试。") : status.message ?? t(`本地 SSH 无法用于 {__p0__}。`, { __p0__: status.host }),
 		});
 		return false;
 	}, [handleCheckSsh]);
@@ -204,54 +205,54 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		const user = account?.user ?? '';
 		const orgs = (account?.owners ?? []).filter((owner) => owner !== user);
 		const protocolField = {
-			type: 'select' as const, name: 'protocol', label: '协议', value: 'https', options: REMOTE_PROTOCOLS,
+			type: 'select' as const, name: 'protocol', label: t("协议"), value: 'https', options: REMOTE_PROTOCOLS,
 		};
 
 		const manualPage: FormPage = {
 			value: 'manual',
-			label: '手动输入地址',
-			message: '填写已有远程仓库的地址。',
+			label: t("手动输入地址"),
+			message: t("填写已有远程仓库的地址。"),
 			fields: [
-				{ type: 'text', name: 'name', label: '远程名', value: 'origin', placeholder: 'origin' },
-				{ type: 'text', name: 'url', label: '远程地址', placeholder: 'https://github.com/owner/repo.git 或 git@github.com:owner/repo.git' },
+				{ type: 'text', name: 'name', label: t("远程名"), value: 'origin', placeholder: 'origin' },
+				{ type: 'text', name: 'url', label: t("远程地址"), placeholder: t("https://github.com/owner/repo.git 或 git@github.com:owner/repo.git") },
 				protocolField,
 			],
 		};
 		const unavailableNote = account !== null && account.loggedIn
 			? account.unavailable.find((item) => item.feature === 'create-repo')?.message ?? ''
-			: '未检测到可用的 GitHub 登录，请先运行 gh auth login。';
+			: t("未检测到可用的 GitHub 登录，请先运行 gh auth login。");
 
 		const pages: [FormPage, ...FormPage[]] = ghReady
 			? [
 				{
 					value: 'github',
-					label: '新建 GitHub 仓库',
-					message: `仓库将创建在所选账号下，并把分支 ${branch} 推送上去。`,
+					label: t("新建 GitHub 仓库"),
+					message: t(`仓库将创建在所选账号下，并把分支 {__p0__} 推送上去。`, { __p0__: branch }),
 					fields: [
 						{
 							// 账户类型决定下一级：个人账号直接用当前账号，组织再选具体组织。
 							// 没有加入任何组织时不显示该字段，避免出现无选项的分支。
-							type: 'select', name: 'accountType', label: '账户类型', value: 'user',
+							type: 'select', name: 'accountType', label: t("账户类型"), value: 'user',
 							options: [
-								{ value: 'user', label: `个人（${user}）` },
-								{ value: 'org', label: '组织' },
+								{ value: 'user', label: t(`个人（{__p0__}）`, { __p0__: user }) },
+								{ value: 'org', label: t("组织") },
 							],
 							visibleWhen: () => orgs.length > 0,
 						},
 						{
-							type: 'dropdown', name: 'owner', label: '组织', value: orgs[0] ?? '',
+							type: 'dropdown', name: 'owner', label: t("组织"), value: orgs[0] ?? '',
 							options: orgs.map((org) => ({ value: org, label: org })),
 							visibleWhen: (values: Record<string, unknown>) => orgs.length > 0 && values.accountType === 'org',
 						},
-						{ type: 'text', name: 'name', label: '仓库名', value: repoName, placeholder: 'my-repo' },
+						{ type: 'text', name: 'name', label: t("仓库名"), value: repoName, placeholder: 'my-repo' },
 						{
-							type: 'select', name: 'visibility', label: '可见性', value: 'private', options: [
-								{ value: 'private', label: '私有' },
-								{ value: 'public', label: '公开' },
+							type: 'select', name: 'visibility', label: t("可见性"), value: 'private', options: [
+								{ value: 'private', label: t("私有") },
+								{ value: 'public', label: t("公开") },
 							],
 						},
 						protocolField,
-						{ type: 'text', name: 'description', label: '简介（可选）', placeholder: '' },
+						{ type: 'text', name: 'description', label: t("简介（可选）"), placeholder: '' },
 					],
 				},
 				manualPage,
@@ -259,11 +260,11 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 			: [
 				{
 					...manualPage,
-					message: `当前仓库还没有远程仓库，请输入地址后发布。\n${unavailableNote}`.trim(),
+					message: t(`当前仓库还没有远程仓库，请输入地址后发布。\n{__p0__}`, { __p0__: unavailableNote }).trim(),
 				},
 			];
 
-		const form = await showTabbedForm({ title: '发布', pages, confirmLabel: '发布' });
+		const form = await showTabbedForm({ title: t("发布"), pages, confirmLabel: t("发布") });
 		if (form === null) return null;
 		if (form.page === 'github') {
 			const name = trimmedTextOf(form.name);
@@ -289,7 +290,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		if (form.protocol === 'ssh') {
 			const sshUrl = toSshRemoteUrl(url);
 			if (sshUrl === null) {
-				await showMessage({ title: '无法转换', message: '该地址不是 HTTP(S) 或 SSH 形态的远程地址，无法按 SSH 发布。' });
+				await showMessage({ title: t("无法转换"), message: t("该地址不是 HTTP(S) 或 SSH 形态的远程地址，无法按 SSH 发布。") });
 				return null;
 			}
 			const host = remoteHostOf(url);
@@ -320,8 +321,8 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 				remote = remotes[0].name;
 			} else if (remotes.length > 1) {
 				const picked = await showSelect({
-					title: '发布到远程仓库',
-					message: `把分支 ${branch} 推送到哪个远程仓库？`,
+					title: t("发布到远程仓库"),
+					message: t(`把分支 {__p0__} 推送到哪个远程仓库？`, { __p0__: branch }),
 					// 段内只放名称（过长时截断），地址放在控件下方整行显示。
 					options: remotes.map((item) => ({
 						value: item.name,
@@ -340,19 +341,19 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 							name: source.name, owner: source.owner, private: source.private, description: source.description,
 							protocol: source.protocol,
 						});
-						await announce(`已发布到 ${url}`, 'success');
-					}, undefined, undefined, { intent: '发布到 GitHub 新仓库' });
+						await announce(t(`已发布到 {__p0__}`, { __p0__: url }), 'success');
+					}, undefined, undefined, { intent: t("发布到 GitHub 新仓库") });
 					return;
 				}
 				await run('network', async () => {
 					const addError = await addRemote(path, source.name, source.url, null, false);
 					if (addError !== null) throw new Error(addError);
 					await pushOrThrow(path, branch, [source.name], skipHooks);
-				}, undefined, undefined, { intent: '添加远程并推送（发布）' });
+				}, undefined, undefined, { intent: t("添加远程并推送（发布）") });
 				publishDone();
 				return;
 			}
-			await run('network', async () => { await pushOrThrow(path, branch, [remote], skipHooks); }, undefined, undefined, { intent: `推送分支 ${branch}` });
+			await run('network', async () => { await pushOrThrow(path, branch, [remote], skipHooks); }, undefined, undefined, { intent: t(`推送分支 {__p0__}`, { __p0__: branch }) });
 			publishDone();
 		})();
 	}, [busyFlags.network, remotes, currentSync, workingTreePath, run, askRemoteSource, announce, pushHookActive, runHooks, setRunHooks]);
@@ -371,25 +372,25 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		void run('network', async (cancelKey, reportPhase) => {
 			// 三个阶段各自声明：等待时能看出卡在哪一段，而不是只看到「同步」。
 			// 每个阶段都用同一个停止键登记，用户在任意一段停止都能落到当时在跑的那个进程上。
-			reportPhase('抓取');
+			reportPhase(t("抓取"));
 			if (parts === null) {
 				await fetchRepo(workingTreePath, null, settings.fetchAndPrune, settings.fetchAndPruneTags, null, cancelKey);
 			} else {
 				await fetchRepo(workingTreePath, parts.remote, false, false, parts.branch, cancelKey);
 			}
 			if (currentSync !== undefined && currentSync.behind > 0 && currentSync.upstream !== null) {
-				reportPhase('合并');
+				reportPhase(t("合并"));
 				throwIfError(await merge(workingTreePath, remoteTrackingRef(currentSync), false, false, false, cancelKey), checkoutFailureText);
 			}
 			if (currentSync !== undefined && currentSync.ahead > 0 && head !== null) {
-				reportPhase('推送');
+				reportPhase(t("推送"));
 				/*
 				 * 显式给出上游的远程与分支：上游分支名与本地分支名不同时，不带 refspec 的推送会被
 				 * push.default=simple 拒绝。只在这条同步路径上传，其余调用保持原有语义。
 				 */
 				await pushCurrentBranch(undefined, skipHooks, cancelKey, parts);
 			}
-		}, undefined, undefined, { intent: '同步（抓取 + 合并或推送）', cancellable: true }).finally(() => { setRunHooks(true); });
+		}, undefined, undefined, { intent: t("同步（抓取 + 合并或推送）"), cancellable: true }).finally(() => { setRunHooks(true); });
 	};
 
 	/**
@@ -460,13 +461,13 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		const skipHooks = pushHookActive && !runHooks;
 		overwriteAction(
 			({ sync, parts, branch }) => ({
-				title: '用本地覆盖远程',
-				message: `把本地 ${branch} 强制推送到 ${parts.remote}/${parts.branch}：远程分支上独有的 ${String(sync.behind)} 个提交会被丢弃，推送后无法恢复。`,
-				checkboxLabel: '我确认用本地分支覆盖远程分支',
-				confirmLabel: '覆盖远程', danger: true,
+				title: t("用本地覆盖远程"),
+				message: t(`把本地 {__p0__} 强制推送到 {__p1__}/{__p2__}：远程分支上独有的 {__p3__} 个提交会被丢弃，推送后无法恢复。`, { __p0__: branch, __p1__: parts.remote, __p2__: parts.branch, __p3__: String(sync.behind) }),
+				checkboxLabel: t("我确认用本地分支覆盖远程分支"),
+				confirmLabel: t("覆盖远程"), danger: true,
 			}),
 			async ({ path, parts, branch }) => {
-				await run('network', async () => { await pushOrThrow(path, branch, [parts.remote], skipHooks, 'force'); }, undefined, undefined, { intent: '用本地覆盖远程（强制推送）' });
+				await run('network', async () => { await pushOrThrow(path, branch, [parts.remote], skipHooks, 'force'); }, undefined, undefined, { intent: t("用本地覆盖远程（强制推送）") });
 			},
 		)();
 	}, [currentSync, workingTreePath, pushHookActive, runHooks, run, overwriteAction]);
@@ -475,10 +476,10 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 	const overwriteLocalWithRemote = React.useCallback(() => {
 		overwriteAction(
 			({ sync, branch }) => ({
-				title: '用远程覆盖本地',
-				message: `把本地 ${branch} 重置到 ${String(sync.upstream)}：本地独有的 ${String(sync.ahead)} 个提交与已跟踪文件的未提交改动都会被丢弃（未跟踪文件保留），重置后无法恢复。`,
-				checkboxLabel: '我确认用远程分支覆盖本地分支',
-				confirmLabel: '覆盖本地', danger: true,
+				title: t("用远程覆盖本地"),
+				message: t(`把本地 {__p0__} 重置到 {__p1__}：本地独有的 {__p2__} 个提交与已跟踪文件的未提交改动都会被丢弃（未跟踪文件保留），重置后无法恢复。`, { __p0__: branch, __p1__: String(sync.upstream), __p2__: String(sync.ahead) }),
+				checkboxLabel: t("我确认用远程分支覆盖本地分支"),
+				confirmLabel: t("覆盖本地"), danger: true,
 			}),
 			async ({ sync, path, parts }) => {
 				await run('history', async () => {
@@ -486,7 +487,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 					await fetchRepo(path, parts.remote, false, false, parts.branch);
 					const error = await resetToCommit(path, remoteTrackingRef(sync), 'hard');
 					if (error !== null) throw new Error(error);
-				}, undefined, undefined, { intent: '用远程覆盖本地（硬重置）' });
+				}, undefined, undefined, { intent: t("用远程覆盖本地（硬重置）") });
 			},
 		)();
 	}, [currentSync, workingTreePath, run, overwriteAction]);
@@ -500,11 +501,11 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 			x: clientX, y: clientY,
 			items: [
 				{
-					title: '用本地覆盖远程（强制推送）', danger: true,
+					title: t("用本地覆盖远程（强制推送）"), danger: true,
 					onClick: () => { overwriteRemoteWithLocal(); },
 				},
 				{
-					title: '用远程覆盖本地（硬重置）', danger: true,
+					title: t("用远程覆盖本地（硬重置）"), danger: true,
 					onClick: () => { overwriteLocalWithRemote(); },
 				},
 			],
