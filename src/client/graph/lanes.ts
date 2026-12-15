@@ -338,17 +338,17 @@ export function layoutCommits(commits: readonly LayoutCommit[], refs: LaneRefs =
 export const LANE_COLOURS = ['#FFB000', '#DC267F', '#994F00', '#40B0A6', '#B66DFF'];
 
 /** 本地 HEAD 引用色，与 `.ggg-ref-head` / `.ggg-ref-branch` 同源。 */
-export const HEAD_REF_COLOUR = 'var(--dsw-alias-brand-primary)';
+export const HEAD_REF_COLOUR = 'var(--dsw-alias-lane-0, #2f7bff)';
 
 /** 远端引用色，与 `.ggg-ref-remote` 同源。 */
-export const REMOTE_REF_COLOUR = 'var(--dsw-alias-link)';
+export const REMOTE_REF_COLOUR = 'var(--dsw-alias-lane-4, #8b5cf6)';
 
 /**
  * 合并基引用色。
  *
  * 取值对应 VS Code 提交图的 `scmGraph.historyItemBaseRefColor` 默认值。
  */
-export const BASE_REF_COLOUR = 'var(--dsw-alias-state-warn-primary)';
+export const BASE_REF_COLOUR = '#EA5C00';
 
 /**
  * 取泳道颜色。

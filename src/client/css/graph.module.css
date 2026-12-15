@@ -67,15 +67,15 @@
 
 .refText{min-width:0;max-width:140px;overflow:hidden;text-overflow:ellipsis}
 
-.refHead{padding:0 8px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
+.refHead{padding:0 8px;background:var(--dsw-alias-lane-0,#2f7bff);color:#0d1116}
 
-.refBranch{padding:0 8px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent);color:var(--dsw-alias-brand-primary)}
+.refBranch{padding:0 8px;background:color-mix(in srgb,var(--dsw-alias-lane-0,#2f7bff) 18%,transparent);color:var(--dsw-alias-lane-0,#2f7bff)}
 
 /* 远端分支与贮藏默认只占一个图标位；展开由 .refWide 放宽。标记始终带名称。 */
 
-.refRemote{width:17px;background:var(--dsw-alias-link);color:var(--dsw-alias-label-on-color)}
+.refRemote{width:17px;background:var(--dsw-alias-lane-4,#8b5cf6);color:#fff}
 
-.refTag{padding:0 8px;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-on-color)}
+.refTag{padding:0 8px;background:var(--dsw-alias-lane-0,#2f7bff);color:#fff}
 
 .refStash{width:17px;background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-secondary)}
 
