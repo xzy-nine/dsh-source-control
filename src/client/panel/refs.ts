@@ -209,11 +209,11 @@ export function filterBranchesOf(filter: RefFilter, context: AutoFilterContext):
 /** 筛选按钮的摘要文案。文案归此处，调用方与测试都按引用取用。 */
 export const REF_FILTER_TEXT = {
 	/** 不筛选。 */
-	all: t("全部"),
+	all: "全部",
 	/** 自动模式。 */
-	auto: t("自动"),
+	auto: "自动",
 	/** 手选多项时的数量摘要；`{n}` 为选中数量。 */
-	count: t("{n} 个"),
+	count: "{n} 个",
 } as const;
 
 /**
@@ -223,10 +223,10 @@ export const REF_FILTER_TEXT = {
  * @returns 文案表里对应的摘要、单个引用名，或数量摘要。
  */
 export function filterSummaryOf(filter: RefFilter): string {
-	if (filter.mode === 'all') return REF_FILTER_TEXT.all;
-	if (filter.mode === 'auto' || filter.ids.length === 0) return REF_FILTER_TEXT.auto;
+	if (filter.mode === 'all') return t(REF_FILTER_TEXT.all);
+	if (filter.mode === 'auto' || filter.ids.length === 0) return t(REF_FILTER_TEXT.auto);
 	if (filter.ids.length === 1) return refNameOf(filter.ids[0]);
-	return REF_FILTER_TEXT.count.replace('{n}', String(filter.ids.length));
+	return t(REF_FILTER_TEXT.count, { n: String(filter.ids.length) });
 }
 
 /**

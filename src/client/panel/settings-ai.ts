@@ -35,7 +35,7 @@ export function AiModelConfigSection({ provider, model, rules, onChange, onRules
 		'div',
 		{ className: css.setAiModel },
 		provider === '' && fallback !== null
-			? React.createElement('div', { className: css.setNote }, t("未配置专用模型，将使用当前会话模型（"), fallback.provider, '/', fallback.model, '）。')
+			? React.createElement('div', { className: css.setNote }, t("未配置专用模型，将使用当前会话模型（{__p0__}/{__p1__}）。", { __p0__: fallback.provider, __p1__: fallback.model }))
 			: provider === ''
 				? React.createElement('div', { className: css.setNote }, t("未配置专用模型，且无法获取当前会话模型。"))
 				: null,

@@ -43,7 +43,7 @@ syncBuiltinESMExports();
 const { call: send } = await benchConnection();
 
 /**
- * 经真实路由发一条命令。
+ * 经命令分派发一条命令。
  *
  * @param message - 命令载荷；`repo` 缺省为被测仓库。
  * @returns 响应载荷。

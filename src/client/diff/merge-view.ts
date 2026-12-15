@@ -36,8 +36,8 @@ interface RangeAction {
  * `Incoming` 为被合入的一侧（`:3:`，`theirs`），动词用「采用」。
  */
 const RANGE_ACTIONS: readonly RangeAction[] = [
-	{ choice: 'theirs', title: t("采用传入的更改（右侧替换左侧）"), mark: '《', direction: 'left' },
-	{ choice: 'ours', title: t("采用当前更改（左侧替换右侧）"), mark: '》', direction: 'right' },
+	{ choice: 'theirs', title: "采用传入的更改（右侧替换左侧）", mark: '《', direction: 'left' },
+	{ choice: 'ours', title: "采用当前更改（左侧替换右侧）", mark: '》', direction: 'right' },
 ];
 
 /** 视图属性。 */
@@ -353,8 +353,8 @@ export function MergeView({ analysis, choices, wrap, onChoose, busy, onComment }
 							key: action.choice,
 							type: 'button',
 							className: choice === action.choice ? `${css.actionButton} ${css.active}` : css.actionButton,
-							title: action.title,
-							'aria-label': action.title,
+							title: t(action.title),
+							'aria-label': t(action.title),
 							'aria-pressed': choice === action.choice,
 							disabled: busy,
 							'data-sc-range-action': action.choice,

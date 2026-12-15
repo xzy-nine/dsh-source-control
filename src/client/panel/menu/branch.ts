@@ -21,16 +21,16 @@ const MERGE_MODES: readonly MergeMode[] = ['default', 'no-ff', 'squash'];
 
 /** 每种合并方式的菜单项文案。 */
 const MERGE_MODE_TITLES: Readonly<Record<MergeMode, string>> = {
-	default: t("默认合并"),
-	'no-ff': t("强制合并提交"),
-	squash: t("压缩为一次改动"),
+	default: "默认合并",
+	'no-ff': "强制合并提交",
+	squash: "压缩为一次改动",
 };
 
 /** 每种合并方式在确认框里的动作描述。 */
 const MERGE_MODE_ACTIONS: Readonly<Record<MergeMode, string>> = {
-	default: t("合并过去"),
-	'no-ff': t("以合并提交的方式合并过去"),
-	squash: t("压缩合并过去"),
+	default: "合并过去",
+	'no-ff': "以合并提交的方式合并过去",
+	squash: "压缩合并过去",
 };
 
 /**
@@ -120,11 +120,9 @@ export const BUILDERS: MenuBuilders = {
 		/* 目标必须是该提交所在的分支尖端：非尖端时合并位置无法确定。 */
 		const mergeInto = (name: string, mode: MergeMode) => (): void => {
 			void (async () => {
-				const ok = await showConfirmation({
-					title: MERGE_MODE_TITLES[mode],
-					message: t(`检出 {__p0__}，把当前分支{__p1__}，保持未提交状态？`, { __p0__: name, __p1__: MERGE_MODE_ACTIONS[mode] }),
-					confirmLabel: t("合并"), danger: true,
-				});
+				const titleText = t(MERGE_MODE_TITLES[mode]);
+				const actionText = t(MERGE_MODE_ACTIONS[mode]);
+				const ok = await showConfirmation({ title: titleText, message: t(`检出 {__p0__}，把当前分支{__p1__}，保持未提交状态？`, { __p0__: name, __p1__: actionText }), confirmLabel: t("合并"), danger: true });
 				if (!ok) return;
 				// 冲突提示放在刷新之后：run 内部先刷新面板，提示框不应挡住刷新。
 				const conflicted = { current: false };
@@ -133,7 +131,7 @@ export const BUILDERS: MenuBuilders = {
 					if (result.error !== null) throw new Error(result.error);
 					if (result.mergeMessage !== null) deps.setCommitMessage(result.mergeMessage);
 					conflicted.current = result.conflicted;
-				}, `${MERGE_MODE_TITLES[mode]} ${name}`);
+			}, `${t(MERGE_MODE_TITLES[mode])} ${name}`);
 				if (conflicted.current) {
 					await deps.announce(t("已检出到该分支并保持待合并状态，请在变更列表中解决冲突后再提交。"));
 				}

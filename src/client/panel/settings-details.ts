@@ -101,8 +101,7 @@ export function UserDetailsForm({ userDetails, onEdit, onDelete, scope }: {
 		if (!differsFromGlobal) { clearLocalCover(); return; }
 		void showConfirmation({
 			title: t("使用全局身份"),
-			message: t(`当前仓库配置了 {__p0__}，`, { __p0__: [localName, localEmail].filter((value) => value !== null).join(' / ') })
-				+ t("改用全局身份会清除这些仓库级配置。\n需要现在清除吗？"),
+			message: t("当前仓库配置了 {__p0__}，改用全局身份会清除这些仓库级配置。\n需要现在清除吗？", { __p0__: [localName, localEmail].filter((value) => value !== null).join(' / ') }),
 			confirmLabel: t("清除并使用全局"), danger: true,
 		}).then((ok) => { if (ok) clearLocalCover(); });
 	};

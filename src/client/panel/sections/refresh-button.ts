@@ -38,6 +38,6 @@ export function refreshIconButton(title: string, refreshing: boolean, disabled: 
  * @returns 按钮元素。
  */
 export function refreshButton(disabled: boolean, refreshing: boolean, lastRefresh: string, onRefresh: () => void): React.ReactElement {
-	const title = lastRefresh === '' ? t("刷新") : t("刷新（上次刷新：") + lastRefresh + '）';
+	const title = lastRefresh === '' ? t("刷新") : t("刷新（上次刷新：{lastRefresh}）", { lastRefresh });
 	return refreshIconButton(title, refreshing, disabled, onRefresh);
 }

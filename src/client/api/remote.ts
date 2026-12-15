@@ -338,7 +338,12 @@ export function installClientRemote(
 			throw new Error(t("Remote 贡献已卸载"));
 		}
 		disposeMount = dispose;
-		const namespace = namespaceOf() ?? service.sourceControl;
+		let namespace: SourceControlRemoteNamespace | undefined;
+		try {
+			namespace = namespaceOf() ?? service.sourceControl;
+		} catch {
+			namespace = undefined;
+		}
 		if (namespace === undefined) {
 			await dispose();
 			throw new Error(t("未挂载 remote.sourceControl 命名空间"));
@@ -379,5 +384,8 @@ export function isRemoteFailure<T>(result: RemoteCallResult<T>): result is { rea
  */
 export async function sourceControlRemote(): Promise<SourceControlRemoteNamespace> {
 	if (installed === undefined) throw new Error(t("客户端没有可用的 Remote 服务"));
-	return await installed.ready;
+	const current = installed;
+	const namespace = await current.ready;
+	if (installed !== current) throw new Error(t("Remote 贡献已卸载"));
+	return namespace;
 }

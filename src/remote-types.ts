@@ -7,6 +7,31 @@ export type SourceControlJsonValue = null | boolean | number | string | SourceCo
 export interface SourceControlJsonObject {
 	readonly [key: string]: SourceControlJsonValue;
 }
+
+/** 面板布局快照：分区展开态与高度。 */
+export interface PanelLayoutSnapshot {
+	readonly repoOpen: boolean;
+	readonly graphOpen: boolean;
+	readonly graphHeight: number;
+	readonly repoHeight: number;
+}
+
+/** 一个工作区的仓库位置缓存条目。 */
+export interface CachedRepoLocationSnapshot {
+	readonly path: string;
+	readonly name: string;
+}
+
+/** 一个工作区的聚合状态。 */
+export interface WorkspaceStateSnapshot {
+	readonly selectedRepo: string | null;
+	readonly expandedRepos: readonly string[];
+	readonly repos: readonly CachedRepoLocationSnapshot[];
+	readonly updatedAt: number;
+}
+
+/** 引用筛选表：仓库键到「全部」或手选 id 列表。 */
+export type RefFilterMap = Record<string, 'all' | string[]>;
 /** `abortOperation` 命令请求。 */
 /** `abortOperation` 命令请求。 */
 export interface AbortOperationRequest {
@@ -267,8 +292,8 @@ export interface CancelOperationResult {
 	readonly error?: string | null;
 	/** 回投的命令名。 */
 	readonly command?: string;
-	/** 响应字段。 */
-	readonly stopped?: boolean;
+	/** 实际终止的子进程数。 */
+	readonly stopped?: number;
 }
 
 /** `checkoutBranch` 命令请求。 */
@@ -1703,6 +1728,14 @@ export interface ReadStateResult {
 	readonly error?: string | null;
 	/** 回投的命令名。 */
 	readonly command?: string;
+	/** 全局设置。 */
+	readonly settings?: SourceControlJsonObject | null;
+	/** 面板布局。 */
+	readonly layout?: PanelLayoutSnapshot | null;
+	/** 引用筛选表：仓库键到「全部」或手选 id 列表。 */
+	readonly refFilters?: RefFilterMap;
+	/** 工作区根的聚合状态。 */
+	readonly workspaces?: Record<string, WorkspaceStateSnapshot>;
 }
 
 /** `rebase` 命令请求。 */
@@ -1975,6 +2008,8 @@ export interface TranslateTextResult {
 	readonly error?: string | null;
 	/** 回投的命令名。 */
 	readonly command?: string;
+	/** 成功译文。 */
+	readonly text?: string;
 }
 
 /** `unshallow` 命令请求。 */

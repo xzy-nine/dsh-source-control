@@ -119,7 +119,7 @@ export function isUnmergedRefusal(message: string): boolean {
 }
 
 /** 分支被别的工作树检出时给出的说明；用于不可用的菜单项。 */
-const FOREIGN_BRANCH_HINT = t("该分支正被别的工作树检出，不能在此工作树操作");
+const FOREIGN_BRANCH_HINT = "该分支正被别的工作树检出，不能在此工作树操作";
 
 /**
  * 判定一个本地分支能否在本工作树操作。
@@ -142,7 +142,7 @@ export function isForeignBranch(ctx: MenuContext, name: string): boolean {
  */
 export function localBranchItem(ctx: MenuContext, name: string, item: ContextMenuItem): ContextMenuItem {
 	if (!isForeignBranch(ctx, name)) return item;
-	return { ...item, disabled: true, title: `${item.title}（${FOREIGN_BRANCH_HINT}）` };
+	return { ...item, disabled: true, title: `${item.title}（${t(FOREIGN_BRANCH_HINT)}）` };
 }
 
 /**

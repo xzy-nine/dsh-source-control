@@ -94,7 +94,7 @@ const EMPTY_RETAIN_INFO = (sessionIdOrSelector, maybeSelector) => {
  * @returns 面板元素。
  */
 function GitGraphTab(props) {
-	const localeRevision = useLocaleRevision();
+	useLocaleRevision();
 	const { sessionId, useSessions, useSessionRetainInfo, useTabInfo, inputActions } = props;
 	/**
 	 * 变更区的 `@` 引用终点：把官方文件引用写进当前会话输入框，不发送。
@@ -192,7 +192,6 @@ function GitGraphTab(props) {
 		}
 	}, [tabActions, sessionId, cwd]);
 	return React.createElement(GitGraphPanel, {
-		key: String(localeRevision),
 		sessionId,
 		onInsertText: insertText,
 		cwd: typeof cwd === 'string' ? cwd : null,
@@ -378,7 +377,7 @@ function GitDiffTab(props) {
 				if (!isLatestDiffRequest(request)) return;
 				setDiffData(null);
 				setLoading(false);
-				logClient('E', 'diff', t(`打开差异页失败，文件 {__p0__}（{__p1__}）：{__p2__}`, { __p0__: request.path, __p1__: side ? '暂存区' : '工作区', __p2__: errorText(error) }));
+				logClient('E', 'diff', t(`打开差异页失败，文件 {__p0__}（{__p1__}）：{__p2__}`, { __p0__: request.path, __p1__: t(side ? "暂存区" : "工作区"), __p2__: errorText(error) }));
 			});
 	}, [parsed, commitHash, currentPath, gitCwd, baseHash]);
 	/**
@@ -820,8 +819,8 @@ function GitDiffTab(props) {
 						 */
 						laneVisible && hunks.length > 1 && React.createElement('button', {
 							type: 'button', className: css.hunkAll, disabled: hunkBusy || resolving,
-							title: t(`{__p0__}全部块`, { __p0__: staged ? '取消暂存' : '暂存' }),
-							'aria-label': t(`{__p0__}全部块`, { __p0__: staged ? '取消暂存' : '暂存' }),
+							title: t(staged ? "取消暂存全部块" : "暂存全部块"),
+							'aria-label': t(staged ? "取消暂存全部块" : "暂存全部块"),
 							'data-sc-hunk': 'all', 'data-sc-hunk-action': staged ? 'unstage' : 'stage',
 							onClick: () => { handleApplyHunk([]); },
 						}, 'All'))),
@@ -893,10 +892,10 @@ function GitDiffTab(props) {
 	);
 }
 
-/** git-diff 页正文入口：locale 变更时换 key 重新挂载。 */
+/** git-diff 页正文入口：订阅 locale 变化触发重渲染，保留组件身份与局部选择状态。 */
 function GitDiffTabEntry(props) {
-	const localeRevision = useLocaleRevision();
-	return React.createElement(GitDiffTab, { ...props, key: String(localeRevision) });
+	useLocaleRevision();
+	return React.createElement(GitDiffTab, { ...props });
 }
 
 /** git-diff 页标题：当前文件的类型图标与比较作用域。 */

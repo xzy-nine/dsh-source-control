@@ -1,10 +1,7 @@
 /**
  * dsh-source-control 宿主接入面：把 git 命令集与事件流注册到 `ctx.connection`。
  *
- * 命令走 RPC 通道、事件流与 AI 提交信息走精确 Fetch 路由，两条都要求 owner Peer；注册面由
- * 载体提供，因此浏览器、桌面与内嵌载体共用同一套实现。数据层由本目录的本地实现提供：
- * 提交图与仓库信息见 ./git-query.ts，各类操作见 ./git-actions.ts，工作区变更见
- * ./working-tree.ts。前端是主文档内的 React 面板。
+ * 一元命令经 ./remote-service.ts 的 @Remote 注册暴露，本模块只登记事件流 Fetch 路由与仓库监视。
  */
 import { errorText } from '../shared/error-text.js';
 import { onRepositoryWrite } from './git-exec.js';
@@ -654,6 +651,7 @@ export async function* generateAiCommit(
 		yield { type: 'warning', message: dropped };
 		logWarn('ai', dropped);
 	}
+	if (isAborted(signal)) return;
 	const startTime = Date.now();
 	let firstOutputTime: number | null = null;
 	let finishReason = null as null | Record<string, unknown>;

@@ -14,22 +14,22 @@ import { t } from '../i18n.ts';
 
 /** 提交排序选项，三档与 git 的 `--order` 参数一致。 */
 export const ORDERING = [
-	{ value: 'topo', label: t("拓扑"), title: t("按拓扑排序（同一分支的提交相邻）") },
-	{ value: 'date', label: t("时间"), title: t("按提交时间排序") },
-	{ value: 'author-date', label: t("作者时间"), title: t("按作者时间排序") },
+	{ value: 'topo', get label() { return t("拓扑"); }, get title() { return t("按拓扑排序（同一分支的提交相邻）"); } },
+	{ value: 'date', get label() { return t("时间"); }, get title() { return t("按提交时间排序"); } },
+	{ value: 'author-date', get label() { return t("作者时间"); }, get title() { return t("按作者时间排序"); } },
 ];
 
 /** 日期格式选项：类型与是否使用 ISO。值用字符串，适配 SegmentedControl 的取值约定。 */
 export const DATE_FORMAT_TYPE = [
-	{ value: '0', label: t("日期和时间"), title: t("显示完整日期与时间") },
-	{ value: '1', label: t("相对"), title: t("显示相对时间（如「3 天前」）") },
-	{ value: '2', label: t("绝对"), title: t("显示绝对日期") },
+	{ value: '0', get label() { return t("日期和时间"); }, get title() { return t("显示完整日期与时间"); } },
+	{ value: '1', get label() { return t("相对"); }, get title() { return t("显示相对时间（如「3 天前」）"); } },
+	{ value: '2', get label() { return t("绝对"); }, get title() { return t("显示绝对日期"); } },
 ];
 
 /** 远程地址协议档位选项：HTTP(S) 与 git:// 归入 HTTPS 档，其余为 SSH 档。 */
 export const REMOTE_PROTOCOLS = [
-	{ value: 'https', label: 'HTTPS', title: t("以 HTTP(S) 形式访问远程") },
-	{ value: 'ssh', label: 'SSH', title: t("以 SSH 形式访问远程") },
+	{ value: 'https', label: 'HTTPS', get title() { return t("以 HTTP(S) 形式访问远程"); } },
+	{ value: 'ssh', label: 'SSH', get title() { return t("以 SSH 形式访问远程"); } },
 ];
 
 /**

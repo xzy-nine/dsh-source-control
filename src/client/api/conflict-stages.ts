@@ -30,5 +30,11 @@ export async function loadConflictStagesOf(repo: string, paths: readonly string[
 	return out;
 }
 
-/** 解决动作的展示文案。 */
-export const CONFLICT_ACTION_TEXT = { ours: t("采用我方版本"), theirs: t("采用对方版本"), delete: t("删除文件"), markResolved: t("标记为已解决"), restoreMarkers: t("重新生成冲突标记") } as const;;
+/** 解决动作的展示文案：保存源文案，读取时按当前语言翻译。 */
+export const CONFLICT_ACTION_TEXT = {
+	get ours() { return t("采用我方版本"); },
+	get theirs() { return t("采用对方版本"); },
+	get delete() { return t("删除文件"); },
+	get markResolved() { return t("标记为已解决"); },
+	get restoreMarkers() { return t("重新生成冲突标记"); },
+};

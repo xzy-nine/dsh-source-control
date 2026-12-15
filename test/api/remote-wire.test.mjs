@@ -3,6 +3,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const { TYPERT } = await import('../../lib/typert.host.js');
 
@@ -35,4 +36,44 @@ test('writeWorkspace：接受可选 selectedRepo 与 expandedRepos', () => {
 	const payload = { repo: '/tmp/example', cwd: '/tmp/example', selectedRepo: null, expandedRepos: ['/tmp/example'] };
 	assert.equal(schema.safeParse({ request: payload }).success, true);
 	assert.equal(schema.safeParse({ request: { ...payload, command: 'writeWorkspace' } }).success, false);
+});
+
+test('readState：结果类型声明四个非空快照字段', () => {
+	const decl = readFileSync(new URL('../../lib/src/remote-types.d.ts', import.meta.url), 'utf8');
+	const match = /interface ReadStateResult \{([\s\S]*?)\n\}/.exec(decl);
+	assert.ok(match !== null, '应生成 ReadStateResult 声明');
+	for (const field of ['settings', 'layout', 'refFilters', 'workspaces']) {
+		assert.match(match[1], new RegExp('\\b' + field + '\\??:'), '结果类型应声明 ' + field);
+	}
+});
+
+test('readState：四字段齐全的成功快照经 wire 解码不丢字段', async () => {
+	const { installLegacyClientConnection: installClientConnection } = await import('../../test/client-remote.mjs');
+	const { readState } = await import('../../src/client/api/state.ts');
+
+	const snapshot = {
+		command: 'readState',
+		error: null,
+		settings: { theme: 'dark' },
+		layout: { repoOpen: true, graphOpen: false, graphHeight: 320, repoHeight: 200 },
+		refFilters: { '/repo': 'all' },
+		workspaces: {
+			'/repo': {
+				selectedRepo: '/repo/sub',
+				expandedRepos: ['/repo/sub'],
+				repos: [{ path: '/repo/sub', name: 'sub' }],
+				updatedAt: 1,
+			},
+		},
+	};
+	installClientConnection({ rpc: { call: async () => ({ ok: true, value: snapshot }) } });
+	try {
+		const decoded = await readState('/repo');
+		assert.deepEqual(decoded.settings, snapshot.settings);
+		assert.deepEqual(decoded.layout, snapshot.layout);
+		assert.deepEqual(decoded.refFilters, snapshot.refFilters);
+		assert.deepEqual(decoded.workspaces, snapshot.workspaces);
+	} finally {
+		installClientConnection(undefined);
+	}
 });

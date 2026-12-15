@@ -35,7 +35,7 @@ import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/u
 import { t } from '../i18n.ts';
 
 /** MarkdownText 所需的本地化标签。 */
-const MD_LABELS = { code: { copyLabel: t("复制"), copiedLabel: t("已复制") }, footnotes: t("脚注") };
+const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
 
 /**
  * 画作者头像：依次尝试候选地址，全部失败时回退到用户图标。
@@ -296,7 +296,7 @@ function CommitCard({
 			body.length > 0 && (markdown
 				// compact 变体把段落间距从 16px 收到 4px，适合卡片这种小空间。
 				? React.createElement('div', { className: css.cardBody },
-					React.createElement(MarkdownText, { text: body.join('\n'), labels: MD_LABELS, variant: 'compact' }))
+					React.createElement(MarkdownText, { text: body.join('\n'), labels: { code: { copyLabel: t(MD_LABELS.code.copyLabel), copiedLabel: t(MD_LABELS.code.copiedLabel) }, footnotes: t(MD_LABELS.footnotes) }, variant: 'compact' }))
 				: React.createElement('div', { className: css.cardBody },
 					...body.map((line, index) => React.createElement('div', { key: `line-${index}` }, line)))),
 		),

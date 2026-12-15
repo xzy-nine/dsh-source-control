@@ -33,19 +33,19 @@ const UNCOMMITTED_MESSAGE = /^Uncommitted Changes(?: \((\d+)\))?$/;
 /** 提交行与引用标记的文案。文案归此处，调用方与测试都按引用取用。 */
 export const ROW_TEXT = {
 	/** 未提交伪提交的标题（无条目数）。 */
-	uncommitted: t("未提交的更改"),
+	uncommitted: "未提交的更改",
 	/** 未提交伪提交的标题（含条目数）；`{n}` 为条目数。 */
-	uncommittedCount: t("未提交的更改（{n}）"),
+	uncommittedCount: "未提交的更改（{n}）",
 	/** 当前 HEAD 指向的本地分支；`{name}` 为分支名。 */
-	currentBranch: t("当前分支 {name}"),
+	currentBranch: "当前分支 {name}",
 	/** 非当前的本地分支；`{name}` 为分支名。 */
-	branch: t("分支 {name}"),
+	branch: "分支 {name}",
 	/** 远程分支；`{name}` 为远程分支名。 */
-	remoteBranch: t("远程分支 {name}"),
+	remoteBranch: "远程分支 {name}",
 	/** 标签；`{name}` 为标签名。 */
-	tag: t("标签 {name}"),
+	tag: "标签 {name}",
 	/** 贮藏条目；`{name}` 为贮藏消息。 */
-	stash: t("贮藏 {name}"),
+	stash: "贮藏 {name}",
 } as const;
 
 /** 头像候选地址的缓存容量。 */
@@ -143,7 +143,7 @@ export function displayMessage(commit: Commit): string {
 	const match = UNCOMMITTED_MESSAGE.exec(message);
 	if (match === null) return message;
 	const count = groupText(match, 1);
-	return count === undefined ? ROW_TEXT.uncommitted : ROW_TEXT.uncommittedCount.replace('{n}', count);
+	return count === undefined ? t(ROW_TEXT.uncommitted) : t(ROW_TEXT.uncommittedCount, { n: count });
 }
 
 /**
@@ -163,7 +163,7 @@ export function refLabels(commit: Commit, head: string | null): RefLabel[] {
 			key: `h:${name}`,
 			kind: isHead ? 'head' : 'branch',
 			text: name,
-			title: (isHead ? ROW_TEXT.currentBranch : ROW_TEXT.branch).replace('{name}', name),
+			title: t(isHead ? ROW_TEXT.currentBranch : ROW_TEXT.branch, { name }),
 			refType: 'head',
 			refName: name,
 		});
@@ -171,13 +171,13 @@ export function refLabels(commit: Commit, head: string | null): RefLabel[] {
 	for (const remote of commit.remotes ?? []) {
 		labels.push({
 			key: `r:${remote.name}`, kind: 'remote', text: remote.name,
-			title: ROW_TEXT.remoteBranch.replace('{name}', remote.name), refType: 'remote', refName: remote.name,
+			title: t(ROW_TEXT.remoteBranch, { name: remote.name }), refType: 'remote', refName: remote.name,
 		});
 	}
 	for (const tag of commit.tags ?? []) {
 		labels.push({
 			key: `t:${tag.name}`, kind: 'tag', text: tag.name,
-			title: ROW_TEXT.tag.replace('{name}', tag.name), refType: 'tag', refName: tag.name,
+			title: t(ROW_TEXT.tag, { name: tag.name }), refType: 'tag', refName: tag.name,
 		});
 	}
 	if (commit.stash !== null && commit.stash !== undefined) {
@@ -185,7 +185,7 @@ export function refLabels(commit: Commit, head: string | null): RefLabel[] {
 		const message = stashMessage(commit);
 		labels.push({
 			key: 'stash', kind: 'stash', text: message,
-			title: ROW_TEXT.stash.replace('{name}', message), refType: 'stash', refName: selector,
+			title: t(ROW_TEXT.stash, { name: message }), refType: 'stash', refName: selector,
 		});
 	}
 	return labels;

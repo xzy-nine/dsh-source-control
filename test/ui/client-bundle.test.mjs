@@ -194,18 +194,82 @@ test('apply 注册右侧栏页类型与 header 入口', () => {
 	}
 });
 
-test('模块求值不写样式表；样式由 apply 的 effect 安装并随清理移除', () => {
+test('apply 的 effect 安装样式节点，清理后移除且可重新安装', () => {
 	const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>');
 	const { window } = dom;
-	window.__ModuleLoader__ = { load: () => {} };
 	const source = readFileSync(bundlePath, 'utf8');
-	const run = () => {
+	const restore = snapshotGlobals();
+	try {
+		const requested = [];
+		const react = makeReact();
+		const primitives = new Proxy({}, {
+			get: (_target, name) => {
+				if (name === '__esModule') return false;
+				return function Stub() { return null; };
+			},
+		});
+		const clientStore = {
+			createSnapshotStore: (init) => {
+				let value = init;
+				const listeners = new Set();
+				return {
+					getSnapshot: () => value,
+					subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+					set: (next) => { value = next; for (const listener of [...listeners]) listener(); },
+					update: (recipe) => { value = recipe(value); for (const listener of [...listeners]) listener(); },
+				};
+			},
+		};
+		let client = null;
+		window.__ModuleLoader__ = {
+			load: ({ factory }) => {
+				client = factory((name) => {
+					requested.push(name);
+					if (name === 'react') return { ...react, default: react };
+					if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: Symbol('Fragment') };
+					if (name === 'react-dom') return { flushSync: (fn) => fn() };
+					if (name === 'react-dom/client') return { createRoot: () => ({ render: () => {}, unmount: () => {} }) };
+					if (name === 'zod') return zodStub;
+					if (name === '@deepseek-ai/dsh-client-store') return clientStore;
+					if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives;
+					throw new Error(`未预期的外部模块请求：${name}`);
+				});
+			},
+		};
+		Object.defineProperty(globalThis, 'document', { value: window.document, configurable: true, writable: true });
+		Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'node' }, configurable: true, writable: true });
 		const module = { exports: {} };
+		// eslint-disable-next-line no-eval
 		new Function('module', 'exports', 'window', 'document', source)(module, module.exports, window, window.document);
-	};
-	run();
-	assert.equal(window.document.querySelectorAll('style').length, 0, '模块求值不应写入样式表');
-	assert.match(source, /__DSH_SOURCE_CONTROL_CSS__/, '样式文本应由模块常量携带');
-	assert.match(source, /data-dsh-source-control-style/, 'apply 应给样式节点加归属标记');
-	assert.match(source, /style\.remove\(\)/, 'effect 清理应移除样式节点');
+		assert.equal(window.document.querySelectorAll('style').length, 0, '模块求值不应写入样式表');
+		assert.match(source, /__DSH_SOURCE_CONTROL_CSS__/, '样式文本应由模块常量携带');
+		const styleCount = () => window.document.querySelectorAll('style[data-dsh-source-control-style]').length;
+		const runApply = () => {
+			const cleanups = [];
+			const injected = [];
+			const slots = {
+				inject: (seat, register) => { injected.push(seat); return register(); },
+				register: (spec) => ({ spec }),
+			};
+			const ctx = {
+				slots,
+				sidebarRightTabs: { register: () => ({}) },
+				sidebarRight: { openTab: () => {} },
+				effect: (fn) => { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose); },
+				inject: (deps, run) => { run({ contextMenus: undefined, effect: () => {}, get: () => undefined }); },
+				get: () => undefined,
+			};
+			(client ?? module.exports).apply(ctx);
+			return () => { for (const dispose of cleanups) dispose(); };
+		};
+		const disposeFirst = runApply();
+		assert.equal(styleCount(), 1, 'apply 安装后恰有一个归属样式节点');
+		disposeFirst();
+		assert.equal(styleCount(), 0, 'effect 清理后没有样式节点');
+		const disposeSecond = runApply();
+		assert.equal(styleCount(), 1, '重新安装后仍恰有一个归属样式节点');
+		disposeSecond();
+	} finally {
+		restore();
+	}
 });

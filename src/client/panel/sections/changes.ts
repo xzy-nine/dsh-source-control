@@ -158,7 +158,7 @@ function CommitBoxView({
 	}
 	if (operation !== null) {
 		// 入口文案按停在哪一步给出，动作照操作名落到对应的 `--abort`。
-		const name = REPO_OPERATION_TEXT[operation];
+		const name = t(REPO_OPERATION_TEXT[operation]);
 		rightActions.push(React.createElement(Button, {
 			key: 'abort-operation',
 			variant: 'ghost', size: 'sm', disabled: busy.commit || busy.history,

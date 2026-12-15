@@ -117,13 +117,13 @@ const AVAILABILITY: Readonly<Record<ConflictKind, readonly ConflictAction[]>> = 
 	'both-deleted': ['markResolved'],
 };
 
-/** 动作文案。 */
+/** 动作文案：保存源 key，读取时按当前语言翻译。 */
 const ACTION_TITLE: Readonly<Record<ConflictAction, string>> = {
-	ours: t("采用当前更改"),
-	theirs: t("采用传入的更改"),
-	delete: t("删除文件"),
-	markResolved: t("标记为已解决"),
-	restoreMarkers: t("重新生成冲突标记"),
+	ours: "采用当前更改",
+	theirs: "采用传入的更改",
+	delete: "删除文件",
+	markResolved: "标记为已解决",
+	restoreMarkers: "重新生成冲突标记",
 };
 
 /**
@@ -150,7 +150,7 @@ export function conflictActionsOf(entry: WorkingTreeEntry, stages: ConflictStage
 	};
 	return (Object.keys(ACTION_TITLE) as ConflictAction[])
 		.filter((action) => actions.includes(action))
-		.map((action) => ({ action, title: ACTION_TITLE[action], enabled: usable(action) }));
+		.map((action) => ({ action, title: t(ACTION_TITLE[action]), enabled: usable(action) }));
 }
 
 /**

@@ -11,25 +11,25 @@ import { t } from '../i18n.ts';
 /** 相对时间与刷新告知的文案。文案归此处，调用方与测试都按引用取用。 */
 export const REFRESH_TEXT = {
 	/** 一分钟以内。 */
-	justNow: t("刚刚"),
+	justNow: "刚刚",
 	/** 分钟档模板；`{n}` 为分钟数。 */
-	minutesAgo: t("{n} 分钟前"),
+	minutesAgo: "{n} 分钟前",
 	/** 小时档模板；`{n}` 为小时数。 */
-	hoursAgo: t("{n} 小时前"),
+	hoursAgo: "{n} 小时前",
 	/** 天档模板；`{n}` 为天数。 */
-	daysAgo: t("{n} 天前"),
+	daysAgo: "{n} 天前",
 	/** 月档模板；`{n}` 为月数。 */
-	monthsAgo: t("{n} 个月前"),
+	monthsAgo: "{n} 个月前",
 	/** 年档模板；`{n}` 为年数。 */
-	yearsAgo: t("{n} 年前"),
+	yearsAgo: "{n} 年前",
 	/** 告知前缀。 */
-	noticePrefix: t("已更新："),
+	noticePrefix: "已更新：",
 	/** 工作区计数的名称与单位。 */
-	entriesLabel: t("工作区"),
-	entriesUnit: t("个改动"),
+	entriesLabel: "工作区",
+	entriesUnit: "个改动",
 	/** 提交图计数的名称与单位。 */
-	commitsLabel: t("提交图"),
-	commitsUnit: t("个提交"),
+	commitsLabel: "提交图",
+	commitsUnit: "个提交",
 } as const;
 
 let nextBackgroundOwner = 0;
@@ -127,14 +127,6 @@ export interface RefreshTimeBucket {
 }
 
 /** 分档到文案模板的映射。 */
-const TEMPLATE_OF: Readonly<Record<RefreshTimeBucket['unit'], string>> = {
-	now: REFRESH_TEXT.justNow,
-	minutes: REFRESH_TEXT.minutesAgo,
-	hours: REFRESH_TEXT.hoursAgo,
-	days: REFRESH_TEXT.daysAgo,
-	months: REFRESH_TEXT.monthsAgo,
-	years: REFRESH_TEXT.yearsAgo,
-};
 
 /**
  * 把相对时间分档代入文案模板。
@@ -143,7 +135,15 @@ const TEMPLATE_OF: Readonly<Record<RefreshTimeBucket['unit'], string>> = {
  * @returns 相对时间文案。
  */
 export function refreshTextOf(bucket: RefreshTimeBucket): string {
-	return TEMPLATE_OF[bucket.unit].replace('{n}', String(bucket.n));
+	const templates: Readonly<Record<RefreshTimeBucket['unit'], string>> = {
+		now: REFRESH_TEXT.justNow,
+		minutes: REFRESH_TEXT.minutesAgo,
+		hours: REFRESH_TEXT.hoursAgo,
+		days: REFRESH_TEXT.daysAgo,
+		months: REFRESH_TEXT.monthsAgo,
+		years: REFRESH_TEXT.yearsAgo,
+	};
+	return t(templates[bucket.unit], { n: String(bucket.n) });
 }
 
 /** 一次刷新的前后计数：条目数与提交数。 */
@@ -178,13 +178,13 @@ function deltaText(label: string, unit: string, delta: number): string {
 export function refreshNoticeOf(before: RefreshCounts, after: RefreshCounts): string {
 	const parts: string[] = [];
 	if (after.entries !== before.entries) {
-		parts.push(deltaText(REFRESH_TEXT.entriesLabel, REFRESH_TEXT.entriesUnit, after.entries - before.entries));
+		parts.push(deltaText(t(REFRESH_TEXT.entriesLabel), t(REFRESH_TEXT.entriesUnit), after.entries - before.entries));
 	}
 	if (after.commits !== before.commits) {
-		parts.push(deltaText(REFRESH_TEXT.commitsLabel, REFRESH_TEXT.commitsUnit, after.commits - before.commits));
+		parts.push(deltaText(t(REFRESH_TEXT.commitsLabel), t(REFRESH_TEXT.commitsUnit), after.commits - before.commits));
 	}
 	if (parts.length === 0) return '';
-	return `${REFRESH_TEXT.noticePrefix}${parts.join('，')}`;
+	return `${t(REFRESH_TEXT.noticePrefix)}${parts.join('，')}`;
 }
 
 /** 一次后台刷新完成时的基线。 */

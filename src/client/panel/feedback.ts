@@ -27,10 +27,10 @@ import changesCss from '../css/changes.module.css';
 import { t } from '../i18n.ts';
 
 /** 类型选项。 */
-const TYPE_OPTIONS = [
-	{ value: 'bug', label: t("缺陷") },
-	{ value: 'suggestion', label: t("建议") },
-	{ value: 'other', label: t("其它") },
+const TYPE_OPTIONS: readonly { value: string; labelKey: string }[] = [
+	{ value: 'bug', labelKey: "缺陷" },
+	{ value: 'suggestion', labelKey: "建议" },
+	{ value: 'other', labelKey: "其它" },
 ];
 
 /** 反馈页签属性。 */
@@ -44,11 +44,11 @@ export interface FeedbackTabProps extends ExternalOpenHandlers {
 }
 
 /** 日志天数选项：与宿主保留期一致，最长一档就是全部保留期。 */
-const LOG_DAY_OPTIONS = [
-	{ value: '1', label: t("1 天") },
-	{ value: '3', label: t("3 天") },
-	{ value: '5', label: t("5 天") },
-	{ value: '15', label: t("15 天") },
+const LOG_DAY_OPTIONS: readonly { value: string; labelKey: string }[] = [
+	{ value: '1', labelKey: "1 天" },
+	{ value: '3', labelKey: "3 天" },
+	{ value: '5', labelKey: "5 天" },
+	{ value: '15', labelKey: "15 天" },
 ];
 
 /** 日志文件的树条目：路径是 `日期/文件名`，真实路径另存。 */
@@ -60,11 +60,11 @@ interface LogTreeEntry {
 
 /** 失败分类到处理建议。 */
 const FAILURE_HINT: Readonly<Record<string, string>> = {
-	'missing-cli': t("请安装 GitHub CLI（https://cli.github.com）并运行 gh auth login。"),
-	'not-logged-in': t("请运行 gh auth login 后重试。"),
-	'missing-scope': t("授权不足，请按提示补 scope 后重试。"),
-	forbidden: t("当前账号没有该仓库的 issue 权限。"),
-	invalid: t("请检查标题与描述后重试。"),
+	'missing-cli': "请安装 GitHub CLI（https://cli.github.com）并运行 gh auth login。",
+	'not-logged-in': "请运行 gh auth login 后重试。",
+	'missing-scope': "授权不足，请按提示补 scope 后重试。",
+	forbidden: "当前账号没有该仓库的 issue 权限。",
+	invalid: "请检查标题与描述后重试。",
 };
 
 /**
@@ -193,7 +193,8 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 				});
 				if (outcome.error !== null) {
 					logClient('E', 'feedback', t(`反馈提交失败，原因分类 {__p0__}：{__p1__}`, { __p0__: outcome.kind, __p1__: outcome.error }));
-					const hint = FAILURE_HINT[outcome.kind] ?? t("可手动在上游仓库创建 issue。");
+					const hintKey = FAILURE_HINT[outcome.kind] as string | undefined;
+					const hint = hintKey === undefined ? t("可手动在上游仓库创建 issue。") : t(hintKey);
 					await showMessage({
 						title: t("反馈未提交"),
 						message: t(`{__p0__}\n\n{__p1__}\n\n日志目录：\n{__p2__}`, { __p0__: outcome.error, __p1__: hint, __p2__: outcome.logDir === '' ? (info?.logDir ?? '') : outcome.logDir }),
@@ -201,7 +202,9 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 					return;
 				}
 				const { url, commentCount, commentError } = outcome;
-				logClient('I', 'feedback', t(`反馈已提交，issue 地址：{__p0__}{__p1__}{__p2__}`, { __p0__: url, __p1__: commentCount === 0 ? '（未附带日志）' : `，日志评论 ${String(commentCount)} 条`, __p2__: commentError === null ? '' : `，${commentError}` }));
+				const logsNote = commentCount === 0 ? t("（未附带日志）") : t("，日志评论 {__p0__} 条", { __p0__: String(commentCount) });
+				const errorNote = commentError === null ? '' : '，' + commentError;
+				logClient('I', 'feedback', t(`反馈已提交，issue 地址：{__p0__}{__p1__}{__p2__}`, { __p0__: url, __p1__: logsNote, __p2__: errorNote }));
 				setTitle('');
 				setDescription('');
 				// 去向全部在结果弹窗里：地址是一个可点入口，勾选只决定关闭后是否自动打开。
@@ -238,7 +241,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 			React.createElement(SegmentedControl, {
 				id: 'ggg-fb-type', label: t("类型"), value: type,
 				onChange: (next: string) => { setType(next === 'suggestion' ? 'suggestion' : next === 'other' ? 'other' : 'bug'); },
-				options: TYPE_OPTIONS,
+				options: TYPE_OPTIONS.map(({ value, labelKey }) => ({ value, label: t(labelKey) })),
 			}),
 		),
 		feedbackField(t("标题"), React.createElement(Input, {
@@ -257,7 +260,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 		attachLogs && feedbackBlock(t("日志范围"), React.createElement(SegmentedControl, {
 			id: 'ggg-fb-log-days', label: t("日志范围"), value: String(logDays),
 			onChange: (next: string) => { setLogDays(Number(next)); },
-			options: LOG_DAY_OPTIONS,
+			options: LOG_DAY_OPTIONS.map(({ value, labelKey }) => ({ value, label: t(labelKey) })),
 		}), feedbackNote(t(`将提交最近 {__p0__} 天内的 {__p1__} 份日志。`, { __p0__: String(logDays), __p1__: String(shownFiles.length) }))),
 		attachLogs && feedbackBlock('', React.createElement(Checkbox, {
 			checked: disableRedaction, label: t("停用脱敏（提交原始内容）"),

@@ -172,7 +172,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 			const errors = await write();
 			if (errors.length > 0) throw new Error(errors[0]);
 			await reloadUserDetails();
-		}, undefined, undefined, { intent: t(`{__p0__}（{__p1__}）`, { __p0__: action, __p1__: location === 'global' ? '全局' : '当前仓库' }) });
+		}, undefined, undefined, { intent: t(`{__p0__}（{__p1__}）`, { __p0__: action, __p1__: t(location === 'global' ? "全局" : "当前仓库") }) });
 	}, [run, reloadUserDetails]);
 
 	const handleEditUserDetails = React.useCallback((name: string, email: string, location: string, deleteLocalName: boolean, deleteLocalEmail: boolean) => {

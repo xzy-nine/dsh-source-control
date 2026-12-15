@@ -22,7 +22,8 @@ import { t } from '../i18n.ts';
 export function sshStatusText(status: SshStatusInfo): string {
 	if (!status.installed) return t("SSH：未找到 ssh 客户端");
 	const keys = status.keys.length > 0 ? t(`私钥 {__p0__}`, { __p0__: status.keys.join('、') }) : t("未发现 ~/.ssh 私钥");
-	return t(`SSH：{__p0__} {__p1__}（{__p2__}；{__p3__}）`, { __p0__: status.host, __p1__: status.authenticated ? '已认证' : '未认证', __p2__: status.version ?? 'ssh', __p3__: keys });
+	const auth = status.authenticated ? t("已认证") : t("未认证");
+	return t(`SSH：{__p0__} {__p1__}（{__p2__}；{__p3__}）`, { __p0__: status.host, __p1__: auth, __p2__: status.version ?? 'ssh', __p3__: keys });
 }
 
 /**
