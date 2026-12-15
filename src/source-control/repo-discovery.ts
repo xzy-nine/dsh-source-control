@@ -97,7 +97,7 @@ export async function discoverWorkspace(
 		maxDepth: options.maxDepth,
 	});
 	if (options.fullScan === true) {
-		writeRepoLocations(root, result.nodes
+		void writeRepoLocations(root, result.nodes
 			.filter((node) => node.kind === 'repo')
 			.map((node) => ({ path: node.path, name: node.name })));
 	}

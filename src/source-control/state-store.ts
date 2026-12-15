@@ -137,9 +137,6 @@ let stateDoc: StateDocument | null = null;
 /** 串行落盘队列；每个任务写入入队时的文档快照。 */
 let persistChain: Promise<void> = Promise.resolve();
 
-/** 自上次报告以来累积的落盘失败原因。 */
-let persistFailures: string[] = [];
-
 /** 迁移来源状态文档的绝对路径；只在导入时读。 */
 let legacyPath: string | null = null;
 
@@ -234,12 +231,8 @@ export async function openStateStore(storageDomain: unknown, readSessionPersiste
 		const queued = pendingWrites;
 		pendingWrites = [];
 		if (queued.length > 0 || imported !== null) {
-			enqueuePersist();
-			try {
-				await flushState();
-			} catch (error) {
-				logWarn('state', `初始状态写入 storage domain 失败：${errorText(error)}`);
-			}
+			const failure = await enqueuePersist();
+			if (failure !== null) logWarn('state', `初始状态写入 storage domain 失败：${failure}`);
 		}
 		logInfo('state', imported === null
 			? `状态文档已接入 storage domain（单元 ${DOMAIN_NAME}）`
@@ -309,7 +302,6 @@ export async function closeStateStore(): Promise<void> {
 	stateDoc = null;
 	pendingWrites = [];
 	persistChain = Promise.resolve();
-	persistFailures = [];
 	if (handle === null) return;
 	try {
 		await handle.close();
@@ -838,14 +830,14 @@ export function migrateV2ToV3(raw: Record<string, unknown>, resolveCwd: SessionC
  * @param resolveCwd - sessionId 到工作区根路径的解析器。
  * @returns 无。
  */
-export function mergeLegacyEntries(entries: Record<string, unknown>, resolveCwd: SessionCwdResolver = resolveSessionCwd): void {
+export function mergeLegacyEntries(entries: Record<string, unknown>, resolveCwd: SessionCwdResolver = resolveSessionCwd): Promise<string | null> {
 	const current = load();
 	const classified = classifyEntries(entries, Date.now());
 	const trees = new Map<string, WorkspaceTree>();
 	foldSessionsIntoWorkspaces(trees, classified.sessions, resolveCwd);
 	const workspaces = assembleWorkspaces(trees, {}, current.workspaces, Date.now());
 	const drafts = mergeDrafts(current.drafts, classified.drafts);
-	save({
+	return save({
 		...current,
 		settings: classified.settings ?? current.settings,
 		layout: classified.layout ?? current.layout,
@@ -870,59 +862,55 @@ function mergeDrafts(base: { readonly commitMessages: Record<string, string> } |
 
 /**
  * 更新内存文档并交给 storage domain 落盘。内存态是权威读面：域写入失败时保留内存值，
- * 失败由 {@link flushState} 报告给命令调用方；后台写入只记录日志。域打开前的写入进入队列，
- * 域就绪后统一落盘。
+ * 返回该次写入的失败原因；后台写入只记录日志。域打开前的写入进入队列，域就绪后统一落盘。
  *
  * @param next - 新文档。
- * @returns 无。
+ * @returns 本次写入的失败原因；成功为 null。
  */
-function save(next: StateDocument): void {
+function save(next: StateDocument): Promise<string | null> {
 	stateDoc = { ...next, writtenAt: Date.now() };
 	if (domainGlobal === null) {
 		// 域尚未打开：写入进入队列，域就绪后统一落盘。
-		if (pendingWrites.length === 0) pendingWrites.push(() => { enqueuePersist(); });
-		return;
+		if (pendingWrites.length === 0) pendingWrites.push(() => { void enqueuePersist(); });
+		return Promise.resolve(null);
 	}
-	enqueuePersist();
+	return enqueuePersist();
 }
 
 /**
  * 把当前内存文档排进串行落盘队列。
  *
- * 队列中的每个任务写入入队时的文档快照，失败原因累积到 {@link persistFailures}；
+ * 队列中的每个任务写入入队时的文档快照，并把失败原因返回给该任务的调用方；
  * 后续写入仍会继续执行，不会因前一项失败而停止。
  *
- * @returns 无。
+ * @returns 本次写入的失败原因；成功为 null。
  */
-function enqueuePersist(): void {
+function enqueuePersist(): Promise<string | null> {
 	const global = domainGlobal;
 	const doc = stateDoc;
-	if (global === null || doc === null) return;
+	if (global === null || doc === null) return Promise.resolve(null);
+	let settle: (failure: string | null) => void = () => { /* 先占位 */ };
+	const outcome = new Promise<string | null>((resolve) => { settle = resolve; });
 	persistChain = persistChain.then(async () => {
 		try {
 			await global.set(doc);
+			settle(null);
 		} catch (error) {
 			const message = errorText(error);
-			persistFailures.push(message);
+			settle(message);
 			logWarn('state', `状态文档写入 storage domain 失败，改动保留在内存中：${message}`);
 		}
 	});
+	return outcome;
 }
 
 /**
- * 等待调用时已排队的写入全部落定；期间有失败时抛出合并后的原因。
- *
- * 失败列表在报告后清空。命令写路径在保存后调用本函数，把失败回投给客户端。
+ * 等待调用时已排队的写入全部落定。
  *
  * @returns 无。
- * @throws 排队的写入中有失败时。
  */
 export async function flushState(): Promise<void> {
 	await persistChain;
-	if (persistFailures.length === 0) return;
-	const failures = persistFailures;
-	persistFailures = [];
-	throw new Error(`状态未能持久化：${failures.join('；')}`);
 }
 
 /**
@@ -958,8 +946,8 @@ export function readSettings(): Record<string, unknown> | null {
  * @param settings - 设置对象；null 清除。
  * @returns 无。
  */
-export function writeSettings(settings: Record<string, unknown> | null): void {
-	save({ ...load(), settings });
+export function writeSettings(settings: Record<string, unknown> | null): Promise<string | null> {
+	return save({ ...load(), settings });
 }
 
 /**
@@ -977,8 +965,8 @@ export function readLayout(): PanelLayout | null {
  * @param layout - 布局对象；null 清除。
  * @returns 无。
  */
-export function writeLayout(layout: PanelLayout | null): void {
-	save({ ...load(), layout });
+export function writeLayout(layout: PanelLayout | null): Promise<string | null> {
+	return save({ ...load(), layout });
 }
 
 /**
@@ -996,8 +984,8 @@ export function readRefFilters(): RefFilterMap {
  * @param refFilters - 筛选表。
  * @returns 无。
  */
-export function writeRefFilters(refFilters: RefFilterMap): void {
-	save({ ...load(), refFilters: coerceRefFilters(refFilters) });
+export function writeRefFilters(refFilters: RefFilterMap): Promise<string | null> {
+	return save({ ...load(), refFilters: coerceRefFilters(refFilters) });
 }
 
 /**
@@ -1022,9 +1010,9 @@ export function readWorkspace(cwd: string): WorkspaceState | null {
  * @param partial - 待合并的部分状态。
  * @returns 无。
  */
-export function writeWorkspace(cwd: string, partial: Partial<Pick<WorkspaceState, 'selectedRepo' | 'expandedRepos'>> & { readonly repos?: readonly CachedRepoLocation[] }): void {
+export function writeWorkspace(cwd: string, partial: Partial<Pick<WorkspaceState, 'selectedRepo' | 'expandedRepos'>> & { readonly repos?: readonly CachedRepoLocation[] }): Promise<string | null> {
 	const key = normalizePath(cwd);
-	if (key === '') return;
+	if (key === '') return Promise.resolve(null);
 	const current = load();
 	const prev = Object.prototype.hasOwnProperty.call(current.workspaces, key) ? current.workspaces[key] : undefined;
 	const selectedRepo = partial.selectedRepo !== undefined ? (partial.selectedRepo === null ? null : normalizePath(partial.selectedRepo)) : prev?.selectedRepo ?? null;
@@ -1036,7 +1024,7 @@ export function writeWorkspace(cwd: string, partial: Partial<Pick<WorkspaceState
 	} else {
 		workspaces[key] = { selectedRepo, expandedRepos, repos, updatedAt: Date.now() };
 	}
-	save({ ...current, workspaces });
+	return save({ ...current, workspaces });
 }
 
 /**
@@ -1057,7 +1045,7 @@ export function listWorkspaces(): string[] {
  * @param cap - 保留条数上限。
  * @returns 无。
  */
-export function pruneWorkspaces(maxAgeMs: number = WORKSPACE_MAX_AGE_MS, cap: number = WORKSPACE_CAP): void {
+export function pruneWorkspaces(maxAgeMs: number = WORKSPACE_MAX_AGE_MS, cap: number = WORKSPACE_CAP): Promise<string | null> {
 	const current = load();
 	const cutoff = Date.now() - maxAgeMs;
 	const entries = Object.entries(current.workspaces)
@@ -1068,8 +1056,8 @@ export function pruneWorkspaces(maxAgeMs: number = WORKSPACE_MAX_AGE_MS, cap: nu
 	}
 	const workspaces: Record<string, WorkspaceState> = {};
 	for (const [key, ws] of entries) workspaces[key] = ws;
-	if (Object.keys(workspaces).length === Object.keys(current.workspaces).length) return;
-	save({ ...current, workspaces });
+	if (Object.keys(workspaces).length === Object.keys(current.workspaces).length) return Promise.resolve(null);
+	return save({ ...current, workspaces });
 }
 
 /**
@@ -1090,8 +1078,8 @@ export function readRepoLocations(cwd: string): CachedRepoLocation[] {
  * @param repos - 顶层仓库位置。
  * @returns 无。
  */
-export function writeRepoLocations(cwd: string, repos: readonly CachedRepoLocation[]): void {
-	writeWorkspace(cwd, { repos });
+export function writeRepoLocations(cwd: string, repos: readonly CachedRepoLocation[]): Promise<string | null> {
+	return writeWorkspace(cwd, { repos });
 }
 
 /**
@@ -1129,15 +1117,16 @@ export function readDraft(repoPath: string): string | null {
  * @param text - 草稿文本；空串表示清除。
  * @returns 无。
  */
-export function writeDraft(repoPath: string, text: string): void {
+export function writeDraft(repoPath: string, text: string, ifAbsent = false): Promise<string | null> {
 	const key = normalizePath(repoPath);
-	if (key === '') return;
+	if (key === '') return Promise.resolve(null);
 	const current = load();
 	const commitMessages: Record<string, string> = { ...(current.drafts?.commitMessages ?? {}) };
+	if (ifAbsent && typeof commitMessages[key] === 'string' && commitMessages[key] !== '') return Promise.resolve(null);
 	if (text === '') Reflect.deleteProperty(commitMessages, key);
 	else commitMessages[key] = text;
 	const drafts = Object.keys(commitMessages).length > 0 ? { commitMessages } : null;
-	save({ ...current, drafts });
+	return save({ ...current, drafts });
 }
 
 /**
@@ -1146,13 +1135,13 @@ export function writeDraft(repoPath: string, text: string): void {
  * @param repoPath - 仓库路径。
  * @returns 无。
  */
-export function clearDraft(repoPath: string): void {
+export function clearDraft(repoPath: string): Promise<string | null> {
 	const current = load();
-	if (current.drafts === null) return;
+	if (current.drafts === null) return Promise.resolve(null);
 	const commitMessages = { ...current.drafts.commitMessages };
 	Reflect.deleteProperty(commitMessages, normalizePath(repoPath));
 	const drafts = Object.keys(commitMessages).length > 0 ? { commitMessages } : null;
-	save({ ...current, drafts });
+	return save({ ...current, drafts });
 }
 
 /**
@@ -1193,5 +1182,4 @@ export function resetStateCache(): void {
 	pendingWrites = [];
 	sessionCwds = new Map();
 	persistChain = Promise.resolve();
-	persistFailures = [];
 }

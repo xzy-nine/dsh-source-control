@@ -7,7 +7,7 @@ import type React from 'react';
 /** 行键盘交互的回调面。 */
 export interface RowKeyOptions<E extends HTMLElement = HTMLElement> {
 	/** Enter 或 Space 时执行的动作。 */
-	readonly onActivate: () => void;
+	readonly onActivate: (event: React.KeyboardEvent<E>) => void;
 	/** 菜单键或 Shift+F10 时调用；坐标取自行的包围盒。 */
 	readonly onContextMenu?: ((event: React.MouseEvent<E>) => void) | undefined;
 	/** 行的展开状态；省略时不处理左右方向键。 */
@@ -59,7 +59,7 @@ export function handleRowKeyDown<E extends HTMLElement>(event: React.KeyboardEve
 	if (fromInteractiveChild(event)) return;
 	if (event.key === 'Enter' || event.key === ' ') {
 		event.preventDefault();
-		options.onActivate();
+		options.onActivate(event);
 		return;
 	}
 	const arrowTarget = event.key === 'ArrowRight' ? false : (event.key === 'ArrowLeft' ? true : null);

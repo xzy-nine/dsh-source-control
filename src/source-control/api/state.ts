@@ -2,10 +2,21 @@
  * 插件状态持久化命令：设置、布局、引用筛选、工作区、仓库位置缓存与草稿。
  */
 import {
-	clearDraft, coerceRefFilters, flushState, mergeLegacyEntries, readDraft, readRepoLocations, readSnapshot,
+	clearDraft, coerceRefFilters, mergeLegacyEntries, readDraft, readRepoLocations, readSnapshot,
 	writeDraft, writeLayout, writeRefFilters, writeRepoLocations, writeWorkspace, writeSettings,
 } from '../state-store.js';
 import type { ApiContext } from './context.js';
+
+/**
+ * 等待一次状态写入落定；失败时抛出让命令回投错误。
+ *
+ * @param task - 写入任务返回的失败原因；成功为 null。
+ * @returns 无。
+ */
+async function persistOrThrow(task: Promise<string | null>): Promise<void> {
+	const failure = await task;
+	if (failure !== null) throw new Error(`状态未能持久化：${failure}`);
+}
 
 /**
  * 处理状态持久化的一条命令。
@@ -14,29 +25,26 @@ import type { ApiContext } from './context.js';
  * @returns 是否已处理；未识别的命令返回 false。
  */
 export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
-	const { msg, repo, str, arr, respondResult } = ctx;
+	const { msg, repo, str, arr, bool, respondResult } = ctx;
 	switch (ctx.command) {
 		case 'readState':
 			await respondResult('readState', () => readSnapshot());
 			break;
 		case 'writeSettings':
 			await respondResult('writeSettings', async () => {
-				writeSettings(msg.settings !== null && typeof msg.settings === 'object' ? msg.settings as Record<string, unknown> : null);
-				await flushState();
+				await persistOrThrow(writeSettings(msg.settings !== null && typeof msg.settings === 'object' ? msg.settings as Record<string, unknown> : null));
 				return { repo };
 			});
 			break;
 		case 'writeLayout':
 			await respondResult('writeLayout', async () => {
-				writeLayout(coerceLayout(msg.layout));
-				await flushState();
+				await persistOrThrow(writeLayout(coerceLayout(msg.layout)));
 				return { repo };
 			});
 			break;
 		case 'writeRefFilters':
 			await respondResult('writeRefFilters', async () => {
-				writeRefFilters(coerceRefFilters(msg.refFilters));
-				await flushState();
+				await persistOrThrow(writeRefFilters(coerceRefFilters(msg.refFilters)));
 				return { repo };
 			});
 			break;
@@ -46,15 +54,13 @@ export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
 				const partial: { selectedRepo?: string | null; expandedRepos?: string[] } = {};
 				if (msg.selectedRepo !== undefined) partial.selectedRepo = typeof msg.selectedRepo === 'string' ? msg.selectedRepo : null;
 				if (Array.isArray(msg.expandedRepos)) partial.expandedRepos = msg.expandedRepos.filter((x): x is string => typeof x === 'string');
-				writeWorkspace(cwd, partial);
-				await flushState();
+				await persistOrThrow(writeWorkspace(cwd, partial));
 				return { repo };
 			});
 			break;
 		case 'mergeLegacyEntries':
 			await respondResult('mergeLegacyEntries', async () => {
-				mergeLegacyEntries(msg.entries !== null && typeof msg.entries === 'object' ? msg.entries as Record<string, unknown> : {});
-				await flushState();
+				await persistOrThrow(mergeLegacyEntries(msg.entries !== null && typeof msg.entries === 'object' ? msg.entries as Record<string, unknown> : {}));
 				return { repo };
 			});
 			break;
@@ -66,8 +72,7 @@ export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
 				const repos = arr<{ path?: unknown; name?: unknown }>('repos')
 					.filter((item) => typeof item.path === 'string' && item.path !== '')
 					.map((item) => ({ path: item.path as string, name: typeof item.name === 'string' ? item.name : '' }));
-				writeRepoLocations(repo, repos);
-				await flushState();
+				await persistOrThrow(writeRepoLocations(repo, repos));
 				return { repo };
 			});
 			break;
@@ -76,13 +81,12 @@ export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
 			break;
 		case 'writeDraft':
 			await respondResult('writeDraft', async () => {
-				writeDraft(str('repoPath'), str('draft'));
-				await flushState();
+				await persistOrThrow(writeDraft(str('repoPath'), str('draft'), bool('ifAbsent')));
 				return { repo };
 			});
 			break;
 		case 'clearDraft':
-			await respondResult('clearDraft', async () => { clearDraft(str('repoPath')); await flushState(); return { repo }; });
+			await respondResult('clearDraft', async () => { await persistOrThrow(clearDraft(str('repoPath'))); return { repo }; });
 			break;
 		default:
 			return false;

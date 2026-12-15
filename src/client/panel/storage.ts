@@ -43,29 +43,69 @@ const pendingWrites: Array<() => void> = [];
 
 /** 持久化失败上报回调；由面板挂载时注册。 */
 type StorageFailureReporter = (reason: string) => void;
-let reportStorageFailure: StorageFailureReporter | undefined;
+const failureReporters: StorageFailureReporter[] = [];
+let pendingFailure: string | null = null;
 let failureNotified = false;
+let notifiedReporter: StorageFailureReporter | null = null;
+
+/** 当前接收失败提示的报告器：最近注册的仍存活实例。 */
+function activeFailureReporter(): StorageFailureReporter | undefined {
+	return failureReporters.length > 0 ? failureReporters[failureReporters.length - 1] : undefined;
+}
+
+/** 把待展示的失败交给当前报告器。 */
+function deliverPendingFailure(): void {
+	if (pendingFailure === null || failureNotified) return;
+	const reporter = activeFailureReporter();
+	if (reporter === undefined) return;
+	failureNotified = true;
+	notifiedReporter = reporter;
+	const reason = pendingFailure;
+	pendingFailure = null;
+	reporter(reason);
+}
 
 /**
- * 注册宿主状态写入失败的上报函数；面板卸载时传 undefined。
+ * 注册宿主状态写入失败的上报函数；卸载时调用返回的清理函数，只移除自身。
  *
  * @param reporter - 接收失败原因的上报函数。
- * @returns 无。
+ * @returns 注销该报告器的函数。
  */
-export function setStorageFailureReporter(reporter: StorageFailureReporter | undefined): void {
-	reportStorageFailure = reporter;
+export function registerStorageFailureReporter(reporter: StorageFailureReporter): () => void {
+	failureReporters.push(reporter);
+	deliverPendingFailure();
+	return () => {
+		const index = failureReporters.indexOf(reporter);
+		if (index !== -1) failureReporters.splice(index, 1);
+		if (notifiedReporter === reporter) {
+			notifiedReporter = null;
+			failureNotified = false;
+		}
+	};
 }
 
 /**
  * 报告一次宿主状态写入失败；同一失败在成功写入前只上报一次。
  *
+ * 没有已注册的报告器时保留待展示错误，报告器注册时再展示。
+ *
  * @param error - 写入抛出的值。
  * @returns 无。
  */
 export function reportStorageWriteFailure(error: unknown): void {
-	if (failureNotified) return;
-	failureNotified = true;
-	reportStorageFailure?.(errorText(error));
+	pendingFailure = errorText(error);
+	deliverPendingFailure();
+}
+
+/**
+ * 记录一次成功写入：清掉待展示失败，后续失败重新上报。
+ *
+ * @returns 无。
+ */
+export function markStorageWriteSucceeded(): void {
+	failureNotified = false;
+	notifiedReporter = null;
+	pendingFailure = null;
 }
 
 /**
@@ -74,9 +114,9 @@ export function reportStorageWriteFailure(error: unknown): void {
  * @param write - 写入 Promise。
  * @returns 无。
  */
-function settleWrite(write: Promise<void>): void {
+export function settleStorageWrite(write: Promise<void>): void {
 	void write.then(
-		() => { failureNotified = false; },
+		() => { markStorageWriteSucceeded(); },
 		(error: unknown) => { reportStorageWriteFailure(error); },
 	);
 }
@@ -145,11 +185,11 @@ function dispatch(mutateCache: () => void, flush: (cwd: string) => Promise<void>
 	if (cwd === null) {
 		pendingWrites.push(() => {
 			const c = currentCwd;
-			if (c !== null) settleWrite(flush(c));
+			if (c !== null) settleStorageWrite(flush(c));
 		});
 		return;
 	}
-	settleWrite(flush(cwd));
+	settleStorageWrite(flush(cwd));
 }
 
 /**
@@ -272,6 +312,9 @@ interface PendingDraftSave {
 /** 按仓库根路径挂起的草稿写入。 */
 const pendingDraftSaves = new Map<string, PendingDraftSave>();
 
+/** 在途的浏览器遗留草稿迁移；提交框读取草稿前等待它完成。 */
+let pendingDraftMigration: Promise<void> | null = null;
+
 /**
  * 按仓库根路径构造遗留草稿键。
  *
@@ -301,7 +344,7 @@ function isDraftKey(key: string): boolean {
  * @returns 无。
  */
 function writeDraftNow(cwd: string, repoPath: string, draft: string): void {
-	settleWrite(writeDraftToHost(cwd, repoPath, draft));
+	settleStorageWrite(writeDraftToHost(cwd, repoPath, draft));
 }
 
 /**
@@ -376,12 +419,37 @@ export function clearDraftSave(cwd: string, repoPath: string): void {
  * 把浏览器里的遗留提交信息草稿转入宿主并按仓库路径清除浏览器键。
  *
  * 键为 `ggg-commit-msg:<仓库根绝对路径>`，值按 JSON 字符串解析，解析失败时按原文写入。
- * 宿主写入失败时保留浏览器键，下次进入重试。
+ * 宿主按「目标不存在时迁入」写入；宿主写入失败时保留浏览器键，下次进入重试。
  *
  * @param cwd - 会话工作区路径。
  * @returns 无。
  */
 export async function migrateLegacyDrafts(cwd: string): Promise<void> {
+	if (pendingDraftMigration !== null) return pendingDraftMigration;
+	const run = migrateLegacyDraftsRun(cwd);
+	pendingDraftMigration = run;
+	void run.finally(() => {
+		if (pendingDraftMigration === run) pendingDraftMigration = null;
+	}).catch(() => { /* 迁移自身已逐键上报失败 */ });
+	return run;
+}
+
+/**
+ * 等待在途的浏览器遗留草稿迁移完成；没有迁移时立即完成。
+ *
+ * @returns 迁移结束。
+ */
+export function whenLegacyDraftsMigrated(): Promise<void> {
+	return pendingDraftMigration ?? Promise.resolve();
+}
+
+/**
+ * 执行一次浏览器遗留草稿迁移。
+ *
+ * @param cwd - 会话工作区路径。
+ * @returns 无。
+ */
+async function migrateLegacyDraftsRun(cwd: string): Promise<void> {
 	const stores: Storage[] = [];
 	try { if (typeof localStorage !== 'undefined') stores.push(localStorage); } catch { /* 浏览器存储不可用 */ }
 	try { if (typeof sessionStorage !== 'undefined') stores.push(sessionStorage); } catch { /* 浏览器存储不可用 */ }
@@ -403,7 +471,8 @@ export async function migrateLegacyDrafts(cwd: string): Promise<void> {
 			const repoPath = key.slice(DRAFT_KEY_PREFIX.length);
 			if (repoPath === '') continue;
 			try {
-				await writeDraftToHost(cwd, repoPath, draft);
+				await writeDraftToHost(cwd, repoPath, draft, true);
+				markStorageWriteSucceeded();
 				try { store.removeItem(key); } catch { /* 删除失败时保留键 */ }
 			} catch (error) {
 				reportStorageWriteFailure(error);

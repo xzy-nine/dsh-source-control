@@ -447,6 +447,7 @@ function GitDiffTab(props) {
 	 */
 	const [mergePayload, setMergePayload] = React.useState<MergeContentsPayload | null>(null);
 	const [mergeError, setMergeError] = React.useState<string | null>(null);
+	const mergeRequestRef = React.useRef(0);
 	const [choices, setChoices] = React.useState<ReadonlyMap<number, MergeChoice>>(new Map());
 	const [mergeBusy, setMergeBusy] = React.useState(false);
 	const analysis = React.useMemo(
@@ -457,15 +458,32 @@ function GitDiffTab(props) {
 	);
 	const loadMerge = React.useCallback(() => {
 		if (typeof gitCwd !== 'string' || currentPath === '') return;
+		const request = mergeRequestRef.current + 1;
+		mergeRequestRef.current = request;
 		setMergeError(null);
 		loadMergeContents(gitCwd, currentPath)
-			.then((payload) => { setMergePayload(payload); setMergeError(null); })
-			.catch((error: unknown) => { setMergePayload(null); setMergeError(errorText(error)); });
+			.then((payload) => {
+				if (mergeRequestRef.current !== request) return;
+				setMergePayload(payload);
+				setMergeError(null);
+			})
+			.catch((error: unknown) => {
+				if (mergeRequestRef.current !== request) return;
+				setMergePayload(null);
+				setMergeError(errorText(error));
+			});
 	}, [gitCwd, currentPath]);
 	React.useEffect(() => {
-		if (diffData === null || !diffData.conflict) { setMergePayload(null); setMergeError(null); setChoices(new Map()); return; }
+		if (diffData === null || !diffData.conflict) {
+			mergeRequestRef.current += 1;
+			setMergePayload(null);
+			setMergeError(null);
+			setChoices(new Map());
+			return undefined;
+		}
 		setChoices(new Map());
 		loadMerge();
+		return () => { mergeRequestRef.current += 1; };
 	}, [diffData, loadMerge]);
 	/**
 	 * 选择一处区间的取舍：只更新本地选择表，写回由提交时统一做。

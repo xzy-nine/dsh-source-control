@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { logClient, matchesRepository, subscribeRepositoryWrites } from '../api/index.ts';
-import { refreshRepoSync } from './repo-preload.ts';
+import { refreshRepoSync, resyncWorkspace } from './repo-preload.ts';
 import { dropGraphWindows } from './use-graph-data.ts';
 import { createRefreshScheduler, type RefreshGateOptions } from './refresh-scheduler.ts';
 import { isReadBlocked } from './busy.ts';
@@ -73,6 +73,8 @@ export function useRepositoryWriteEvents({
 				if (state === 'closed') return;
 				if (!opened) { opened = true; return; }
 				logClient('I', 'events', t("事件流已重新连接，安排对账刷新"));
+				const root = cwdRef.current;
+				if (root !== null && root !== '') resyncWorkspace(root);
 				scheduler.scheduleRefresh();
 				refreshTreeRef.current();
 			},

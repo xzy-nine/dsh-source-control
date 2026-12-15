@@ -10,7 +10,7 @@ import {
 	takePersistedDraft, translateAvailable, translateText,
 } from '../api/index.ts';
 import type { HooksState } from '../api/index.ts';
-import { flushDraftSave, scheduleDraftSave } from './storage.ts';
+import { flushDraftSave, scheduleDraftSave, whenLegacyDraftsMigrated } from './storage.ts';
 import { interfaceLanguage, showTranslateEntry, translateCommitMessage } from './language.ts';
 import { canSubmitOf, commitButtonDisabledOf } from './submit-state.ts';
 import { stagedCountOf, unresolvedConflictCountOf } from './conflicts.ts';
@@ -225,9 +225,13 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 		// 读取是否完成：cleanup 只在完成后写出，否则会把上一个仓库的 message 写进当前仓库的键。
 		let readDone = false;
 		setDraftReadDone(false);
+		/** 该次读取是否已过期。 */
+		const wasCancelled = (): boolean => cancelled.current;
 		void (async () => {
+			await whenLegacyDraftsMigrated();
+			if (wasCancelled()) return;
 			const saved = await takePersistedDraft(path, path);
-			if (cancelled.current) return;
+			if (wasCancelled()) return;
 			setMessage(saved ?? '');
 			setDraftPath(path);
 			readDone = true;

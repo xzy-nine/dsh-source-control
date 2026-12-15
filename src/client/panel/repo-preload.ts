@@ -489,6 +489,19 @@ export function refreshRepoSync(root: string, repoPath: string): void {
 }
 
 /**
+ * 事件流重连后的仓库状态对账：保留已显示的树，清掉领先/落后取数标记并重新同步全部仓库。
+ *
+ * @param root - 工作区根路径。
+ * @returns 无。
+ */
+export function resyncWorkspace(root: string): void {
+	const entry = root === '' ? null : existingEntryOf(root);
+	if (entry === null) return;
+	entry.syncedIds = new Set();
+	refreshWorkspace(root);
+}
+
+/**
  * 收集一个路径上的全部节点 id（仓库与其工作树可能指向同一目录）。
  *
  * @param nodes - 节点列表。

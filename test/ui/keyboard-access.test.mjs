@@ -85,6 +85,16 @@ test('模态对话框焦点：进入、Tab 循环、Escape 关闭、焦点归还
 		assert.equal(document.activeElement, first, '末尾 Tab 回到开头');
 		document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
 		assert.equal(document.activeElement, last, '开头 Shift+Tab 回到末尾');
+		const menu = document.createElement('div');
+		menu.setAttribute('role', 'menu');
+		menu.innerHTML = '<button id="menu-item">item</button>';
+		document.body.appendChild(menu);
+		const menuItem = document.getElementById('menu-item');
+		menuItem.focus();
+		menuItem.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+		assert.equal(closed, 0, '本地菜单打开时 Escape 不关闭设置');
+		menu.remove();
+		first.focus();
 		document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 		assert.equal(closed, 1, 'Escape 调用关闭');
 	} finally {

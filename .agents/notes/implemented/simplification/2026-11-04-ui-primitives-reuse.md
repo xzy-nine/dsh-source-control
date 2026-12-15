@@ -44,9 +44,9 @@ Status: implemented
 
 新增 `src/shared/lru-map.ts`（`LruMap` + `CacheLimit` + `TRIM_RATIO = 0.75`），宿主 `host-cache.ts` / `repo-facts.ts` 与客户端 `client/shared/cache.ts` 共用同一份容量与淘汰顺序；`putCached` / `getCached` 去掉 `limit` 形参，TTL 包装仍留 `host-cache`。
 
-### 浏览器存储的两个例外显式标注
+### 浏览器存储的遗留数据
 
-`api/state.ts` 的旧键迁移是浏览器存储仅剩的遗留读取处。提交草稿已改由宿主 storage domain 持有并经 `panel/storage.ts` 的 `scheduleDraftSave` / `flushDraftSave` 按仓库写入，旧的 `sessionStorage` 键只作为迁移来源清除；见[提交草稿迁入宿主并明确失败与资源的归属](../architecture/2026-12-15-host-persisted-drafts-and-failure-ownership.md)。
+提交草稿已迁入宿主 storage domain，浏览器存储只作为遗留数据的迁移来源，见[提交草稿迁入宿主并明确失败与资源的归属](../architecture/2026-12-15-host-persisted-drafts-and-failure-ownership.md)。
 
 ### 删除手写类型声明
 

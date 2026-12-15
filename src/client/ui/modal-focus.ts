@@ -5,6 +5,7 @@
 import React from 'react';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const MENU_POPUP = '[data-menu-popup], [role="menu"]';
 
 /**
  * 取对话框内当前可聚焦的元素，排除隐藏项。
@@ -35,11 +36,14 @@ export function useModalFocus<E extends HTMLElement>(active: boolean, onClose: (
 		const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		root.focus({ preventScroll: true });
 		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
 			const current = document.activeElement;
 			if (current instanceof HTMLElement && current !== document.body && !root.contains(current)) {
 				/* 焦点在更上层的对话框里时，由上层处理按键。 */
 				return;
 			}
+			/* 本地菜单在捕获阶段先处理 Escape，并拥有自身打开期间的 Tab 与方向键。 */
+			if (current instanceof Element && current.closest(MENU_POPUP) !== null) return;
 			if (event.key === 'Escape') {
 				event.preventDefault();
 				event.stopPropagation();
@@ -66,9 +70,9 @@ export function useModalFocus<E extends HTMLElement>(active: boolean, onClose: (
 				first.focus({ preventScroll: true });
 			}
 		};
-		document.addEventListener('keydown', onKeyDown, true);
+		document.addEventListener('keydown', onKeyDown);
 		return () => {
-			document.removeEventListener('keydown', onKeyDown, true);
+			document.removeEventListener('keydown', onKeyDown);
 			if (previous !== null && previous.isConnected) previous.focus({ preventScroll: true });
 		};
 	}, [active]);

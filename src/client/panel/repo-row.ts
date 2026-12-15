@@ -42,6 +42,10 @@ export interface RepoRowProps extends RepoRowCallbacks {
 	 */
 	readonly loadedPath: string | null;
 	readonly headHash: string | null;
+	/** 树内焦点落点的 tabIndex：0 为唯一 Tab 停靠点，-1 可编程聚焦。 */
+	readonly tabIndex: number;
+	/** 行获得焦点时通知树管理焦点位置。 */
+	readonly onFocus?: (() => void) | undefined;
 }
 
 /**
@@ -50,7 +54,7 @@ export interface RepoRowProps extends RepoRowCallbacks {
  * @param props - 见 {@link RepoRowProps}。
  * @returns 行元素。
  */
-function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, onMoreActions, onBranchClick, loadedPath, headHash }: RepoRowProps): React.ReactElement {
+function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, onMoreActions, onBranchClick, loadedPath, headHash, tabIndex, onFocus }: RepoRowProps): React.ReactElement {
 	const hasChildren = node.children.length > 0;
 	const isWorktree = node.kind === 'worktree';
 	const isSubmodule = node.kind === 'submodule';
@@ -67,16 +71,16 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 			className: cx(css.repo, active && css.isActive, !node.available && css.isMissing),
 			title: node.path,
 			role: 'treeitem',
-			tabIndex: 0,
+			tabIndex,
+			'aria-level': depth + 1,
 			'aria-selected': active,
 			'aria-expanded': hasChildren ? expanded : undefined,
+			onFocus,
 			onClick: () => { onSelect(node); },
 			onContextMenu: (event: React.MouseEvent<HTMLDivElement>) => { event.preventDefault(); onMoreActions?.(node, event); },
 			onKeyDown: rowKeyHandler<HTMLDivElement>({
 				onActivate: () => { onSelect(node); },
 				onContextMenu: onMoreActions === undefined ? undefined : (menuEvent) => { onMoreActions(node, menuEvent); },
-				expanded: hasChildren ? expanded : undefined,
-				onToggle: hasChildren ? () => { onToggle(node); } : undefined,
 			}),
 		},
 		...guides,
@@ -98,7 +102,7 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 			...(onBranchClick !== undefined && !isDetached
 				? {
 					role: 'button',
-					tabIndex: 0,
+					tabIndex: -1,
 					onKeyDown: (event: React.KeyboardEvent<HTMLSpanElement>) => {
 						if (event.key !== 'Enter' && event.key !== ' ') return;
 						event.preventDefault();
@@ -118,7 +122,7 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 			sync.ahead > 0 && React.createElement('span', null, `↑${sync.ahead}`),
 		),
 		React.createElement('button', {
-			type: 'button', className: css.repoMore, title: t("更多操作"), 'aria-label': t("更多操作"),
+			type: 'button', className: css.repoMore, title: t("更多操作"), 'aria-label': t("更多操作"), tabIndex: -1,
 			onClick: (event: React.MouseEvent<HTMLButtonElement>) => { event.stopPropagation(); onMoreActions?.(node, event); },
 		}, React.createElement(IconEllipsisOutlineRegular, { size: 14 })),
 	);

@@ -97,7 +97,7 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	// 清理与预扫要读已持久化的工作区根，同样排在域打开之后；失败只影响这一次启动的预扫与清理。
 	void ready.then(() => {
 		if (unloaded) return;
-		try { pruneWorkspaces(); } catch { /* 清理失败时下次启动重试 */ }
+		try { void pruneWorkspaces(); } catch { /* 清理失败时下次启动重试 */ }
 		return primeCachedWorkspaces();
 	}).catch((error: unknown) => {
 		logInfo('repo', `启动预扫仓库树失败，不影响路由与面板取数：${errorText(error)}`);

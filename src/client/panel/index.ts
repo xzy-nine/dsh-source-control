@@ -28,7 +28,7 @@ import type { AutoFilterContext, RefFilter } from './refs.ts';
 import { openCommitMenu, openRefMenu } from './commit-menu.ts';
 import {
 	getRefFilters, migrateLegacyDrafts, primeStorage, setRefFilters,
-	setStorageFailureReporter, storageReady as storagePrimed,
+	registerStorageFailureReporter, storageReady as storagePrimed,
 } from './storage.ts';
 import { logClient, migrateLegacyState } from '../api/index.ts';
 import { useAutoFetch } from './use-auto-fetch.ts';
@@ -530,10 +530,9 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	}, []);
 
 	React.useEffect(() => {
-		setStorageFailureReporter((reason) => {
+		return registerStorageFailureReporter((reason) => {
 			void showError(t('状态未能保存到宿主：{__p0__}', { __p0__: reason }));
 		});
-		return () => { setStorageFailureReporter(undefined); };
 	}, []);
 
 	/** 结果告知：动作已完成的结论与需要用户继续处理的状态，顶部轻量提示，不打断操作。 */

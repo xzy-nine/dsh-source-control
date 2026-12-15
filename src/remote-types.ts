@@ -405,6 +405,8 @@ export interface WriteDraftRequest {
 	readonly repoPath?: string | null;
 	/** 草稿文本；空串表示清除。 */
 	readonly draft?: string | null;
+	/** 目标仓库已有非空草稿时跳过写入。 */
+	readonly ifAbsent?: boolean | null;
 }
 
 /** `writeDraft` 命令结果。 */

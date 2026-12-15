@@ -429,7 +429,7 @@ function CommitRowView({
 			// 未提交行不对应真实提交：不给右键菜单，也不触发悬停卡片。
 			onContextMenu: isUncommitted ? undefined : handleContextMenu,
 			onKeyDown: rowKeyHandler<HTMLDivElement>({
-				onActivate: () => { onSelect(commit.hash, false); },
+				onActivate: (event) => { onSelect(commit.hash, event.key === 'Enter' && (event.ctrlKey || event.metaKey)); },
 				onContextMenu: isUncommitted ? undefined : handleContextMenu,
 			}),
 			// 贮藏行与未提交行没有浮动卡片，不必预取统计与完整信息。

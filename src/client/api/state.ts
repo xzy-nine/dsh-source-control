@@ -122,8 +122,10 @@ export async function takePersistedDraft(cwd: string, repoPath: string): Promise
  * @param draft - 草稿文本；空串表示清除。
  * @returns 无。
  */
-export async function writeDraft(cwd: string, repoPath: string, draft: string): Promise<void> {
-	await callApi(cwd, { command: 'writeDraft', repoPath, draft });
+export async function writeDraft(cwd: string, repoPath: string, draft: string, ifAbsent = false): Promise<void> {
+	const msg: Record<string, unknown> = { command: 'writeDraft', repoPath, draft };
+	if (ifAbsent) msg.ifAbsent = true;
+	await callApi(cwd, msg);
 }
 
 /**
