@@ -11,6 +11,7 @@ import type { RefItem } from '../shared/types.ts';
 import css from '../css/ref-filter-dialog.module.css';
 import { cx } from '../css/cx.ts';
 import { t } from '../i18n.ts';
+import { REF_KIND_LABEL } from '../api/index.ts';
 
 /**
  * 一条快捷选项：勾选框 + 名称 + 说明。
@@ -90,7 +91,7 @@ export function RefFilterDialog({ refs, selected, search, onSearch, onToggle, on
 						ref.type === 'tag' && React.createElement(TagRefIcon),
 						React.createElement('span', { className: css.filterName }, ref.name),
 						React.createElement('span', { className: css.filterHash }, ref.hash.slice(0, 7)),
-						React.createElement('span', { className: css.filterKind }, ref.kind),
+						React.createElement('span', { className: css.filterKind }, t(REF_KIND_LABEL[ref.type])),
 					);
 				}),
 			),

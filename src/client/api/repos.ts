@@ -383,7 +383,7 @@ export async function loadGraph(cwd: string, {
 	};
 }
 /** 引用类型到展示文案的源 key；读取时按当前语言翻译。 */
-const REF_KIND: Record<'branch' | 'remote' | 'tag', string> = { branch: "分支", remote: "远程", tag: "标记" };
+export const REF_KIND_LABEL: Record<'branch' | 'remote' | 'tag', string> = { branch: "分支", remote: "远程", tag: "标记" };
 
 /**
  * 读取仓库的全部引用，供引用筛选弹窗与手选校验使用。
@@ -402,7 +402,7 @@ export async function loadRefs(cwd: string, showRemoteBranches = true, signal?: 
 		if (typeof record.id !== 'string' || typeof record.name !== 'string' || typeof record.hash !== 'string') continue;
 		const type = record.type === 'branch' || record.type === 'remote' || record.type === 'tag' ? record.type : null;
 		if (type === null) continue;
-		refs.push({ id: record.id, name: record.name, hash: record.hash, type, kind: t(REF_KIND[type]) });
+		refs.push({ id: record.id, name: record.name, hash: record.hash, type, kind: t(REF_KIND_LABEL[type]) });
 	}
 	return refs;
 }

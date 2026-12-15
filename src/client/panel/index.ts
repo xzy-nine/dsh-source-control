@@ -724,7 +724,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	/** 中止停下的操作，把工作区恢复到操作前。已解决的冲突改动与未应用的拣选会一并丢弃，因此先确认。 */
 	const handleAbortOperation = React.useCallback((operation: RepoOperation) => {
 		void (async () => {
-			const name = REPO_OPERATION_TEXT[operation];
+			const name = t(REPO_OPERATION_TEXT[operation]);
 			const ok = await showCheckbox({
 				title: t(`取消{__p0__}`, { __p0__: name }),
 				message: t(`中止当前{__p0__}，把工作区恢复到{__p1__}前的状态。\n已解决的冲突改动会一并丢弃。`, { __p0__: name, __p1__: name }),
