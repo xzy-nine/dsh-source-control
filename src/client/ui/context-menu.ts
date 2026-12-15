@@ -12,17 +12,13 @@ import { showSharedContextMenu } from './context-menu-host.ts';
 /**
  * 在新标签页打开链接。
  *
+ * 与宿主打开外链的方式一致：走浏览器窗口能力并声明 noopener/noreferrer。
+ *
  * @param url - 目标地址。
  * @returns 无。
  */
 export function openExternal(url: string): void {
-	const link = document.createElement('a');
-	link.href = url;
-	link.target = '_blank';
-	link.rel = 'noreferrer';
-	document.body.appendChild(link);
-	link.click();
-	link.remove();
+	window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 /** 一条菜单项。 */

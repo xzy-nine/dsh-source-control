@@ -33,6 +33,7 @@ import {
 import { useGraphWindowing } from './use-graph-windowing.ts';
 import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/use-stuck-folders.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
+import { rowKeyHandler } from '../ui/row-keys.ts';
 
 /** MarkdownText 所需的本地化标签。 */
 const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
@@ -405,24 +406,32 @@ function CommitRowView({
 	// 行标题：批量翻译或单条翻译的译文首行可用时用它，否则用原文。
 	const title = titleOf(commit);
 	const shownTitle = translatedTitle(title, message, translation, translatedFrom) ?? title;
+	const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
+		event.preventDefault();
+		const target = event.target as HTMLElement;
+		const refElement = target.closest('[data-ref-type]');
+		// 点在引用标记上取该标记；点在贮藏行的其他位置时等价于它的贮藏标记。
+		const refInfo = refElement !== null
+			? refInfoOf(refElement.getAttribute('data-ref-type'), refElement.getAttribute('data-ref-name'))
+			: (stashSelector === null ? null : { type: 'stash', name: stashSelector, remote: null });
+		onContextMenu?.({ commit, refInfo, event });
+	};
 	const anchor = React.createElement(
 		'div',
 		{
 			className: cx(css.row, selected && css.isSelected, isUncommitted && css.rowUncommitted, isMuted && css.rowMuted, stickyHead && css.rowStickyHead),
 			'data-hash': commit.hash,
+			role: 'button',
+			tabIndex: 0,
+			'aria-pressed': selected,
 			// Ctrl/Cmd 点击进入与已展开提交的对比；普通点击展开自身详情。
 			onClick: (event: React.MouseEvent<HTMLDivElement>) => onSelect(commit.hash, event.ctrlKey || event.metaKey),
 			// 未提交行不对应真实提交：不给右键菜单，也不触发悬停卡片。
-			onContextMenu: isUncommitted ? undefined : (event: React.MouseEvent<HTMLDivElement>) => {
-				event.preventDefault();
-				const target = event.target as HTMLElement;
-				const refElement = target.closest('[data-ref-type]');
-				// 点在引用标记上取该标记；点在贮藏行的其他位置时等价于它的贮藏标记。
-				const refInfo = refElement !== null
-					? refInfoOf(refElement.getAttribute('data-ref-type'), refElement.getAttribute('data-ref-name'))
-					: (stashSelector === null ? null : { type: 'stash', name: stashSelector, remote: null });
-				onContextMenu?.({ commit, refInfo, event });
-			},
+			onContextMenu: isUncommitted ? undefined : handleContextMenu,
+			onKeyDown: rowKeyHandler<HTMLDivElement>({
+				onActivate: (event) => { onSelect(commit.hash, event.key === 'Enter' && (event.ctrlKey || event.metaKey)); },
+				onContextMenu: isUncommitted ? undefined : handleContextMenu,
+			}),
 			// 贮藏行与未提交行没有浮动卡片，不必预取统计与完整信息。
 			onPointerEnter: () => { if (!isUncommitted && stashSelector === null) onHover?.(commit.hash); },
 			onPointerLeave: () => { if (!isUncommitted && stashSelector === null) onHover?.(null); },

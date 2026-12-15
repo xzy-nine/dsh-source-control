@@ -48,8 +48,8 @@
 
 ```sh
 pnpm run test:docs
-pnpm run verify-all
-pnpm run verify-all
+pnpm run test:docs
+pnpm run test:docs
 pnpm run lint
 git diff --check
 ```

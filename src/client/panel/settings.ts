@@ -24,6 +24,7 @@ import { IssueLinkingForm, UserDetailsForm } from './settings-details.ts';
 import type { SettingsTab, UserDetails } from './settings-types.ts';
 import css from '../css/settings.module.css';
 import { t } from '../i18n.ts';
+import { useModalFocus } from '../ui/modal-focus.ts';
 
 export { ORDERING, DATE_FORMAT_TYPE, REMOTE_PROTOCOLS, defaultSettings, loadSettings, saveSettings, formatDate } from './settings-model.ts';
 
@@ -110,6 +111,7 @@ export function SettingsPanel({
 }: SettingsPanelProps): React.ReactElement | null {
 	const [tab, setTab] = React.useState<SettingsTab>(initialTab);
 	const bodyRef = React.useRef<HTMLDivElement | null>(null);
+	const dialogRef = useModalFocus<HTMLDivElement>(open, onClose);
 	// 外部指定页签时跟随：面板打开前先设好目标页签，打开即落位。
 	React.useEffect(() => { if (open) setTab(initialTab); }, [open, initialTab]);
 	/*
@@ -125,7 +127,7 @@ export function SettingsPanel({
 	}, [open, scrollTo, scrollSerial, tab]);
 	if (!open) return null;
 	const patch = (partial: Partial<Settings>): void => { onChange({ ...settings, ...partial }); };
-	const userSection = (scope: SettingsTab): React.ReactElement => React.createElement(Section, { title: 'User Details' },
+	const userSection = (scope: SettingsTab): React.ReactElement => React.createElement(Section, { title: t('用户详情') },
 		React.createElement(UserDetailsForm, {
 			userDetails,
 			onEdit: onEditUserDetails,
@@ -134,7 +136,7 @@ export function SettingsPanel({
 		}),
 	);
 	const generalSections = [
-		React.createElement(Section, { title: 'General', key: 'general' },
+		React.createElement(Section, { title: t('常规'), key: 'general' },
 			React.createElement(SelectRow, {
 				label: t('提交排序'),
 				options: ORDERING.map((option) => ({ value: option.value, label: option.label, title: option.title })),
@@ -183,7 +185,7 @@ export function SettingsPanel({
 			}),
 			toggleRow(t("加载仓库后滚动到 HEAD"), settings.onRepoLoadScrollToHead, (onRepoLoadScrollToHead) => { patch({ onRepoLoadScrollToHead }); }),
 		),
-		React.createElement(Section, { title: 'Issue Linking', key: 'issue' },
+		React.createElement(Section, { title: t('问题关联'), key: 'issue' },
 			React.createElement(IssueLinkingForm, {
 				config: settings.issueLinkingConfig,
 				onChange: (issueLinkingConfig) => { patch({ issueLinkingConfig }); },
@@ -201,7 +203,7 @@ export function SettingsPanel({
 	];
 	const repoSections = [
 		userSection('repo'),
-		React.createElement(Section, { title: 'Remote Configuration', key: 'remote' },
+		React.createElement(Section, { title: t('远程配置'), key: 'remote' },
 			React.createElement(RemoteConfigSection, {
 				remotes,
 				onDeleteRemote,
@@ -223,7 +225,7 @@ export function SettingsPanel({
 		React.createElement('div', { className: css.settingsBackdrop, onClick: onClose }),
 		React.createElement(
 			'div',
-			{ className: css.settings, role: 'dialog', 'aria-label': t('源代码管理设置') },
+			{ className: css.settings, role: 'dialog', 'aria-modal': 'true', 'aria-label': t('源代码管理设置'), tabIndex: -1, ref: dialogRef },
 			React.createElement('div', { className: css.settingsHead },
 				t('设置'),
 				React.createElement(Button, {

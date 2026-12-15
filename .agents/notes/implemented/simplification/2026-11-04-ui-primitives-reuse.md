@@ -44,9 +44,9 @@ Status: implemented
 
 新增 `src/shared/lru-map.ts`（`LruMap` + `CacheLimit` + `TRIM_RATIO = 0.75`），宿主 `host-cache.ts` / `repo-facts.ts` 与客户端 `client/shared/cache.ts` 共用同一份容量与淘汰顺序；`putCached` / `getCached` 去掉 `limit` 形参，TTL 包装仍留 `host-cache`。
 
-### 浏览器存储的两个例外显式标注
+### 浏览器存储的遗留数据
 
-`api/state.ts` 的旧键迁移与 `panel/storage.ts` 的会话级草稿各自标注为"浏览器不持久化"的唯一例外。草稿放在 `sessionStorage`（`ggg-commit-msg:<仓库根>`）是期望行为：草稿是瞬时意图，随标签页消失即用户放弃这次提交。
+提交草稿已迁入宿主 storage domain，浏览器存储只作为遗留数据的迁移来源，见[提交草稿迁入宿主并明确失败与资源的归属](../architecture/2026-12-15-host-persisted-drafts-and-failure-ownership.md)。
 
 ### 删除手写类型声明
 
@@ -62,7 +62,7 @@ Status: implemented
 
 **三处缓存各自保留容量逻辑。** 否决：同一语义三份实现，容量与淘汰时机必然漂移；抽取到 `lru-map.ts` 后调用点只声明容量。
 
-**把提交草稿搬进宿主持久化。** 否决：搬进宿主后关掉的标签页会在下次启动时冒出半截提交信息，是噪声不是便利；`git commit` 本身没有草稿概念（`COMMIT_EDITMSG` 会被下次提交覆盖）。
+**把提交草稿搬进宿主持久化。** 当时的否决理由与现行选择相反，现已改按[提交草稿迁入宿主并明确失败与资源的归属](../architecture/2026-12-15-host-persisted-drafts-and-failure-ownership.md)执行：草稿需要跨标签页与重启保留。
 
 ## Consequences
 

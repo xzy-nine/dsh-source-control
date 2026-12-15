@@ -433,3 +433,62 @@ test('readDraft / clearDraft：按归一化键读写', async () => {
 	mod.clearDraft('E:/GitHubCode/repo');
 	assert.equal(mod.readDraft('e:/githubcode/repo'), null);
 });
+
+test('writeDraft：ifAbsent 不覆盖已有草稿，普通写入允许覆盖', async () => {
+	const { mod } = await freshState();
+	mod.resetStateCache();
+	const stored = { writtenAt: 1, settings: null, layout: null, refFilters: {}, workspaces: {}, drafts: null };
+	const fakeDomain = { open: async () => ({ global: { get: () => stored, set: async () => {} } }) };
+	await mod.openStateStore(fakeDomain);
+	await mod.writeDraft('E:/GitHubCode/repo', 'first');
+	await mod.writeDraft('E:/GitHubCode/repo', 'migrated', true);
+	assert.equal(mod.readDraft('E:/GitHubCode/repo'), 'first', '已有草稿不被迁移覆盖');
+	await mod.writeDraft('E:/GitHubCode/repo', 'edited');
+	assert.equal(mod.readDraft('E:/GitHubCode/repo'), 'edited', '普通写入允许覆盖');
+});
+
+test('flushState / writeLayout：写入串行落盘并报告本次失败', async () => {
+	const { mod } = await freshState();
+	mod.resetStateCache();
+	const stored = { writtenAt: 1, settings: null, layout: null, refFilters: {}, workspaces: {}, drafts: null };
+	const events = [];
+	const saved = [];
+	let call = 0;
+	let releaseFirst;
+	const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+	const fakeDomain = {
+		open: async () => ({
+			global: {
+				get: () => stored,
+				set: async (value) => {
+					const index = ++call;
+					events.push(`start:${index}`);
+					if (index === 1) {
+						await firstGate;
+						events.push('fail:1');
+						throw new Error('disk full');
+					}
+					saved.push(value);
+					events.push(`end:${index}`);
+				},
+			},
+		}),
+	};
+	await mod.openStateStore(fakeDomain);
+	const firstWrite = mod.writeSettings({ n: 1 });
+	const layoutWrite = mod.writeLayout({ repoOpen: false, graphOpen: true, graphHeight: 123, repoHeight: 45 });
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.deepEqual(events, ['start:1'], '第一次写入未完成时第二次 set 尚未开始');
+	releaseFirst();
+	const firstFailure = await firstWrite;
+	assert.match(firstFailure ?? '', /disk full/);
+	assert.equal(await layoutWrite, null);
+	await mod.flushState();
+	assert.deepEqual(events, ['start:1', 'fail:1', 'start:2', 'end:2'], '第一次结束后队列继续执行第二次写入');
+	assert.equal(saved.length, 1);
+	assert.deepEqual(saved[0].settings, { n: 1 });
+	assert.equal(saved[0].layout.graphHeight, 123);
+	const snapshot = mod.readSnapshot();
+	assert.equal(snapshot.layout.graphHeight, 123);
+	assert.deepEqual(snapshot.settings, { n: 1 });
+});

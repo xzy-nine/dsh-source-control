@@ -199,10 +199,11 @@ export function installHostCapabilities(fs: FsLike | undefined, subprocess: Subp
 	logDebug('runtime', '宿主能力：ctx.fs 与 ctx.subprocess 均已装载');
 }
 
-/** 清掉已装载的能力；测试用。 */
+/** 清掉已装载的能力；插件卸载与测试用。 */
 export function resetHostCapabilities(): void {
 	installedFs = undefined;
 	installedSubprocess = undefined;
+	cancellable.clear();
 }
 
 /**
@@ -273,6 +274,7 @@ export function terminateAllChildren(): void {
 	liveHandles.clear();
 	runningByCommand.clear();
 	runningStartTimes.clear();
+	cancellable.clear();
 }
 
 /**

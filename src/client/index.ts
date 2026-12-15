@@ -446,6 +446,8 @@ function GitDiffTab(props) {
 	 * 合并编辑器一致，也避免标记被人手工改过之后整份视图失真。
 	 */
 	const [mergePayload, setMergePayload] = React.useState<MergeContentsPayload | null>(null);
+	const [mergeError, setMergeError] = React.useState<string | null>(null);
+	const mergeRequestRef = React.useRef(0);
 	const [choices, setChoices] = React.useState<ReadonlyMap<number, MergeChoice>>(new Map());
 	const [mergeBusy, setMergeBusy] = React.useState(false);
 	const analysis = React.useMemo(
@@ -456,14 +458,32 @@ function GitDiffTab(props) {
 	);
 	const loadMerge = React.useCallback(() => {
 		if (typeof gitCwd !== 'string' || currentPath === '') return;
+		const request = mergeRequestRef.current + 1;
+		mergeRequestRef.current = request;
+		setMergeError(null);
 		loadMergeContents(gitCwd, currentPath)
-			.then((payload) => { setMergePayload(payload); })
-			.catch(() => { setMergePayload(null); });
+			.then((payload) => {
+				if (mergeRequestRef.current !== request) return;
+				setMergePayload(payload);
+				setMergeError(null);
+			})
+			.catch((error: unknown) => {
+				if (mergeRequestRef.current !== request) return;
+				setMergePayload(null);
+				setMergeError(errorText(error));
+			});
 	}, [gitCwd, currentPath]);
 	React.useEffect(() => {
-		if (diffData === null || !diffData.conflict) { setMergePayload(null); setChoices(new Map()); return; }
+		if (diffData === null || !diffData.conflict) {
+			mergeRequestRef.current += 1;
+			setMergePayload(null);
+			setMergeError(null);
+			setChoices(new Map());
+			return undefined;
+		}
 		setChoices(new Map());
 		loadMerge();
+		return () => { mergeRequestRef.current += 1; };
 	}, [diffData, loadMerge]);
 	/**
 	 * 选择一处区间的取舍：只更新本地选择表，写回由提交时统一做。
@@ -741,6 +761,11 @@ function GitDiffTab(props) {
 		 */
 		if (diffData.conflict) {
 			if (analysis === null) {
+				if (mergeError !== null) {
+					return React.createElement('div', { className: css.status, role: 'alert' },
+						React.createElement('span', null, t('无法读取三方内容：{__p0__}', { __p0__: mergeError })),
+						React.createElement('button', { type: 'button', className: css.tool, onClick: loadMerge }, t("重试")));
+				}
 				return React.createElement('p', { className: css.status, role: 'status' }, t("正在读取三方内容…"));
 			}
 			const conflicting = analysis.ranges.filter((range) => range.conflicting).length;
@@ -830,7 +855,7 @@ function GitDiffTab(props) {
 							'aria-label': t(staged ? "取消暂存全部块" : "暂存全部块"),
 							'data-sc-hunk': 'all', 'data-sc-hunk-action': staged ? 'unstage' : 'stage',
 							onClick: () => { handleApplyHunk([]); },
-						}, 'All'))),
+						}, t('全部')))),
 			React.createElement('span', { className: css.tools },
 
 				hunks.length > 0 && React.createElement(React.Fragment, null,
@@ -917,7 +942,7 @@ function GitDiffTitle(props) {
 	const parsed = parseGitDiffAddress(address);
 	// 页标题给比较作用域（跟随本页实际显示的一侧）；文件名在正文首行单独给出。
 	const scope = parsed === null ? null : titleScopeOf(address, parsed.scope);
-	const name = scope !== null ? gitDiffTitle(scope) : 'Diff';
+	const name = scope !== null ? gitDiffTitle(scope) : t('差异');
 	// 图标取本页当前显示的文件：它在导航参数里，与地址里的作用域分开携带。
 	const params = tabInfo?.tab?.navigation?.params;
 	const path = typeof params?.path === 'string' && params.path !== '' ? params.path : (parsed?.legacyPath ?? '');
@@ -1179,7 +1204,7 @@ export function apply(ctx) {
 			patterns: ['dsh-resource://git-diff/**'],
 			title: (address) => {
 				const parsed = parseGitDiffAddress(address);
-				if (parsed === null) return 'Diff';
+				if (parsed === null) return t('差异');
 				// 与标题组件同一判据：本页可能已切到对侧内容。
 				return gitDiffTitle(titleScopeOf(address, parsed.scope));
 			},

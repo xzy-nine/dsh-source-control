@@ -132,6 +132,14 @@ function CommitBoxView({
 	const merging = operation === 'merge';
 	/** AI 生成设置菜单的展开状态；两项都跳到全局设置里的同一分区。 */
 	const [aiMenuOpen, setAiMenuOpen] = React.useState(false);
+	/** 供读屏播报的 AI 生成状态；区域常驻，只更新文本。 */
+	const [aiStatus, setAiStatus] = React.useState('');
+	const previousAiBusy = React.useRef(false);
+	React.useEffect(() => {
+		if (aiBusy) setAiStatus(t('AI 正在生成提交信息'));
+		else if (previousAiBusy.current) setAiStatus(t('AI 提交信息生成已结束'));
+		previousAiBusy.current = aiBusy;
+	}, [aiBusy]);
 	/*
 	 * 右侧动作组：贮藏固定在最右端，其余按出现顺序追加，不占固定位置。
 	 *
@@ -174,7 +182,10 @@ function CommitBoxView({
 	return React.createElement(
 		'div',
 		{ className: css.commitBox },
-		(aiBusy || anyBusy(busy) || phase === 'loading') && React.createElement('div', { className: css.aiLoadingBar }),
+			React.createElement('span', { className: css.srOnly, role: 'status', 'aria-live': 'polite' }, aiStatus),
+			(aiBusy || anyBusy(busy) || phase === 'loading') && React.createElement('div', {
+				className: css.aiLoadingBar, role: 'progressbar', 'aria-label': t('正在执行'),
+			}),
 		React.createElement('div', { className: css.commitInputWrap },
 			React.createElement('textarea', {
 				className: css.commitInput,

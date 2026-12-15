@@ -53,11 +53,12 @@ export function createRefreshScheduler(options: RefreshSchedulerOptions): Refres
 	let lastRefreshAt = 0;
 	let timer: number | null = null;
 	let running = false;
+	let pending = false;
 
 	/** 重载一次；面板忙时挂起到空闲，已在途时跳过。 */
 	const runRefresh = (): void => {
 		if (disposed || !options.canRefresh()) return;
-		if (running) return;
+		if (running) { pending = true; return; }
 		if (options.isBusy()) {
 			if (timer === null) timer = window.setTimeout(() => { timer = null; runRefresh(); }, BUSY_RETRY_MS);
 			return;
@@ -65,11 +66,19 @@ export function createRefreshScheduler(options: RefreshSchedulerOptions): Refres
 		running = true;
 		lastRefreshAt = Date.now();
 		options.beforeRefresh?.();
-		void options.refresh().catch(() => { /* 重载失败由面板自身提示 */ }).finally(() => { running = false; });
+		void options.refresh().catch(() => { /* 重载失败由面板自身提示 */ }).finally(() => {
+			running = false;
+			if (pending) {
+				pending = false;
+				scheduleRefresh();
+			}
+		});
 	};
 
 	/** 冷却满后再重载；冷却未满时挂起一次收尾。 */
 	const scheduleRefresh = (): void => {
+		if (disposed) return;
+		if (running) { pending = true; return; }
 		const wait = AUTO_REFRESH_COOLDOWN_MS - (Date.now() - lastRefreshAt);
 		if (wait > 0) {
 			if (timer === null) timer = window.setTimeout(() => { timer = null; runRefresh(); }, wait);
@@ -83,6 +92,7 @@ export function createRefreshScheduler(options: RefreshSchedulerOptions): Refres
 		scheduleRefresh,
 		dispose: () => {
 			disposed = true;
+			pending = false;
 			if (timer !== null) window.clearTimeout(timer);
 		},
 	};

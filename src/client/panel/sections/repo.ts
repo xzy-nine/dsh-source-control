@@ -62,6 +62,57 @@ function RepoSectionView({
 	onToggleSection, onOpenSettings, onOpenFeedback, onClone, cloneBusy, refreshing, onRescanTree,
 	onSelect, onToggle, onMoreActions, onBranchClick, onResizeStart,
 }: RepoSectionProps): React.ReactElement {
+	const treeRef = React.useRef<HTMLDivElement | null>(null);
+	const [focusedId, setFocusedId] = React.useState<string | null>(null);
+	const selectedVisible = selectedId !== null && visibleRows.some(({ node }) => node.id === selectedId);
+	const focusedVisible = focusedId !== null && visibleRows.some(({ node }) => node.id === focusedId);
+	const activeRowId = focusedVisible ? focusedId : (selectedVisible ? selectedId : visibleRows[0]?.node.id ?? null);
+	/** 把焦点移到树内指定序号的可见行。 */
+	const focusRowAt = (index: number): void => {
+		const rows = treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]');
+		rows?.[index]?.focus();
+	};
+	/** 树模式的方向键导航与单 Tab 停靠点配合。 */
+	const onTreeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+		const target = event.target as HTMLElement;
+		const row = target.closest<HTMLElement>('[role="treeitem"]');
+		if (row === null || row !== target) return;
+		const rows = Array.from(treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
+		const index = rows.indexOf(row);
+		if (index < 0 || index >= visibleRows.length) return;
+		const { node, depth } = visibleRows[index];
+		let handled = true;
+		switch (event.key) {
+			case 'ArrowDown':
+				if (index + 1 < rows.length) focusRowAt(index + 1);
+				break;
+			case 'ArrowUp':
+				if (index > 0) focusRowAt(index - 1);
+				break;
+			case 'Home':
+				focusRowAt(0);
+				break;
+			case 'End':
+				focusRowAt(rows.length - 1);
+				break;
+			case 'ArrowRight': {
+				if (node.children.length === 0) { handled = false; break; }
+				if (!expandedIds.has(node.id)) { onToggle(node); break; }
+				if (index + 1 < visibleRows.length && visibleRows[index + 1].depth > depth) focusRowAt(index + 1);
+				break;
+			}
+			case 'ArrowLeft': {
+				if (expandedIds.has(node.id) && node.children.length > 0) { onToggle(node); break; }
+				for (let parent = index - 1; parent >= 0; parent -= 1) {
+					if (visibleRows[parent].depth < depth) { focusRowAt(parent); break; }
+				}
+				break;
+			}
+			default:
+				handled = false;
+		}
+		if (handled) event.preventDefault();
+	};
 	/**
 	 * 标题栏动作区。
 	 *
@@ -92,7 +143,10 @@ function RepoSectionView({
 		}),
 		open && React.createElement(
 			'div',
-			{ className: css.repos, style: { maxHeight: height, overflowY: 'auto' } },
+			{
+				className: css.repos, role: 'tree', 'aria-label': t('存储库'), ref: treeRef, onKeyDown: onTreeKeyDown,
+				style: { maxHeight: height, overflowY: 'auto' },
+			},
 			treeStatus === 'loading' && React.createElement('div', { className: shared.hint }, t('正在发现仓库…')),
 			treeStatus !== 'loading' && visibleRows.length === 0
 				&& React.createElement('div', { className: shared.hint }, t('没有发现 git 仓库')),
@@ -108,6 +162,8 @@ function RepoSectionView({
 				onBranchClick,
 				loadedPath,
 				headHash,
+				tabIndex: node.id === activeRowId ? 0 : -1,
+				onFocus: () => { setFocusedId(node.id); },
 			})),
 		),
 		open && React.createElement('div', {

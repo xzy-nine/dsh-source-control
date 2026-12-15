@@ -65,6 +65,7 @@
     "locale/*.json",
     "README.md",
     "README.en.md",
+    "Docs",
     "LICENSE",
     "assets/panel-overview.svg"
   ],
@@ -110,7 +111,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.3 <0.3.1-0"
+    "dsh": ">=0.3.0-rc.2 <0.3.1-0"
   },
   "dependencies": {
     "@deepseek-ai/dsh-home-paths": "0.3.0-rc.1",
@@ -157,7 +158,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1 || ~4.0.5 || ~4.0.6-alpha.1 || ~4.0.6-alpha.2 || ~4.1.0",
-    "@deepseek-ai/dsh-client-store": ">=0.2.3-alpha.3 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.3 <0.3.1-0"
+    "@deepseek-ai/dsh-client-store": ">=0.3.0-rc.2 <0.3.1-0",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.2 <0.3.1-0"
   }
 }

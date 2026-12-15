@@ -41,7 +41,7 @@ dsh plugin --profile web add dsh-source-control
 
 ```sh
 pnpm install
-pnpm run verify-all  # 文档门禁
+pnpm run test:docs   # 文档门禁
 pnpm lint            # 静态检查
 pnpm test            # 构建、重复代码门禁与单元测试
 ```

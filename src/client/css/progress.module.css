@@ -1,0 +1,13 @@
+/*
+ * 不确定进度条。
+ */
+
+.bar{height:3px;width:100%;overflow:hidden;position:relative;border-radius:2px;background:var(--dsw-alias-interactive-bg-active)}
+
+.fill{display:block;height:100%;width:35%;border-radius:2px;background:var(--dsw-alias-brand-primary);animation:progressSlide 1.4s ease-in-out infinite}
+
+@keyframes progressSlide{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
+
+@media (prefers-reduced-motion: reduce){
+	.fill{width:100%;animation:none;opacity:0.6}
+}

@@ -151,8 +151,14 @@ export interface OverlaySlots {
  * @returns 撤销注册的函数。
  */
 export function installOverlay(slots: OverlaySlots): () => void {
-	return slots.inject('shell.overlay', () => slots.register(
+	state = { dialogs: [], toast: null };
+	const dispose = slots.inject('shell.overlay', () => slots.register(
 		{ name: 'shell.overlay', id: 'dsh-source-control.overlay', order: 100 },
 		OverlayHost,
 	));
+	return () => {
+		if (typeof dispose === 'function') dispose();
+		state = { dialogs: [], toast: null };
+		for (const listener of listeners.snapshot()) listener();
+	};
 }

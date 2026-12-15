@@ -121,7 +121,7 @@
 .changeBtn:hover{background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary)}
 
 /* 「插入对话引用」按钮用 @ 字形当图标：字形按行内文字排版，字号略小以与 14px 图标等高。 */
-.mentionBtn{font-family:var(--dsw-font-family-code,monospace);font-size:13px;font-weight:600;line-height:1}
+.mentionBtn{font-family:var(--ds-font-family-code, monospace);font-size:13px;font-weight:600;line-height:1}
 
 /* 文件状态字符与文件夹数量共用最右一列：定宽使两者左右边界都对齐。 */
 

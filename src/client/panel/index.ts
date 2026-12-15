@@ -28,7 +28,7 @@ import type { AutoFilterContext, RefFilter } from './refs.ts';
 import { openCommitMenu, openRefMenu } from './commit-menu.ts';
 import {
 	getRefFilters, migrateLegacyDrafts, primeStorage, setRefFilters,
-	storageReady as storagePrimed,
+	registerStorageFailureReporter, storageReady as storagePrimed,
 } from './storage.ts';
 import { logClient, migrateLegacyState } from '../api/index.ts';
 import { useAutoFetch } from './use-auto-fetch.ts';
@@ -158,8 +158,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		const cancelled = { current: false };
 		void (async () => {
 			// 先迁移浏览器里的旧数据，再预取：顺序反了会把旧值当成已迁移。
-			// 草稿是会话级数据，不经过宿主迁移，也不受宿主迁移标记约束。
-			migrateLegacyDrafts();
+			await migrateLegacyDrafts(cwd);
 			await migrateLegacyState(cwd);
 			await primeStorage(cwd);
 			if (cancelled.current) return;
@@ -528,6 +527,12 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	const notify = React.useCallback((message: string): Promise<void> => {
 		void showError(message);
 		return Promise.resolve();
+	}, []);
+
+	React.useEffect(() => {
+		return registerStorageFailureReporter((reason) => {
+			void showError(t('状态未能保存到宿主：{__p0__}', { __p0__: reason }));
+		});
 	}, []);
 
 	/** 结果告知：动作已完成的结论与需要用户继续处理的状态，顶部轻量提示，不打断操作。 */

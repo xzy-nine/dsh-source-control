@@ -27,37 +27,13 @@ export function Section({ title, anchor, children }: {
 	);
 }
 
-/**
- * 一个开关行。
- *
- * Checkbox 自身携带文案且根元素是 `<label>`，因此这里用 `div` 作行容器、不另加文案节点：
- * 再套一层 `<label>` 会形成嵌套，重复显示文案并让点击行为异常。
- *
- * @param props.label - 文案。
- * @param props.checked - 状态。
- * @param props.onChange - 变更回调。
- * @returns 行元素。
- */
+/** 一个开关行；Checkbox 自带标签与文案，行容器不嵌套 label。 */
 export function ToggleRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (next: boolean) => void }): React.ReactElement {
-	return React.createElement(
-		'div',
-		{ className: cx(css.setRow, css.setRowInline) },
-		React.createElement(Checkbox, { checked, onChange, label }),
-	);
+	const checkbox = React.createElement(Checkbox, { checked, onChange, label });
+	return React.createElement('div', { className: cx(css.setRow, css.setRowInline) }, checkbox);
 }
 
-/**
- * 一个整数输入行。
- *
- * 输入期间保留草稿文本，失焦时收拢到区间并写回；非法输入回退到当前值。
- *
- * @param props.label - 文案。
- * @param props.value - 当前值。
- * @param props.min - 允许的最小值。
- * @param props.max - 允许的最大值。
- * @param props.onChange - 写回回调。
- * @returns 行元素。
- */
+/** 整数输入行：失焦时收拢到区间并写回；非法输入回退到当前值。 */
 export function NumberRow({ label, value, min, max, onChange }: {
 	label: string;
 	value: number;

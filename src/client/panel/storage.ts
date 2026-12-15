@@ -1,26 +1,21 @@
 /**
  * 客户端存储：宿主侧类型化持久化 + 内存缓存，以及会话级存储。
  *
- * 两级存储：
- * - 宿主持久化：数据落在宿主（`$DSH_HOME/dsh-source-control/`），按类型分区。本模块只在首屏预取
- *   一次快照，之后读走内存缓存；写更新缓存并异步落盘。类型化读写用 getSettings/setSettings、
- *   getLayout/setLayout、getRefFilters/setRefFilters、getWorkspace/setWorkspace。
- * - 会话级：提交草稿落在浏览器 sessionStorage，直读直写，不经宿主也不进内存缓存。读写用
- *   {@link loadSessionValue} / {@link saveSessionValue} / {@link clearSessionValue}。
- *
- * 会话级存储是「浏览器不持久化」这条规则**唯一**的例外：草稿随标签页消失正是期望行为，搬进
- * 宿主会让已关闭标签页的半截提交信息在下次启动时出现。除本模块与 `api/state.ts` 的遗留键迁移外，
- * 其它模块不直接访问浏览器存储。
+ * 宿主持久化：数据落在宿主的 storage domain，按类型分区。本模块只在首屏预取一次快照，之后读走
+ * 内存缓存；写更新缓存并异步落盘。类型化读写用 getSettings/setSettings、getLayout/setLayout、
+ * getRefFilters/setRefFilters、getWorkspace/setWorkspace；提交草稿经 {@link scheduleDraftSave}
+ * 与 {@link flushDraftSave} 按仓库写入宿主。浏览器存储只作为遗留数据的迁移来源。
  *
  * 预取是异步的，而 `useState(() => get…())` 在挂载时同步执行，因此首次渲染读到的是回退值，
  * 且 useState 的初始值不会随预取完成而重算。调用方须在预取完成后把状态重新按真实值初始化。
  *
- * 本模块是客户端唯一的存储出口，其它模块不直接访问 sessionStorage。
+ * 本模块是客户端唯一的存储出口。
  */
 import { normalizePath } from '../shared/path-key.ts';
+import { errorText } from '../../shared/error-text.ts';
 import { storageKeys } from '../shared/storage-keys.ts';
 import {
-	EMPTY_SNAPSHOT, readState, writeLayout, writeRefFilters, writeWorkspace, writeSettings,
+	EMPTY_SNAPSHOT, readState, writeDraft as writeDraftToHost, writeLayout, writeRefFilters, writeWorkspace, writeSettings,
 	type PanelLayoutSnapshot, type StateSnapshot,
 } from '../api/index.ts';
 
@@ -45,6 +40,86 @@ const readyListeners = new Set<() => void>();
  * 因此先记下来，路径确定后一并补写。
  */
 const pendingWrites: Array<() => void> = [];
+
+/** 持久化失败上报回调；由面板挂载时注册。 */
+type StorageFailureReporter = (reason: string) => void;
+const failureReporters: StorageFailureReporter[] = [];
+let pendingFailure: string | null = null;
+let failureNotified = false;
+let notifiedReporter: StorageFailureReporter | null = null;
+
+/** 当前接收失败提示的报告器：最近注册的仍存活实例。 */
+function activeFailureReporter(): StorageFailureReporter | undefined {
+	return failureReporters.length > 0 ? failureReporters[failureReporters.length - 1] : undefined;
+}
+
+/** 把待展示的失败交给当前报告器。 */
+function deliverPendingFailure(): void {
+	if (pendingFailure === null || failureNotified) return;
+	const reporter = activeFailureReporter();
+	if (reporter === undefined) return;
+	failureNotified = true;
+	notifiedReporter = reporter;
+	const reason = pendingFailure;
+	pendingFailure = null;
+	reporter(reason);
+}
+
+/**
+ * 注册宿主状态写入失败的上报函数；卸载时调用返回的清理函数，只移除自身。
+ *
+ * @param reporter - 接收失败原因的上报函数。
+ * @returns 注销该报告器的函数。
+ */
+export function registerStorageFailureReporter(reporter: StorageFailureReporter): () => void {
+	failureReporters.push(reporter);
+	deliverPendingFailure();
+	return () => {
+		const index = failureReporters.indexOf(reporter);
+		if (index !== -1) failureReporters.splice(index, 1);
+		if (notifiedReporter === reporter) {
+			notifiedReporter = null;
+			failureNotified = false;
+		}
+	};
+}
+
+/**
+ * 报告一次宿主状态写入失败；同一失败在成功写入前只上报一次。
+ *
+ * 没有已注册的报告器时保留待展示错误，报告器注册时再展示。
+ *
+ * @param error - 写入抛出的值。
+ * @returns 无。
+ */
+export function reportStorageWriteFailure(error: unknown): void {
+	pendingFailure = errorText(error);
+	deliverPendingFailure();
+}
+
+/**
+ * 记录一次成功写入：清掉待展示失败，后续失败重新上报。
+ *
+ * @returns 无。
+ */
+export function markStorageWriteSucceeded(): void {
+	failureNotified = false;
+	notifiedReporter = null;
+	pendingFailure = null;
+}
+
+/**
+ * 等待一次写入落定：成功时恢复失败上报，失败时经 {@link reportStorageWriteFailure} 上报。
+ *
+ * @param write - 写入 Promise。
+ * @returns 无。
+ */
+export function settleStorageWrite(write: Promise<void>): void {
+	void write.then(
+		() => { markStorageWriteSucceeded(); },
+		(error: unknown) => { reportStorageWriteFailure(error); },
+	);
+}
 
 /**
  * 首次预取宿主状态快照到内存缓存。
@@ -108,10 +183,13 @@ function dispatch(mutateCache: () => void, flush: (cwd: string) => Promise<void>
 	mutateCache();
 	const cwd = currentCwd;
 	if (cwd === null) {
-		pendingWrites.push(() => { const c = currentCwd; if (c !== null) void flush(c).catch(() => { /* 落盘失败时保留内存态 */ }); });
+		pendingWrites.push(() => {
+			const c = currentCwd;
+			if (c !== null) settleStorageWrite(flush(c));
+		});
 		return;
 	}
-	void flush(cwd).catch(() => { /* 落盘失败时保留内存态 */ });
+	settleStorageWrite(flush(cwd));
 }
 
 /**
@@ -218,11 +296,27 @@ export function resetStorageCache(): void {
 	priming = null;
 }
 
-/** 提交信息草稿的键前缀。 */
+/** 浏览器遗留草稿的键前缀；`localStorage` 与 `sessionStorage` 共用。 */
 const DRAFT_KEY_PREFIX = 'ggg-commit-msg:';
 
+/** 草稿写入防抖延迟（毫秒）。 */
+const DRAFT_SAVE_DELAY_MS = 250;
+
+/** 等待写入的草稿。 */
+interface PendingDraftSave {
+	readonly timer: ReturnType<typeof setTimeout>;
+	readonly cwd: string;
+	readonly draft: string;
+}
+
+/** 按仓库根路径挂起的草稿写入。 */
+const pendingDraftSaves = new Map<string, PendingDraftSave>();
+
+/** 在途的浏览器遗留草稿迁移；提交框读取草稿前等待它完成。 */
+let pendingDraftMigration: Promise<void> | null = null;
+
 /**
- * 按仓库根路径构造提交信息草稿的会话键。
+ * 按仓库根路径构造遗留草稿键。
  *
  * @param repoPath - 仓库根绝对路径。
  * @returns 键 `ggg-commit-msg:<repoPath>`。
@@ -232,7 +326,7 @@ export function draftKeyOf(repoPath: string): string {
 }
 
 /**
- * 判断一个键是否为提交信息草稿的会话键。
+ * 判断一个键是否为遗留草稿键。
  *
  * @param key - 存储键。
  * @returns 是草稿键时为 true。
@@ -242,123 +336,147 @@ function isDraftKey(key: string): boolean {
 }
 
 /**
- * 枚举一个 store 里的全部键。
+ * 立即把草稿写入宿主；失败按持久化失败上报。
  *
- * @param store - localStorage 或 sessionStorage。
- * @returns 键列表。
+ * @param cwd - 会话工作区路径。
+ * @param repoPath - 仓库根路径。
+ * @param draft - 草稿文本；空串表示清除。
+ * @returns 无。
  */
-function storeKeys(store: Storage): string[] {
-	return storageKeys(store);
+function writeDraftNow(cwd: string, repoPath: string, draft: string): void {
+	settleStorageWrite(writeDraftToHost(cwd, repoPath, draft));
 }
 
 /**
- * 把 localStorage / sessionStorage 里的提交信息草稿转入会话存储。
+ * 取出并取消某个仓库挂起的草稿写入。
  *
- * 草稿键为 `ggg-commit-msg:<仓库根绝对路径>`，转入目标即 sessionStorage 的同名键：
- * 来源已是 sessionStorage 时等同保留。会话键是转入目标，不删除；只在会话键有值后清掉
- * localStorage 里的同名残留。不写宿主。sessionStorage 不可用时草稿留在原处，下次进入重试。
+ * @param repoPath - 仓库根路径。
+ * @returns 挂起的写入；没有时为 undefined。
+ */
+function takePendingDraft(repoPath: string): PendingDraftSave | undefined {
+	const pending = pendingDraftSaves.get(repoPath);
+	if (pending === undefined) return undefined;
+	clearTimeout(pending.timer);
+	pendingDraftSaves.delete(repoPath);
+	return pending;
+}
+
+/**
+ * 把取出的挂起草稿立即写入宿主。
  *
+ * @param repoPath - 仓库根路径。
+ * @param pending - 挂起的写入。
  * @returns 无。
  */
-export function migrateLegacyDrafts(): void {
-	const store = sessionStore();
-	if (store === null) return;
-	const local = typeof localStorage === 'undefined' ? null : localStorage;
-	const drafts: Array<[string, string]> = [];
-	try {
-		for (const source of local === null ? [store] : [local, store]) {
-			for (const key of storeKeys(source)) {
-				if (!isDraftKey(key)) continue;
-				const raw = source.getItem(key);
-				if (raw === null) continue;
-				drafts.push([key, raw]);
+function flushPendingDraft(repoPath: string, pending: PendingDraftSave): void {
+	writeDraftNow(pending.cwd, repoPath, pending.draft);
+}
+
+/**
+ * 安排一次草稿写入；同一仓库的连续输入合并为最后一次。
+ *
+ * @param cwd - 会话工作区路径。
+ * @param repoPath - 仓库根路径。
+ * @param draft - 草稿文本；空串表示清除。
+ * @returns 无。
+ */
+export function scheduleDraftSave(cwd: string, repoPath: string, draft: string): void {
+	if (repoPath === '') return;
+	const existing = pendingDraftSaves.get(repoPath);
+	if (existing !== undefined) clearTimeout(existing.timer);
+	const timer = setTimeout(() => {
+		const pending = takePendingDraft(repoPath);
+		if (pending === undefined) return;
+		flushPendingDraft(repoPath, pending);
+	}, DRAFT_SAVE_DELAY_MS);
+	pendingDraftSaves.set(repoPath, { timer, cwd, draft });
+}
+
+/**
+ * 立即写入某个仓库挂起的草稿。
+ *
+ * @param repoPath - 仓库根路径。
+ * @returns 无。
+ */
+export function flushDraftSave(repoPath: string): void {
+	const pending = takePendingDraft(repoPath);
+	if (pending !== undefined) flushPendingDraft(repoPath, pending);
+}
+
+/**
+ * 清除某个仓库的草稿与挂起写入。
+ *
+ * @param cwd - 会话工作区路径。
+ * @param repoPath - 仓库根路径。
+ * @returns 无。
+ */
+export function clearDraftSave(cwd: string, repoPath: string): void {
+	takePendingDraft(repoPath);
+	writeDraftNow(cwd, repoPath, '');
+}
+
+/**
+ * 把浏览器里的遗留提交信息草稿转入宿主并按仓库路径清除浏览器键。
+ *
+ * 键为 `ggg-commit-msg:<仓库根绝对路径>`，值按 JSON 字符串解析，解析失败时按原文写入。
+ * 宿主按「目标不存在时迁入」写入；宿主写入失败时保留浏览器键，下次进入重试。
+ *
+ * @param cwd - 会话工作区路径。
+ * @returns 无。
+ */
+export async function migrateLegacyDrafts(cwd: string): Promise<void> {
+	if (pendingDraftMigration !== null) return pendingDraftMigration;
+	const run = migrateLegacyDraftsRun(cwd);
+	pendingDraftMigration = run;
+	void run.finally(() => {
+		if (pendingDraftMigration === run) pendingDraftMigration = null;
+	}).catch(() => { /* 迁移自身已逐键上报失败 */ });
+	return run;
+}
+
+/**
+ * 等待在途的浏览器遗留草稿迁移完成；没有迁移时立即完成。
+ *
+ * @returns 迁移结束。
+ */
+export function whenLegacyDraftsMigrated(): Promise<void> {
+	return pendingDraftMigration ?? Promise.resolve();
+}
+
+/**
+ * 执行一次浏览器遗留草稿迁移。
+ *
+ * @param cwd - 会话工作区路径。
+ * @returns 无。
+ */
+async function migrateLegacyDraftsRun(cwd: string): Promise<void> {
+	const stores: Storage[] = [];
+	try { if (typeof localStorage !== 'undefined') stores.push(localStorage); } catch { /* 浏览器存储不可用 */ }
+	try { if (typeof sessionStorage !== 'undefined') stores.push(sessionStorage); } catch { /* 浏览器存储不可用 */ }
+	for (const store of stores) {
+		let keys: string[] = [];
+		try { keys = storageKeys(store); } catch { continue; }
+		for (const key of keys) {
+			if (!isDraftKey(key)) continue;
+			let raw: string | null = null;
+			try { raw = store.getItem(key); } catch { continue; }
+			if (raw === null) continue;
+			let draft = raw;
+			try {
+				const parsed = JSON.parse(raw) as unknown;
+				if (typeof parsed === 'string') draft = parsed;
+			} catch {
+				/* 原文写入 */
+			}
+			const repoPath = key.slice(DRAFT_KEY_PREFIX.length);
+			if (repoPath === '') continue;
+			try {
+				await writeDraftToHost(cwd, repoPath, draft, true);
+				markStorageWriteSucceeded();
+				try { store.removeItem(key); } catch { /* 删除失败时保留键 */ }
+			} catch (error) {
+				reportStorageWriteFailure(error);
 			}
 		}
-	} catch {
-		/* 枚举失败时保留原键，下次进入重试 */
-	}
-	for (const [key, raw] of drafts) {
-		try {
-			if (store.getItem(key) === null) store.setItem(key, raw);
-		} catch {
-			/* 转入失败时保留原键，下次进入重试 */
-		}
-	}
-	try {
-		for (const [key] of drafts) {
-			// 会话键已有值才清 localStorage 拆留；会话键本身是转入目标，不删除。
-			if (store.getItem(key) !== null) local?.removeItem(key);
-		}
-	} catch {
-		/* 清理失败时保留遗留键，下次进入时重试 */
-	}
-}
-
-/**
- * 取 sessionStorage；不存在时返回 null。
- *
- * @returns sessionStorage 或 null。
- */
-function sessionStore(): Storage | null {
-	return typeof sessionStorage === 'undefined' ? null : sessionStorage;
-}
-
-/**
- * 读取会话级存储的一个键。
- *
- * sessionStorage 不存在、访问抛错或值不是合法 JSON 时一律给回退值。
- *
- * 只接受解析结果为字符串的值：会话级状态只有草稿，非字符串值（如数字）一律回退。
- *
- * @param key - 键。
- * @param fallback - 回退值。
- * @returns 值或回退值。
- */
-export function loadSessionValue<T>(key: string, fallback: T): T {
-	try {
-		const store = sessionStore();
-		if (store === null) return fallback;
-		const raw = store.getItem(key);
-		if (raw === null) return fallback;
-		const parsed = JSON.parse(raw) as unknown;
-		return typeof parsed === 'string' ? parsed as T : fallback;
-	} catch {
-		return fallback;
-	}
-}
-
-/**
- * 写入会话级存储的一个键。
- *
- * 值为 null / undefined 时删除该键；sessionStorage 不存在或访问抛错时静默。
- *
- * @param key - 键。
- * @param value - 值。
- * @returns 无。
- */
-export function saveSessionValue(key: string, value: unknown): void {
-	try {
-		const store = sessionStore();
-		if (store === null) return;
-		if (value === null || value === undefined) store.removeItem(key);
-		else store.setItem(key, JSON.stringify(value));
-	} catch {
-		/* 会话存储不可用时静默 */
-	}
-}
-
-/**
- * 删除会话级存储的一个键。
- *
- * sessionStorage 不存在或访问抛错时静默。
- *
- * @param key - 键。
- * @returns 无。
- */
-export function clearSessionValue(key: string): void {
-	try {
-		sessionStore()?.removeItem(key);
-	} catch {
-		/* 会话存储不可用时静默 */
 	}
 }

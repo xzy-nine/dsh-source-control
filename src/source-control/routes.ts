@@ -21,7 +21,7 @@ import { buildCommitRequest, droppedNotice } from './ai-commit-request.js';
 import { badRequestPayload, coalesceKeyOf } from './api/http.js';
 import type { AiCommitFrame, AiCommitGenerateRequest, AiModelsResult } from '../remote-types.js';
 import { COALESCE_TIMEOUT_MS, waitCoalesced } from './api/coalesce.js';
-import { broadcastRepositoryTree, broadcastRepositoryWrite, handleEvents, setEventStreamPolicy } from './api/events.js';
+import { broadcastRepositoryTree, broadcastRepositoryWrite, closeEventStreams, handleEvents, setEventStreamPolicy } from './api/events.js';
 import { setDiscoverMaxDepth } from './api/defaults.js';
 import type { AiCommitDeps } from './ai-deps.js';
 import type { ApiContext } from './api/context.js';
@@ -533,6 +533,7 @@ export function registerGgRoutes(connection: GgRouteContext, ctx?: ToolEventsLik
 		broadcastRepositoryWrite(repo);
 	}));
 	disposers.push(closeRepositoryWatchers);
+	disposers.push(closeEventStreams);
 	logInfo('source-control', '仓库监视已登记，正在注册事件流与命令路由');
 
 	// 事件流（GET）：面板据此即时反映别处的写操作。

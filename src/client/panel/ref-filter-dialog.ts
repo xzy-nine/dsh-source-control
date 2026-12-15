@@ -12,6 +12,7 @@ import css from '../css/ref-filter-dialog.module.css';
 import { cx } from '../css/cx.ts';
 import { t } from '../i18n.ts';
 import { REF_KIND_LABEL } from '../api/index.ts';
+import { useModalFocus } from '../ui/modal-focus.ts';
 
 /**
  * 一条快捷选项：勾选框 + 名称 + 说明。
@@ -51,13 +52,17 @@ export interface RefFilterDialogProps {
  * @returns 弹窗元素。
  */
 export function RefFilterDialog({ refs, selected, search, onSearch, onToggle, onSelectAll, allChecked, autoChecked, onToggleAuto, onClose }: RefFilterDialogProps): React.ReactElement {
+	const dialogRef = useModalFocus<HTMLDivElement>(true, onClose);
 	const filtered = refs.filter((ref) => search === '' || ref.name.includes(search) || ref.hash.includes(search));
 	return React.createElement(
 		'div',
 		{ className: css.filterBackdrop, onClick: onClose },
 		React.createElement(
 			'div',
-			{ className: css.filterDialog, onClick: (event: React.MouseEvent<HTMLDivElement>) => { event.stopPropagation(); } },
+			{
+				className: css.filterDialog, role: 'dialog', 'aria-modal': 'true', 'aria-label': t('筛选分支与标签'),
+				tabIndex: -1, ref: dialogRef, onClick: (event: React.MouseEvent<HTMLDivElement>) => { event.stopPropagation(); },
+			},
 			// 顶部：搜索框 + 已选徽章 + 确定按钮
 			React.createElement(
 				'div',
