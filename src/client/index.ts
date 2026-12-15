@@ -44,6 +44,10 @@ import { analyzeMerge, type MergeChoice } from '../shared/merge-ranges.ts';
 import { showMessage } from './ui/dialog.ts';
 import { runInTerminal as runInTerminalCommand } from './git/terminal-run.ts';
 import { PluginLogoIcon } from './ui/plugin-icon.ts';
+import {
+	WorkspaceDirtyController,
+	WorkspaceStatusOption,
+} from './ui/workspace-status.ts';
 import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace } from './panel/repo-preload.ts';
 import { installClientLocale, t, useLocaleRevision } from './i18n.ts';
 import css from './css/index.module.css';
@@ -58,6 +62,9 @@ const TAB_KIND = 'devGitGraph';
 /** 会话 header 入口的席位 id 与位置（-5 位于更多操作菜单左侧）。 */
 const HEADER_ACTION_ID = 'source-control';
 const HEADER_ACTION_ORDER = -5;
+/** 新建对话框右上角工作区状态入口的席位 id 与位置。 */
+const HERO_OPTION_ID = 'dsh-source-control.workspace-status';
+const HERO_OPTION_ORDER = 10;
 
 /** git-diff 页类型身份。 */
 const DIFF_TAB_ID = 'dsh-source-control/diff';
@@ -1246,6 +1253,34 @@ export function apply(ctx) {
 				}),
 			},
 			GitGraphHeaderAction,
+		)));
+	}
+
+	// ── 新建对话框右上角工作区状态入口 ────────────────────────
+	if (sidebarRight !== undefined && typeof sidebarRight.openTab === 'function') {
+		const controllers = new Map();
+		ctx.effect(() => () => {
+			for (const controller of controllers.values()) controller.dispose();
+			controllers.clear();
+		});
+		/** 取一个会话的状态控制器；与席位实例同生命周期。 */
+		const controllerOf = (sessionId) => {
+			let found = controllers.get(sessionId);
+			if (found === undefined) {
+				found = new WorkspaceDirtyController(ctx, sessionId, () => { sidebarRight.openTab(TAB_KIND); });
+				controllers.set(sessionId, found);
+			}
+			return found;
+		};
+		ctx.effect(() => slots.inject('conversation.hero.options', () => slots.register(
+			{
+				name: 'conversation.hero.options',
+				id: HERO_OPTION_ID,
+				order: HERO_OPTION_ORDER,
+				label: () => t('源代码管理'),
+				inject: (sessionId) => controllerOf(sessionId).face(),
+			},
+			WorkspaceStatusOption,
 		)));
 	}
 }
