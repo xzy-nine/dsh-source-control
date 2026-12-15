@@ -5,6 +5,7 @@
   },
   "messages": {
     "源代码管理": "Source control",
+    "工作区有未提交内容": "Workspace has uncommitted changes",
     "当前会话工作区的提交图": "Commit graph for the current session workspace",
     "操作失败": "Operation failed",
     "提交变更内容(Ctrl+Enter 在 {head} 提交)": "Commit message (Ctrl+Enter to commit on {head})",
