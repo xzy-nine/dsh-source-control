@@ -830,7 +830,7 @@ function GitDiffTab(props) {
 							'aria-label': t(staged ? "取消暂存全部块" : "暂存全部块"),
 							'data-sc-hunk': 'all', 'data-sc-hunk-action': staged ? 'unstage' : 'stage',
 							onClick: () => { handleApplyHunk([]); },
-						}, 'All'))),
+						}, t('全部')))),
 			React.createElement('span', { className: css.tools },
 
 				hunks.length > 0 && React.createElement(React.Fragment, null,
@@ -917,7 +917,7 @@ function GitDiffTitle(props) {
 	const parsed = parseGitDiffAddress(address);
 	// 页标题给比较作用域（跟随本页实际显示的一侧）；文件名在正文首行单独给出。
 	const scope = parsed === null ? null : titleScopeOf(address, parsed.scope);
-	const name = scope !== null ? gitDiffTitle(scope) : 'Diff';
+	const name = scope !== null ? gitDiffTitle(scope) : t('差异');
 	// 图标取本页当前显示的文件：它在导航参数里，与地址里的作用域分开携带。
 	const params = tabInfo?.tab?.navigation?.params;
 	const path = typeof params?.path === 'string' && params.path !== '' ? params.path : (parsed?.legacyPath ?? '');
@@ -1179,7 +1179,7 @@ export function apply(ctx) {
 			patterns: ['dsh-resource://git-diff/**'],
 			title: (address) => {
 				const parsed = parseGitDiffAddress(address);
-				if (parsed === null) return 'Diff';
+				if (parsed === null) return t('差异');
 				// 与标题组件同一判据：本页可能已切到对侧内容。
 				return gitDiffTitle(titleScopeOf(address, parsed.scope));
 			},

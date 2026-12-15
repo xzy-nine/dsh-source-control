@@ -56,7 +56,7 @@
 
 /* 提交对比：文件列表前的方向标识。 */
 
-.detailCompare{padding:4px 10px 2px;color:var(--dsw-alias-brand-primary);font-size:11px;font-family:var(--dsw-alias-font-mono,monospace)}
+.detailCompare{padding:4px 10px 2px;color:var(--dsw-alias-brand-primary);font-size:11px;font-family:var(--ds-font-family-code, monospace)}
 
 /* 对比入口提示：未进入对比时说明修饰键用法。 */
 
@@ -116,11 +116,15 @@
 
 .aiLoadingBar{height:2px;width:100%;background:transparent;overflow:hidden;position:relative;flex:none;border-radius:1px}
 
-.aiLoadingBar::after{content:'';position:absolute;top:0;left:-40%;height:2px;width:40%;background:var(--dsw-alias-color-success,#22c55e);border-radius:1px;animation:aiSlide 1.2s ease-in-out infinite}
+.aiLoadingBar::after{content:'';position:absolute;top:0;left:-40%;height:2px;width:40%;background:var(--dsw-alias-state-success-primary);border-radius:1px;animation:aiSlide 1.2s ease-in-out infinite}
 
 @keyframes aiSlide{0%{left:-40%}100%{left:100%}}
 
-.commitAiWarning{font-size:11px;color:var(--dsw-alias-label-warning,var(--dsw-alias-label-secondary));padding:2px 0}
+@media (prefers-reduced-motion: reduce){
+	.aiLoadingBar::after{left:0;width:100%;animation:none;opacity:0.5}
+}
+
+.commitAiWarning{font-size:11px;color:var(--dsw-alias-state-warn-primary);padding:2px 0}
 
 .commitActionsRow{display:flex;align-items:center;justify-content:space-between;gap:8px}
 
@@ -146,7 +150,7 @@
 
 .commitActionsRight .abortMergeBtn:hover:not(:disabled){background:transparent;color:var(--dsw-alias-label-primary)}
 
-.commitAiStats{font-size:11px;color:var(--dsw-alias-label-tertiary);padding:2px 0;font-family:var(--dsw-alias-font-mono,monospace)}
+.commitAiStats{font-size:11px;color:var(--dsw-alias-label-tertiary);padding:2px 0;font-family:var(--ds-font-family-code, monospace)}
 
 /* 待合并状态说明：提交是结束合并的唯一动作，提交信息可留空。 */
 

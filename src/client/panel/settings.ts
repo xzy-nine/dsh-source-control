@@ -125,7 +125,7 @@ export function SettingsPanel({
 	}, [open, scrollTo, scrollSerial, tab]);
 	if (!open) return null;
 	const patch = (partial: Partial<Settings>): void => { onChange({ ...settings, ...partial }); };
-	const userSection = (scope: SettingsTab): React.ReactElement => React.createElement(Section, { title: 'User Details' },
+	const userSection = (scope: SettingsTab): React.ReactElement => React.createElement(Section, { title: t('用户详情') },
 		React.createElement(UserDetailsForm, {
 			userDetails,
 			onEdit: onEditUserDetails,
@@ -134,7 +134,7 @@ export function SettingsPanel({
 		}),
 	);
 	const generalSections = [
-		React.createElement(Section, { title: 'General', key: 'general' },
+		React.createElement(Section, { title: t('常规'), key: 'general' },
 			React.createElement(SelectRow, {
 				label: t('提交排序'),
 				options: ORDERING.map((option) => ({ value: option.value, label: option.label, title: option.title })),
@@ -183,7 +183,7 @@ export function SettingsPanel({
 			}),
 			toggleRow(t("加载仓库后滚动到 HEAD"), settings.onRepoLoadScrollToHead, (onRepoLoadScrollToHead) => { patch({ onRepoLoadScrollToHead }); }),
 		),
-		React.createElement(Section, { title: 'Issue Linking', key: 'issue' },
+		React.createElement(Section, { title: t('问题关联'), key: 'issue' },
 			React.createElement(IssueLinkingForm, {
 				config: settings.issueLinkingConfig,
 				onChange: (issueLinkingConfig) => { patch({ issueLinkingConfig }); },
@@ -201,7 +201,7 @@ export function SettingsPanel({
 	];
 	const repoSections = [
 		userSection('repo'),
-		React.createElement(Section, { title: 'Remote Configuration', key: 'remote' },
+		React.createElement(Section, { title: t('远程配置'), key: 'remote' },
 			React.createElement(RemoteConfigSection, {
 				remotes,
 				onDeleteRemote,

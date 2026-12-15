@@ -2,9 +2,9 @@
  * 设置面板。
  */
 
-.settingsBackdrop{position:fixed;inset:0;z-index:40;background:var(--dsw-alias-overlay-scrim, rgba(0,0,0,0.32))}
+.settingsBackdrop{position:fixed;inset:0;z-index:40;background:var(--dsw-alias-bg-mask-1)}
 
-.settings{position:fixed;z-index:41;top:50%;left:50%;transform:translate(-50%,-50%);min-width:280px;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:var(--dsw-alias-elevation-3, 0 8px 24px rgba(0,0,0,0.24))}
+.settings{position:fixed;z-index:41;top:50%;left:50%;transform:translate(-50%,-50%);min-width:280px;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);box-shadow:var(--dsw-elevation-prominent)}
 
 .settingsHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600}
 
@@ -42,7 +42,7 @@
 
 .setRemoteDel{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:none;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 
-.setRemoteDel:hover{background:var(--dsw-alias-state-error-bg-secondary,rgba(255,0,0,0.08));color:var(--dsw-alias-state-error-primary)}
+.setRemoteDel:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--dsw-alias-state-error-primary)}
 
 .setForm{display:flex;flex-direction:column;gap:8px}
 
@@ -60,7 +60,7 @@
 
 .setLabel{font-size:12px;color:var(--dsw-alias-label-secondary);width:56px;flex:none}
 
-.setTextarea{flex:1;min-width:0;font-size:12px;padding:4px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:4px;background:var(--dsw-alias-bg-primary);color:var(--dsw-alias-label-primary);resize:vertical;font-family:inherit}
+.setTextarea{flex:1;min-width:0;font-size:12px;padding:4px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:4px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);resize:vertical;font-family:inherit}
 /* ── 反馈页签 ─────────────────────────────────────────────── */
 
 .fbWrap{display:flex;flex-direction:column;gap:10px;font-size:12px}
@@ -69,7 +69,7 @@
 
 .fbLabel{font-size:12px;color:var(--dsw-alias-label-secondary)}
 
-.fbTextarea{min-height:96px;font-size:12px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-primary);color:var(--dsw-alias-label-primary);resize:vertical;font-family:inherit;line-height:1.5}
+.fbTextarea{min-height:96px;font-size:12px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);resize:vertical;font-family:inherit;line-height:1.5}
 
 .fbRow{display:flex;align-items:center;gap:8px}
 
