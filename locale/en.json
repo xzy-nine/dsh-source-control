@@ -664,6 +664,11 @@
     "取消暂存第 {__p0__}-{__p1__} 行": "Unstage lines {__p0__}-{__p1__}",
     "当前仓库配置了 {__p0__}，改用全局身份会清除这些仓库级配置。\n需要现在清除吗？": "This repository is configured with {__p0__}. Switching to the global identity clears these repository-level settings.\nClear them now?",
     "未配置专用模型，将使用当前会话模型（{__p0__}/{__p1__}）。": "No dedicated model configured; the current session model ({__p0__}/{__p1__}) will be used.",
-    "刷新（上次刷新：{lastRefresh}）": "Refresh (last refreshed: {lastRefresh})"
+    "刷新（上次刷新：{lastRefresh}）": "Refresh (last refreshed: {lastRefresh})",
+    "1 分钟前": "1 minute ago",
+    "1 小时前": "1 hour ago",
+    "1 天前": "1 day ago",
+    "1 个月前": "1 month ago",
+    "1 年前": "1 year ago"
   }
 }

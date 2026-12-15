@@ -32,7 +32,7 @@ import {
 } from './row-model.ts';
 import { useGraphWindowing } from './use-graph-windowing.ts';
 import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/use-stuck-folders.ts';
-import { t } from '../i18n.ts';
+import { t, useLocaleRevision } from '../i18n.ts';
 
 /** MarkdownText 所需的本地化标签。 */
 const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
@@ -393,6 +393,8 @@ function CommitRowView({
 	stats, message, onHover, widthAnchorRef, stickyHead,
 	translation, translatedFrom, translating, translateReady, onTranslateCommit, onCancelTranslateCommit,
 }) {
+	// 语言变化时重算行内文案（标题、引用标记、卡片译文按钮）并取消 memo 缓存。
+	useLocaleRevision();
 	const isUncommitted = commit.hash === '*';
 	// 贮藏标记行不是提交：与它的引用标记同源，右键走引用菜单，也不显示提交浮动卡片。
 	const stashSelector = commit.stash?.selector ?? null;
@@ -474,6 +476,8 @@ const CommitRow = React.memo(CommitRowView);
  * @returns 行元素。
  */
 function IndicatorRowView({ row, indicator }) {
+	// 语言变化时刷新「云端领先／本地领先」文案并取消 memo 缓存。
+	useLocaleRevision();
 	return React.createElement(
 		'div',
 		{ className: cx(css.row, css.rowIndicator) },

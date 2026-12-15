@@ -143,7 +143,15 @@ export function refreshTextOf(bucket: RefreshTimeBucket): string {
 		months: REFRESH_TEXT.monthsAgo,
 		years: REFRESH_TEXT.yearsAgo,
 	};
-	return t(templates[bucket.unit], { n: String(bucket.n) });
+	const singular: Readonly<Partial<Record<RefreshTimeBucket['unit'], string>>> = {
+		minutes: "1 分钟前",
+		hours: "1 小时前",
+		days: "1 天前",
+		months: "1 个月前",
+		years: "1 年前",
+	};
+	const key = bucket.n === 1 ? (singular[bucket.unit] ?? templates[bucket.unit]) : templates[bucket.unit];
+	return t(key, { n: String(bucket.n) });
 }
 
 /** 一次刷新的前后计数：条目数与提交数。 */

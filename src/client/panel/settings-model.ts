@@ -110,11 +110,24 @@ export function formatDate(unixSeconds: number, dateFormat: DateFormat): string 
 	if (type === 1) {
 		const diff = Math.max(0, Date.now() / 1000 - unixSeconds);
 		if (diff < 60) return t("刚刚");
-		if (diff < 3600) return t(`{__p0__} 分钟前`, { __p0__: Math.floor(diff / 60) });
-		if (diff < 86400) return t(`{__p0__} 小时前`, { __p0__: Math.floor(diff / 3600) });
-		if (diff < 86400 * 30) return t(`{__p0__} 天前`, { __p0__: Math.floor(diff / 86400) });
-		if (diff < 86400 * 365) return t(`{__p0__} 个月前`, { __p0__: Math.floor(diff / (86400 * 30)) });
-		return t(`{__p0__} 年前`, { __p0__: Math.floor(diff / (86400 * 365)) });
+		if (diff < 3600) {
+			const n = Math.floor(diff / 60);
+			return t(n === 1 ? "1 分钟前" : `{__p0__} 分钟前`, { __p0__: n });
+		}
+		if (diff < 86400) {
+			const n = Math.floor(diff / 3600);
+			return t(n === 1 ? "1 小时前" : `{__p0__} 小时前`, { __p0__: n });
+		}
+		if (diff < 86400 * 30) {
+			const n = Math.floor(diff / 86400);
+			return t(n === 1 ? "1 天前" : `{__p0__} 天前`, { __p0__: n });
+		}
+		if (diff < 86400 * 365) {
+			const n = Math.floor(diff / (86400 * 30));
+			return t(n === 1 ? "1 个月前" : `{__p0__} 个月前`, { __p0__: n });
+		}
+		const n = Math.floor(diff / (86400 * 365));
+		return t(n === 1 ? "1 年前" : `{__p0__} 年前`, { __p0__: n });
 	}
 	let text: string;
 	if (dateFormat.iso) {

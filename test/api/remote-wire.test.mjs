@@ -19,6 +19,19 @@ function strictSchemaOf(method) {
 	return entry.input({ strict: true }).create();
 }
 
+/**
+ * 取一条 Remote 方法的结果 zod schema。
+ *
+ * @param service - 服务名。
+ * @param method - 方法名。
+ * @returns zod schema。
+ */
+function resultSchemaOf(service, method) {
+	const entry = TYPERT.invocations.find((item) => item.service === service && item.method === method);
+	assert.ok(entry !== undefined, `应生成 ${service}.${method} 的描述符`);
+	return entry.result.create();
+}
+
 test('loadCommits：接受条件字段、null 分支与刷新包装字段，拒绝残留 command', () => {
 	const schema = strictSchemaOf('loadCommits');
 	const payload = {
@@ -66,7 +79,8 @@ test('readState：四字段齐全的成功快照经 wire 解码不丢字段', as
 			},
 		},
 	};
-	installClientConnection({ rpc: { call: async () => ({ ok: true, value: snapshot }) } });
+	const wireValue = resultSchemaOf('sourceControl', 'readState').parse(snapshot);
+	installClientConnection({ rpc: { call: async () => ({ ok: true, value: wireValue }) } });
 	try {
 		const decoded = await readState('/repo');
 		assert.deepEqual(decoded.settings, snapshot.settings);

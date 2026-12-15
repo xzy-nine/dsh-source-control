@@ -58,7 +58,7 @@ import { PLUGIN_VERSION } from '../shared/version.ts';
 import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
 import css from '../css/panel.module.css';
 import shared from '../css/shared.module.css';
-import { t } from '../i18n.ts';
+import { t, useLocaleRevision } from '../i18n.ts';
 
 /** 初始加载的提交数；切换仓库时回到该值。 */
 const INITIAL_MAX_COMMITS = 200;
@@ -792,10 +792,11 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 * 避免每次渲染都生成新字符串、也让时间不会一直停在「刚刚」。
 	 */
 	const backgroundFlags = React.useMemo(() => backgroundFlagsOf(state.background), [state.background]);
+	const localeRevision = useLocaleRevision();
 	const lastRefreshText = React.useMemo(() => {
 		if (state.lastRefreshAt <= 0) return '';
 		return relativeRefreshText(state.lastRefreshAt, refreshClock);
-	}, [state.lastRefreshAt, refreshClock]);
+	}, [state.lastRefreshAt, refreshClock, localeRevision]);
 	const syncMarkers = React.useMemo(
 		() => computeSyncMarkers(state.commits, state.head, state.upstream),
 		[state.commits, state.head, state.upstream],
@@ -1019,7 +1020,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		[refFilter, dialogRefs, filterContext],
 	);
 	// 标题栏按钮文案即当前模式：模式名，或选中的引用名/数量。只看模式，不按勾选内容反推。
-	const filterSummary = React.useMemo(() => filterSummaryOf(refFilter), [refFilter]);
+	const filterSummary = React.useMemo(() => filterSummaryOf(refFilter), [refFilter, localeRevision]);
 
 	// 没有工作区：所有 hook 已调用完毕，这里才提前返回，保持 hook 顺序不随加载阶段变化。
 	if (state.phase === 'no-workspace') {

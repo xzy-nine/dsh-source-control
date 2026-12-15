@@ -343,6 +343,7 @@ export function showMessageWithLinks({ title, message, links = [], checkboxLabel
  */
 export function showError(message: string): Promise<void> {
 	return statefulDialog<undefined, boolean>(false, (finish, copied, setCopied) => {
+		useLocaleRevision();
 		/** 复制正文；写入失败时按钮文案保持「复制」。 */
 		const copy = async (): Promise<void> => {
 			try {

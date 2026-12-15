@@ -8,8 +8,8 @@
  * 只算一次。
  */
 import type { Commit } from '../shared/types.ts';
-import { forKey, forObject } from '../shared/cache.ts';
-import { t } from '../i18n.ts';
+import { forKey } from '../shared/cache.ts';
+import { interfaceLocale, t } from '../i18n.ts';
 
 /** 引用标记的样式种类。 */
 export type RefKind = 'head' | 'branch' | 'remote' | 'tag' | 'stash';
@@ -191,8 +191,8 @@ export function refLabels(commit: Commit, head: string | null): RefLabel[] {
 	return labels;
 }
 
-/** 行文本缓存：只依赖提交本身。 */
-const titleCache = forObject((commit: Commit): string => displayMessage(commit));
+/** 行文本缓存：按提交对象与界面语言缓存，语言变化时重算已翻译的文案。 */
+const titleCache = new WeakMap<Commit, { readonly locale: string; readonly value: string }>();
 
 /**
  * 取一行显示的提交信息（按提交对象缓存）。
@@ -201,11 +201,16 @@ const titleCache = forObject((commit: Commit): string => displayMessage(commit))
  * @returns 显示用文本。
  */
 export function titleOf(commit: Commit): string {
-	return titleCache(commit);
+	const locale = interfaceLocale();
+	const cached = titleCache.get(commit);
+	if (cached !== undefined && cached.locale === locale) return cached.value;
+	const value = displayMessage(commit);
+	titleCache.set(commit, { locale, value });
+	return value;
 }
 
-/** 引用标记缓存：提交对象 -> 上次计算时的 HEAD 与结果。 */
-const labelCache = new WeakMap<Commit, { readonly head: string | null; readonly labels: RefLabel[] }>();
+/** 引用标记缓存：提交对象 -> 上次计算时的界面语言、HEAD 与结果。 */
+const labelCache = new WeakMap<Commit, { readonly locale: string; readonly head: string | null; readonly labels: RefLabel[] }>();
 
 /**
  * 取提交的引用标记（按提交对象与 HEAD 缓存）。
@@ -217,10 +222,11 @@ const labelCache = new WeakMap<Commit, { readonly head: string | null; readonly 
  * @returns 标记列表；同一提交与同一 HEAD 返回同一引用。
  */
 export function labelsOf(commit: Commit, head: string | null): RefLabel[] {
+	const locale = interfaceLocale();
 	const cached = labelCache.get(commit);
-	if (cached !== undefined && cached.head === head) return cached.labels;
+	if (cached !== undefined && cached.locale === locale && cached.head === head) return cached.labels;
 	const labels = refLabels(commit, head);
-	labelCache.set(commit, { head, labels });
+	labelCache.set(commit, { locale, head, labels });
 	return labels;
 }
 

@@ -139,7 +139,7 @@ export const BUILDERS: MenuBuilders = {
 		};
 		/* 同一目标分支的三种合并方式做成二级菜单，默认方式排在最前。 */
 		const modeItems = (name: string): ContextMenuItem[] => MERGE_MODES.map((mode) => ({
-			title: MERGE_MODE_TITLES[mode],
+			title: t(MERGE_MODE_TITLES[mode]),
 			onClick: mergeInto(name, mode),
 		}));
 		if (ctx.ref !== null) {
