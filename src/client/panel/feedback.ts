@@ -12,15 +12,15 @@ import React from 'react';
 import { errorText } from '../../shared/error-text.ts';
 import { Button, Checkbox, fileSizeText, Input, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { loadFeedbackInfo, logClient, submitFeedback } from '../api/index.ts';
-import type { FeedbackInfo, FeedbackType } from '../api/index.ts';
+import type { FeedbackInfo, FeedbackType, LogFileInfo } from '../api/index.ts';
 import { showMessage, showMessageWithLinks } from '../ui/dialog.ts';
 import { openExternal } from '../ui/context-menu.ts';
-import { changeRowsOf, type ChangeRow } from './change-tree.ts';
 import type { ExternalOpenHandlers } from './settings.ts';
 import { cutoffDayKey } from '../../shared/day-key.ts';
 import { toggleIn } from '../shared/set-ops.ts';
 import { trimmedLines } from '../../shared/lines.ts';
 import { FileRow, FolderRow } from './tree-rows.tsx';
+import { CollapseRegion } from '../ui/motion.ts';
 import { useMountedRead } from './use-mounted-read.ts';
 import css from '../css/settings.module.css';
 import changesCss from '../css/changes.module.css';
@@ -51,11 +51,29 @@ const LOG_DAY_OPTIONS: readonly { value: string; labelKey: string }[] = [
 	{ value: '15', labelKey: "15 天" },
 ];
 
-/** 日志文件的树条目：路径是 `日期/文件名`，真实路径另存。 */
-interface LogTreeEntry {
-	readonly path: string;
-	readonly fullPath: string;
-	readonly sizeText: string;
+
+/** 一组同一天的日志文件；文件按启动先后倒序。 */
+interface LogDayGroup {
+	readonly day: string;
+	readonly files: readonly LogFileInfo[];
+}
+
+/**
+ * 按日期归并日志文件；日期与同一天内的文件都按启动先后倒序。
+ *
+ * @param files - 已筛出的日志文件。
+ * @returns 日期分组。
+ */
+function logDaysOf(files: readonly LogFileInfo[]): LogDayGroup[] {
+	const byDay = new Map<string, LogFileInfo[]>();
+	for (const file of files) {
+		const list = byDay.get(file.day);
+		if (list === undefined) byDay.set(file.day, [file]);
+		else list.push(file);
+	}
+	return [...byDay.entries()]
+		.sort(([left], [right]) => right.localeCompare(left))
+		.map(([day, list]) => ({ day, files: list.slice().sort((left, right) => right.name.localeCompare(left.name)) }));
 }
 
 /** 失败分类到处理建议。 */
@@ -139,19 +157,6 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 		const cutoff = cutoffDayKey(new Date(), logDays);
 		return info.files.filter((file) => file.day >= cutoff);
 	}, [info, logDays]);
-
-	// 日志文件按「日期/文件名」组成文件树：复用变更区的建行逻辑，日期即为顶层文件夹。
-	const logRows = React.useMemo<ChangeRow<LogTreeEntry>[]>(() => {
-		const entries: LogTreeEntry[] = shownFiles.map((file) => ({
-			path: `${file.day}/${file.name}`,
-			fullPath: file.path,
-			sizeText: fileSizeText(file.size),
-		}));
-		// 默认折叠：未展开过的日文件夹都进折叠集；日志按启动先后倒序，最新的排在最上面。
-		const days = new Set(shownFiles.map((file) => file.day));
-		const collapsed = new Set([...days].filter((day) => !openLogs.has(day)));
-		return changeRowsOf(entries, collapsed, true);
-	}, [shownFiles, openLogs]);
 
 	/**
 	 * 在系统文件管理器中定位一个路径，等宿主受理后再返回。
@@ -279,20 +284,22 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 				title: info !== null && info !== undefined && info.logDir !== '' ? t(`在文件管理器中打开：{__p0__}`, { __p0__: info.logDir }) : undefined,
 				onClick: () => { if (info !== null && info !== undefined && info.logDir !== '') void revealPath(info.logDir); },
 			}, info === undefined ? t("（读取中）") : info === null ? t("（读取失败）") : info.logDir === '' ? t("（不可用）") : info.logDir),
-			logRows.length > 0 && React.createElement('div', { className: changesCss.logTree },
-				...logRows.map((row) => {
-					if (row.kind === 'folder') {
-						return React.createElement(FolderRow, {
-							key: `f:${row.path}`, path: row.path, name: row.name, depth: row.depth, open: row.open, count: row.count,
-							onToggle: () => { setOpenLogs((previous) => toggleIn(previous, row.path)); },
-						});
-					}
-					const entry = row.entry;
-					return React.createElement(FileRow, {
-						key: `e:${entry.path}`, fileName: entry.path, title: entry.fullPath, depth: row.depth,
-						tail: entry.sizeText,
-						onOpen: () => { onOpenFile?.(entry.fullPath); },
-					});
+			logDaysOf(shownFiles).length > 0 && React.createElement('div', { className: changesCss.logTree },
+				...logDaysOf(shownFiles).map((group) => {
+					const open = openLogs.has(group.day);
+					return React.createElement('div', { key: group.day, className: changesCss.logDay },
+						React.createElement(FolderRow, {
+							path: group.day, name: group.day, depth: 1, open, count: group.files.length,
+							onToggle: () => { setOpenLogs((previous) => toggleIn(previous, group.day)); },
+						}),
+						React.createElement(CollapseRegion, { open, className: changesCss.logDayFiles },
+							...group.files.map((file) => React.createElement(FileRow, {
+								key: `e:${file.path}`, fileName: file.name, title: file.path, depth: 2,
+								tail: fileSizeText(file.size),
+								onOpen: () => { onOpenFile?.(file.path); },
+							})),
+						),
+					);
 				}),
 			),
 			info !== null && info !== undefined && info.files.length === 0 && feedbackNote(t("该目录下还没有日志文件")),

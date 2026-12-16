@@ -46,6 +46,7 @@ import { workspaceEmptyOf } from './workspace-empty.ts';
 import { addBusy, busyFlagsOf, removeBusy, setBusyLabel } from './busy.ts';
 import { primaryActionOf } from './submit-state.ts';
 import { AI_SECTION_ANCHOR, formatDate, loadSettings, SettingsPanel, type ExternalOpenHandlers } from './settings.ts';
+import { readAiModelCatalog, providerDisplayNameOf, type AiModelCatalogRead } from './settings-ai.ts';
 import { usePanelLayout, useRefreshClock } from './use-panel-layout.ts';
 import { useCommitComposer, useTranslateReady } from './use-commit-composer.ts';
 import { upstreamPartsOf, useRemoteSync } from './use-remote-sync.ts';
@@ -59,6 +60,7 @@ import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefIn
 import css from '../css/panel.module.css';
 import shared from '../css/shared.module.css';
 import { t, useLocaleRevision } from '../i18n.ts';
+import { MotionRoot } from '../ui/motion.ts';
 
 /** 初始加载的提交数；切换仓库时回到该值。 */
 const INITIAL_MAX_COMMITS = 200;
@@ -104,6 +106,12 @@ function issueLinkingConfigOf(settings: Settings): unknown {
  */
 export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
 	const [settings, setSettings] = React.useState<Settings>(() => loadSettings());
+	const [aiModelRead, setAiModelRead] = React.useState<AiModelCatalogRead | null>(null);
+	React.useEffect(() => {
+		let cancelled = false;
+		void readAiModelCatalog().then((result) => { if (!cancelled) setAiModelRead(result); });
+		return () => { cancelled = true; };
+	}, []);
 	const [settingsOpen, setSettingsOpen] = React.useState(false);
 	/** 打开设置时直接落位的页签；仓库区标题行与反馈入口各自指定。 */
 	const [settingsTab, setSettingsTab] = React.useState<'repo' | 'global' | 'feedback'>('repo');
@@ -1032,9 +1040,8 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		return React.createElement('div', { className: shared.empty }, t("该会话没有工作区目录"));
 	}
 
-	return React.createElement(
-		'div',
-		{ className: css.root },
+	return React.createElement(MotionRoot, null,
+		React.createElement('div', { className: css.root },
 
 		React.createElement(SettingsPanel, {
 			open: settingsOpen, onClose: () => { setSettingsOpen(false); }, initialTab: settingsTab,
@@ -1045,6 +1052,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			onAddRemote: repoCommands.handleAddRemote, onEditRemote: repoCommands.handleEditRemote, onExportConfig: repoCommands.handleExportConfig,
 			onCheckSsh: remoteSync.handleCheckSsh,
 			userDetails: repoCommands.userDetails, onEditUserDetails: repoCommands.handleEditUserDetails, onDeleteUserDetails: repoCommands.handleDeleteUserDetails,
+			aiModelRead,
 		}),
 
 		filterOpen && React.createElement(RefFilterDialog, {
@@ -1074,7 +1082,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		// ── 存储库 ──────────────────────────────────────────────
 		React.createElement(RepoSection, {
 			open: layout.repoSecOpen, height: layout.repoHeight, busy: busyFlags,
-			treeStatus, treeNote, visibleRows, selectedId, expandedIds, syncById,
+			treeStatus, treeNote, visibleRows, nodes: repoNodes, selectedId, expandedIds, syncById,
 			/*
 			 * 选中行用快照值；但快照属于**已加载的那个仓库**，选中节点不是它时不得借用。
 			 *
@@ -1111,7 +1119,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			// 任一类钩子存在即显示：同一个勾选项同时决定提交与推送是否带 --no-verify。
 			hooksActive: composer.hooksActive, runHooks: composer.runHooks, onToggleRunHooks: composer.setRunHooks,
 			showTranslate: composer.showTranslate, translateBusy: composer.translateBusy, onTranslate: composer.handleTranslate,
-			aiBusy: composer.aiBusy, aiWarning: composer.aiWarning, aiStats: composer.aiStats, onAiCommit: composer.handleAiCommit,
+			aiBusy: composer.aiBusy, aiProviderName: providerDisplayNameOf(aiModelRead?.catalog ?? null, settings.aiCommitProvider), settings, aiWarning: composer.aiWarning, aiStats: composer.aiStats, onAiCommit: composer.handleAiCommit,
 			onOpenAiSettings: openAiSettings,
 			showSyncButton,
 			syncBehind: state.behind,
@@ -1179,5 +1187,6 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 				onClose: () => { setCancelDialogDismissed(blockingCancellable.cancelKey); },
 			})
 			: null,
+		),
 	);
 }

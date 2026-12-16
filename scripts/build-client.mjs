@@ -50,7 +50,7 @@ const bundled = await build({
 	minifySyntax: true,
 	legalComments: 'none',
 	// 版本号由 package.json 注入：反馈正文据此报告插件版本。
-	define: { __DSH_PLUGIN_VERSION__: JSON.stringify(pkg.version) },
+	define: { __DSH_PLUGIN_VERSION__: JSON.stringify(pkg.version), 'process.env.NODE_ENV': JSON.stringify('production') },
 });
 
 const outputs = bundled.outputFiles ?? [];

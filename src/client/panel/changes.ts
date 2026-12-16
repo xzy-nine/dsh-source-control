@@ -29,6 +29,10 @@ export const changesStyles = css;
 import shared from '../css/shared.module.css';
 import { MENU_TARGET_CLASS } from '../css/state-classes.ts';
 import { cx } from '../css/cx.ts';
+import { CollapseRegion } from '../ui/motion.ts';
+
+/** 空的折叠集合；未传折叠状态时共用这一份。 */
+const EMPTY_COLLAPSED: ReadonlySet<string> = new Set();
 
 /** 变更条目的展示信息：状态字符与是否已暂存。 */
 export interface ChangeInfo {
@@ -309,8 +313,12 @@ export function ChangeFolderSubtree({ row, open, children, onToggle, onContextMe
 			row, open, onContextMenu, children: actions, stickyLabel,
 			onToggle: () => { onToggle?.(row.path); },
 		}),
-		open ? children : null,
+		React.createElement(CollapseRegion, { open, className: css.subtreeChildren }, children),
 	);
+}
+
+export interface TreeRenderOptions {
+	readonly collapsed?: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -322,21 +330,26 @@ export function ChangeFolderSubtree({ row, open, children, onToggle, onContextMe
  * @param rows - 该层的节点。
  * @param file - 文件行的标题、点击与行尾内容。
  * @param folder - 文件夹行的交互参数；省略时不带行尾按钮。
+ * @param options - 折叠状态；省略时全部展开。
  * @returns 该层的行元素序列。
  */
+
 export function changeTreeNodes<Entry extends TreeEntry>(
 	rows: readonly NestedChangeRow<Entry>[],
 	file: (node: Extract<NestedChangeRow<Entry>, { kind: 'file' }>) => Omit<ChangeFileShellProps, 'name' | 'depth'>,
 	folder: (node: Extract<NestedChangeRow<Entry>, { kind: 'folder' }>) => FolderRowFields = () => ({}),
+	options: TreeRenderOptions = {},
 ): React.ReactElement[] {
+	const collapsed = options.collapsed ?? EMPTY_COLLAPSED;
 	return rows.map((node) => {
 		if (node.kind === 'file') return changeFileRow({ node, ...file(node) });
 		const fields = folder(node);
+		const open = !collapsed.has(node.row.path);
 		return React.createElement(ChangeFolderSubtree, {
-			key: `f:${node.row.path}`, row: node.row, open: node.row.open,
+			key: `f:${node.row.path}`, row: { ...node.row, open }, open,
 			stickyLabel: stickyPathOf(node.row),
 			onToggle: fields.onToggle, onContextMenu: fields.onContextMenu, actions: fields.actions,
-		}, ...changeTreeNodes(node.children, file, folder));
+		}, ...changeTreeNodes(node.children, file, folder, options));
 	});
 }
 
@@ -515,16 +528,25 @@ function worktreeFileNode(
 export function worktreeChangeNodes(
 	rows: readonly NestedChangeRow[],
 	fields: WorktreeRowFields,
+	collapsed?: ReadonlySet<string>,
 ): React.ReactElement[] {
-	return changeTreeNodes(
-		rows,
-		(node) => worktreeFileNode(node, fields),
-		(node) => ({
-			onToggle: (path) => { fields.toggleChange(fields.groupKey, path); },
-			onContextMenu: (event) => { openFolderChangeMenu(event, fields.menu, node.row); },
-			actions: folderRowActions(node.row, fields),
-		}),
-	);
+	const options: TreeRenderOptions = { collapsed };
+	return changeTreeNodes(rows, (node) => worktreeFileNode(node, fields), (node) => worktreeFolderFields(node, fields), options);
+}
+
+/**
+ * 工作区文件夹行的交互参数。
+ *
+ * @param node - 文件夹节点。
+ * @param fields - 所属分组的行字段。
+ * @returns 文件夹行参数。
+ */
+function worktreeFolderFields(node: Extract<NestedChangeRow, { kind: 'folder' }>, fields: WorktreeRowFields): FolderRowFields {
+	return {
+		onToggle: (path) => { fields.toggleChange(fields.groupKey, path); },
+		onContextMenu: (event) => { openFolderChangeMenu(event, fields.menu, node.row); },
+		actions: folderRowActions(node.row, fields),
+	};
 }
 
 /** 提交展开块里的改动文件列表。 */
@@ -549,7 +571,7 @@ export interface CommitDetailProps {
  */
 function CommitDetailView({ files, busy, loading, truncated, collapsed, onToggle, onOpen }: CommitDetailProps): React.ReactElement {
 	// 记忆化必须在提前返回之前：它也是 hook。
-	const rows = React.useMemo<NestedChangeRow<CommitFile>[]>(() => nestedRowsOf(changeRowsOf(files, collapsed)), [files, collapsed]);
+	const rows = React.useMemo<NestedChangeRow<CommitFile>[]>(() => nestedRowsOf(changeRowsOf(files, new Set())), [files]);
 	if (files.length === 0) {
 		// 读取中与「确实没有改动」必须分开：空提交（如 --allow-empty）不是加载中。
 		return React.createElement('div', { className: shared.hint },
@@ -577,6 +599,7 @@ function CommitDetailView({ files, busy, loading, truncated, collapsed, onToggle
 				};
 			},
 			() => ({ onToggle }),
+			{ collapsed },
 		),
 		// 宿主侧按完整深度截断改动列表：保留下来的是浅层那一段，须说明。
 		truncated && React.createElement('div', { className: shared.hint }, t("改动过多，仅列出较浅层的改动")),
@@ -623,7 +646,7 @@ export function ChangeGroupShell({ title, count, open, onToggleGroup, onContextM
 			React.createElement('span', { className: css.groupTitle }, title),
 			React.createElement('span', { className: css.count }, count),
 		),
-		open && React.createElement('div', { className: css.changes }, children),
+		React.createElement(CollapseRegion, { open, className: css.changes }, children),
 	);
 }
 
@@ -659,7 +682,7 @@ function ChangeGroupView({
 		() => entries.filter((entry) => (staged ? indexGroupOf(entry) : worktreeGroupOf(entry))),
 		[entries, staged],
 	);
-	const rows = React.useMemo<NestedChangeRow[]>(() => nestedRowsOf(changeRowsOf(visible, collapsed)), [visible, collapsed]);
+	const rows = React.useMemo<NestedChangeRow[]>(() => nestedRowsOf(changeRowsOf(visible, new Set())), [visible]);
 	const allPaths = React.useMemo(() => visible.map((entry) => entry.path), [visible]);
 	const title = staged ? t("暂存的更改") : t("更改");
 	// 暂存与取消暂存只改工作区条目，不动引用与提交历史：对账只重取工作区快照。
@@ -781,7 +804,7 @@ function ChangeGroupView({
 		...worktreeChangeNodes(rows, {
 			busy, staged, groupKey, toggleChange,
 			onStage, onUnstage, onDiscard, onDiscardFolder, onOpen, onAddToChat, menu,
-		}),
+		}, collapsed),
 	);
 }
 

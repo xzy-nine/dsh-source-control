@@ -34,6 +34,8 @@ import { useGraphWindowing } from './use-graph-windowing.ts';
 import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/use-stuck-folders.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
 import { rowKeyHandler } from '../ui/row-keys.ts';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { collapseMotion } from '../ui/motion.ts';
 
 /** MarkdownText 所需的本地化标签。 */
 const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
@@ -576,6 +578,8 @@ function CommitGraphView({
 		[commits, head, upstream, baseTip, localTip, remoteTip],
 	);
 	const rows = layout.rows;
+	const reduceMotion = useReducedMotion();
+	const detailTransition = collapseMotion(reduceMotion);
 	const dateFmt = formatDate ?? defaultTimeFormat;
 	const detailFmt = formatDetail ?? defaultTimeFormat;
 
@@ -665,19 +669,18 @@ function CommitGraphView({
 			onHover: hoverOrDefer,
 			widthAnchorRef: graphRef,
 		})];
-		// 改动文件区是图形区的一部分：展开在该提交行下方。
-		if (openDetail !== null) {
-			nodeItems.push(React.createElement(
-				'div',
-				{ key: `${commit.hash}:detail`, className: css.detailInline, ref: measureDetail },
+		// 改动文件区是图形区的一部分：展开在该提交行下方，由 AnimatePresence 负责进入与退出。
+		nodeItems.push(React.createElement(AnimatePresence, { key: `${commit.hash}:detail-presence`, initial: false },
+			openDetail !== null && React.createElement(motion.div, {
+				key: `${commit.hash}:detail`, className: css.detailInline, ref: measureDetail,
+				initial: detailTransition.initial, animate: detailTransition.animate, exit: detailTransition.exit, transition: detailTransition.transition,
+				style: { overflow: 'clip' },
+			},
 				React.createElement(DetailGutter, { row }),
 				React.createElement('div', { className: css.detailBody }, openDetail),
-			));
-		}
+			)));
 		// 展开块存在时两者同属一棵子树：行在该子树内吸住，滚动完展开块后被推走。
-		items.push(nodeItems.length === 1
-			? nodeItems[0]
-			: React.createElement('div', { key: `${commit.hash}:node`, className: css.commitNode }, ...nodeItems));
+		items.push(React.createElement('div', { key: `${commit.hash}:node`, className: css.commitNode }, ...nodeItems));
 	}
 	return React.createElement(
 		'div',

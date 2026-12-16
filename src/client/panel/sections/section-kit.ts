@@ -10,3 +10,4 @@ export { SectionHead } from './section-head.ts';
 export { default as css } from '../../css/sections.module.css';
 export { default as shared } from '../../css/shared.module.css';
 export { cx } from '../../css/cx.ts';
+export { CollapseRegion } from '../../ui/motion.ts';

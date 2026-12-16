@@ -76,7 +76,7 @@ function ConflictGroupView({
 	entries, busy, collapsed, toggleChange, groupKey, open, onToggleGroup, stagesByPath, onOpen, onResolve, menu, onAddToChat,
 }: ConflictGroupProps): React.ReactElement | [] {
 	const conflicts = React.useMemo(() => entries.filter((entry) => conflictKindOf(entry) !== null), [entries]);
-	const rows = React.useMemo<NestedChangeRow[]>(() => nestedRowsOf(changeRowsOf(conflicts, collapsed)), [conflicts, collapsed]);
+	const rows = React.useMemo<NestedChangeRow[]>(() => nestedRowsOf(changeRowsOf(conflicts, new Set())), [conflicts]);
 	if (conflicts.length === 0) return [];
 	const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>, entry: WorkingTreeEntry): void => {
 		openFileChangeMenu(event, menu, entry);
@@ -88,7 +88,7 @@ function ConflictGroupView({
 		onToggleGroup,
 	},
 		...conflictNodes(rows, busy, (path) => { toggleChange(groupKey, path); }, onOpen, handleContextMenu, stagesByPath, onResolve,
-			(path, folder) => { onAddToChat(path, folder); }),
+			(path, folder) => { onAddToChat(path, folder); }, collapsed),
 	);
 }
 
@@ -114,6 +114,7 @@ function conflictNodes(
 	stagesByPath: ReadonlyMap<string, ConflictStages>,
 	onResolve: (paths: readonly string[], action: ConflictAction) => void,
 	onAddToChat: (path: string, folder: boolean) => void,
+	collapsed?: ReadonlySet<string>,
 ): React.ReactElement[] {
 	return changeTreeNodes(
 		rows,
@@ -133,6 +134,7 @@ function conflictNodes(
 			};
 		},
 		(node) => ({ onToggle, actions: addToChatButton(busy, () => { onAddToChat(node.row.path, true); }) }),
+		{ collapsed },
 	);
 }
 

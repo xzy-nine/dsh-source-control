@@ -42,6 +42,7 @@ import { HunkLane } from './diff/hunk-bar.ts';
 import { hunkSlots, sameSlots, scrollToHunk, type HunkSlot } from './diff/hunk-lane.ts';
 import { analyzeMerge, type MergeChoice } from '../shared/merge-ranges.ts';
 import { showMessage } from './ui/dialog.ts';
+import { MotionRoot } from './ui/motion.ts';
 import { runInTerminal as runInTerminalCommand } from './git/terminal-run.ts';
 import { PluginLogoIcon } from './ui/plugin-icon.ts';
 import {
@@ -814,9 +815,8 @@ function GitDiffTab(props) {
 			}),
 		);
 	};
-	return React.createElement(
-		'div',
-		{ className: css.diffTab },
+	return React.createElement(MotionRoot, null,
+		React.createElement('div', { className: css.diffTab },
 		React.createElement('div', { className: css.header },
 			// 左侧是文件下拉：列出该次比较涉及的同类文件，选中即在同一页里切换。
 			files.length > 1
@@ -920,6 +920,7 @@ function GitDiffTab(props) {
 				{ key: `${commitHash}\0${String(staged)}\0${baseHash}\0${currentPath}` },
 				renderDiffBody(),
 			),
+		),
 		),
 	);
 }

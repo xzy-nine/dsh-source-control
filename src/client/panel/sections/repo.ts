@@ -15,6 +15,7 @@ import { refreshIconButton } from './refresh-button.ts';
 import css from '../../css/sections.module.css';
 import shared from '../../css/shared.module.css';
 import { t } from '../../i18n.ts';
+import { CollapseRegion } from '../../ui/motion.ts';
 
 /** 存储库分区。 */
 export interface RepoSectionProps extends RepoRowCallbacks {
@@ -24,6 +25,8 @@ export interface RepoSectionProps extends RepoRowCallbacks {
 	readonly treeStatus: 'loading' | 'ready' | 'empty' | 'error';
 	readonly treeNote: string | null;
 	readonly visibleRows: ReadonlyArray<{ node: RepoNode; depth: number }>;
+	/** 仓库树根节点；渲染时按展开集合递归，子级容器负责过渡。 */
+	readonly nodes: readonly RepoNode[];
 	readonly selectedId: string | null;
 	readonly expandedIds: ReadonlySet<string>;
 	readonly syncById: ReadonlyMap<string, RepoSync>;
@@ -58,7 +61,7 @@ export interface RepoSectionProps extends RepoRowCallbacks {
  * @returns 分区元素。
  */
 function RepoSectionView({
-	open, height, busy, treeStatus, treeNote, visibleRows, selectedId, expandedIds, syncById, selectedSync, loadedPath, headHash,
+	open, height, busy, treeStatus, treeNote, visibleRows, nodes, selectedId, expandedIds, syncById, selectedSync, loadedPath, headHash,
 	onToggleSection, onOpenSettings, onOpenFeedback, onClone, cloneBusy, refreshing, onRescanTree,
 	onSelect, onToggle, onMoreActions, onBranchClick, onResizeStart,
 }: RepoSectionProps): React.ReactElement {
@@ -122,6 +125,24 @@ function RepoSectionView({
 	 * 克隆在设置左侧：两个入口都作用于整个存储库区，克隆期间只禁用克隆自身。反馈与设置是
 	 * 本地入口，不随仓库操作禁用。
 	 */
+	/** 递归渲染仓库节点；每个有子节点的仓库把子级包在高度过渡中。 */
+	const renderTree = (list: readonly RepoNode[], depth: number): React.ReactElement[] => list.map((node) => {
+		const hasChildren = node.children.length > 0;
+		const expanded = expandedIds.has(node.id);
+		return React.createElement('div', { key: node.id, className: css.repoBranchGroup, role: 'none' },
+			React.createElement(RepoRow, {
+				node, depth,
+				active: node.id === selectedId,
+				expanded,
+				// 选中行用快照值；仓库树的批量取数较旧，两者混用会让同一行在两个数之间跳。
+				sync: node.id === selectedId && selectedSync !== null ? selectedSync : syncById.get(node.id),
+				onSelect, onToggle, onMoreActions, onBranchClick, loadedPath, headHash,
+				tabIndex: node.id === activeRowId ? 0 : -1,
+				onFocus: () => { setFocusedId(node.id); },
+			}),
+			hasChildren && React.createElement(CollapseRegion, { open: expanded, className: css.repoChildren }, renderTree(node.children, depth + 1)),
+		);
+	});
 	const headActions = React.createElement(
 		React.Fragment,
 		null,
@@ -141,30 +162,14 @@ function RepoSectionView({
 			before: treeNote !== null && React.createElement('span', { className: css.secNote, title: treeNote }, '⚠'),
 			actions: headActions,
 		}),
-		open && React.createElement(
-			'div',
-			{
-				className: css.repos, role: 'tree', 'aria-label': t('存储库'), ref: treeRef, onKeyDown: onTreeKeyDown,
-				style: { maxHeight: height, overflowY: 'auto' },
-			},
+		React.createElement(CollapseRegion, {
+			open, scroll: true, className: css.repos, role: 'tree', label: t('存储库'), nodeRef: treeRef, onKeyDown: onTreeKeyDown,
+			style: { maxHeight: height, overflowY: 'auto' },
+		},
 			treeStatus === 'loading' && React.createElement('div', { className: shared.hint }, t('正在发现仓库…')),
 			treeStatus !== 'loading' && visibleRows.length === 0
 				&& React.createElement('div', { className: shared.hint }, t('没有发现 git 仓库')),
-			...visibleRows.map(({ node, depth }) => React.createElement(RepoRow, {
-				key: node.id, node, depth,
-				active: node.id === selectedId,
-				expanded: expandedIds.has(node.id),
-				// 选中行用快照值：仓库树的批量取数较旧，两者混用会让同一行在两个数之间跳。
-				sync: node.id === selectedId && selectedSync !== null ? selectedSync : syncById.get(node.id),
-				onSelect,
-				onToggle,
-				onMoreActions,
-				onBranchClick,
-				loadedPath,
-				headHash,
-				tabIndex: node.id === activeRowId ? 0 : -1,
-				onFocus: () => { setFocusedId(node.id); },
-			})),
+			...renderTree(nodes, 0),
 		),
 		open && React.createElement('div', {
 			className: shared.secResize,

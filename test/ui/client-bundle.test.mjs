@@ -33,6 +33,11 @@ function makeReact() {
 		// 类组件只在错误边界上用到；冒烟只需要它可被继承。
 		Component: class Component { constructor(props) { this.props = props; } setState() {} },
 		Fragment: Symbol('Fragment'),
+		createContext: (defaultValue) => ({ _currentValue: defaultValue, Provider: ({ children }) => children, Consumer: ({ children }) => children(defaultValue) }),
+		useContext: (context) => context?._currentValue,
+		useLayoutEffect: () => {},
+		useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
+		forwardRef: (render) => render,
 	};
 	return React;
 }

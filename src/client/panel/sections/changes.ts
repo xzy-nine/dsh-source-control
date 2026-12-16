@@ -15,7 +15,7 @@ import { REPO_OPERATION_TEXT } from '../../../shared/repo-operation.ts';
 import type { RepoOperation } from '../../../shared/repo-operation.ts';
 import { anyBusy } from '../busy.ts';
 import { commitButtonDisabledOf } from '../submit-state.ts';
-import type { AiStats, BusyFlags, ChangeActions, ConflictAction, ConflictStages, SectionPhase, WorkingTreeEntry } from '../../shared/types.ts';
+import type { AiStats, BusyFlags, ChangeActions, ConflictAction, ConflictStages, SectionPhase, Settings, WorkingTreeEntry } from '../../shared/types.ts';
 import { ConflictGroup } from '../conflict-group.ts';
 import { indexGroupOf } from '../conflicts.ts';
 import { absolutePathOf } from '../change-tree.ts';
@@ -53,6 +53,10 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 	readonly translateBusy: boolean;
 	readonly onTranslate: () => void;
 	readonly aiBusy: boolean;
+	/** 当前设置所用供应商的显示名称；未配置时为空串。 */
+	readonly aiProviderName: string;
+	/** 当前设置；用于读取所选模型 id。 */
+	readonly settings: Settings;
 	readonly aiWarning: string;
 	readonly aiStats: AiStats | null;
 	readonly onAiCommit: () => void;
@@ -110,7 +114,7 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 
 /** 提交框的属性：更改分区属性中与提交信息、AI 与主按钮有关的部分。 */
 export type CommitBoxProps = Pick<ChangesSectionProps,
-	| 'entries' | 'busy' | 'phase' | 'head' | 'message' | 'onMessageChange' | 'amend' | 'onToggleAmend'
+	| 'entries' | 'busy' | 'phase' | 'head' | 'message' | 'onMessageChange' | 'amend' | 'onToggleAmend' | 'settings' | 'aiProviderName'
 	| 'hooksActive' | 'runHooks' | 'onToggleRunHooks' | 'onStash' | 'onAbortOperation'
 	| 'showTranslate' | 'translateBusy' | 'onTranslate' | 'aiBusy' | 'aiWarning' | 'aiStats' | 'onAiCommit' | 'onOpenAiSettings'
 	| 'showSyncButton' | 'syncBehind' | 'syncAhead' | 'onSync' | 'showPublishButton' | 'onPublish'
@@ -126,8 +130,12 @@ function CommitBoxView({
 	entries, busy, phase, head, message, onMessageChange, amend, onToggleAmend, hooksActive, runHooks, onToggleRunHooks,
 	onStash, onAbortOperation, showTranslate, translateBusy, onTranslate, aiBusy, aiWarning, aiStats, onAiCommit,
 	onOpenAiSettings, showSyncButton, syncBehind, syncAhead, onSync, showPublishButton, onPublish, canSubmit, onSubmit,
-	hasLocalExclude, onShowLocalExclude, operation, unresolvedConflicts, onSyncContextMenu,
+	hasLocalExclude, onShowLocalExclude, operation, unresolvedConflicts, onSyncContextMenu, settings, aiProviderName,
 }: CommitBoxProps): React.ReactElement {
+	const hasDedicatedModel = settings.aiCommitProvider !== '' && settings.aiCommitModel !== '';
+	const aiTooltip = hasDedicatedModel
+		? t('使用{__p0__}的{__p1__}生成变更内容', { __p0__: aiProviderName || settings.aiCommitProvider, __p1__: settings.aiCommitModel })
+		: t('使用当前会话模型生成变更内容');
 	/** 停着的合并：此时提交是结束合并的唯一动作，提交框据此放宽信息为空与主按钮的判据。 */
 	const merging = operation === 'merge';
 	/** AI 生成设置菜单的展开状态；两项都跳到全局设置里的同一分区。 */
@@ -202,7 +210,7 @@ function CommitBoxView({
 			}),
 			React.createElement('div', { className: css.commitInputActions },
 				React.createElement('button', {
-					type: 'button', className: cx(css.commitInputBtn, aiBusy && css.isBusy), title: t('AI 辅助提交'),
+					type: 'button', className: cx(css.commitInputBtn, aiBusy && css.isBusy), title: aiTooltip,
 					disabled: aiBusy || busy.commit,
 					onClick: onAiCommit,
 				}, React.createElement(IconSparkleRegular, { size: 14 })),
@@ -331,7 +339,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 				canSubmit: props.canSubmit, onSubmit: props.onSubmit,
 				hasLocalExclude: props.hasLocalExclude, onShowLocalExclude: props.onShowLocalExclude,
 				operation: props.operation, onSyncContextMenu: props.onSyncContextMenu,
-				unresolvedConflicts: props.unresolvedConflicts,
+				unresolvedConflicts: props.unresolvedConflicts, settings: props.settings, aiProviderName: props.aiProviderName,
 				}),
 				// 提交框与两个分组分开：提交框固定，只有变更列表滚动。
 				React.createElement(

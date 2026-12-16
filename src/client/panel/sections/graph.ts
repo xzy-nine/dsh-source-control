@@ -15,7 +15,7 @@ import type { UseCommitStatsResult } from '../use-commit-stats.ts';
 import type { BusyFlags, Commit, CommitCacheMaps, CommitFile, PanelPhase, RefInfo, RepoNode, Settings } from '../../shared/types.ts';
 import { iconButton, stopThen } from './icon-button.ts';
 import { t } from '../../i18n.ts';
-import { WorkspaceEmpty, refreshButton, SectionHead, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
+import { WorkspaceEmpty, refreshButton, SectionHead, CollapseRegion, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
 /** 进入提交对比用的修饰键名，按平台显示：macOS 用 ⌘、其余用 Ctrl。 */
 const COMPARE_MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent)
 	? '⌘'
@@ -256,7 +256,7 @@ function GraphSectionView({
 				refreshButton(busy.read, refreshing, lastRefresh, onRefresh),
 			),
 		}),
-		open && graphBody(),
+		React.createElement(CollapseRegion, { open }, graphBody()),
 	);
 }
 

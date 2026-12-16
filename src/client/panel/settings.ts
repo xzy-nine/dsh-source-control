@@ -18,7 +18,7 @@ import {
 import {
 	NumberRow, Section, SelectRow, ToggleRow,
 } from './settings-rows.ts';
-import { AiModelConfigSection } from './settings-ai.ts';
+import { AiModelConfigSection, type AiModelCatalogRead } from './settings-ai.ts';
 import { RemoteConfigSection } from './settings-remote.ts';
 import { IssueLinkingForm, UserDetailsForm } from './settings-details.ts';
 import type { SettingsTab, UserDetails } from './settings-types.ts';
@@ -78,6 +78,8 @@ export interface SettingsPanelProps extends ExternalOpenHandlers {
 	readonly onCheckSsh?: (host: string, sshUrl: string, refresh?: boolean) => Promise<SshStatusInfo | null>;
 	readonly onExportConfig?: () => void;
 	readonly userDetails: UserDetails | null;
+	/** 模型目录读取结果；面板统一读取一次，模型设置与 AI 提交悬浮提示共用。 */
+	readonly aiModelRead?: AiModelCatalogRead | null | undefined;
 	readonly onEditUserDetails: (name: string, email: string, location: string, deleteLocalName: boolean, deleteLocalEmail: boolean) => void;
 	readonly onDeleteUserDetails: (delName: boolean, delEmail: boolean, location: string) => void;
 	/** 当前会话工作区路径；反馈页签据此提交 gh 命令。 */
@@ -106,7 +108,7 @@ export const AI_SECTION_ANCHOR = 'ggg-set-ai-commit';
  */
 export function SettingsPanel({
 	open, onClose, settings, onChange, remotes, onDeleteRemote, onAddRemote, onEditRemote, onExportConfig, onCheckSsh,
-	userDetails, onEditUserDetails, onDeleteUserDetails, cwd = null, pluginVersion = '', initialTab = 'repo',
+	userDetails, onEditUserDetails, onDeleteUserDetails, cwd = null, pluginVersion = '', initialTab = 'repo', aiModelRead = null,
 	onOpenFile, onRevealPath, scrollTo = null, scrollSerial = 0,
 }: SettingsPanelProps): React.ReactElement | null {
 	const [tab, setTab] = React.useState<SettingsTab>(initialTab);
@@ -196,6 +198,7 @@ export function SettingsPanel({
 				provider: settings.aiCommitProvider,
 				model: settings.aiCommitModel,
 				rules: settings.aiCommitRules,
+				read: aiModelRead,
 				onChange: (aiCommitProvider, aiCommitModel) => { patch({ aiCommitProvider, aiCommitModel }); },
 				onRulesChange: (aiCommitRules) => { patch({ aiCommitRules }); },
 			}),

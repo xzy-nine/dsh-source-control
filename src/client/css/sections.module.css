@@ -38,6 +38,10 @@
 
 .repos{display:flex;flex-direction:column;gap:1px;padding:0 6px 6px}
 
+.repoBranchGroup{display:flex;flex-direction:column;gap:1px;min-width:0}
+
+.repoChildren{display:flex;flex-direction:column;gap:1px;min-width:0}
+
 .secNote{color:var(--dsw-alias-state-warn-primary);cursor:default}
 
 /* 基准为 0：分区高度只由剩余空间决定，不受提交信息行数与变更文件数影响。 */
