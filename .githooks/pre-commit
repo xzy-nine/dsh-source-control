@@ -59,3 +59,13 @@ if [ -n "$staged_md" ]; then
 	echo "pre-commit: 文档门禁"
 	node node_modules/tsx/dist/cli.mjs scripts/verify-all.ts
 fi
+
+# 提交前运行全部门禁（模板基线 8522d42 的 pre-commit 契约）；失败即拒绝提交。
+# 上面的分段检查保留：oxlint 与注释散文只查暂存文件，此处再跑完整门禁。
+if [ ! -f node_modules/tsx/dist/cli.mjs ]; then
+	echo "pre-commit: 缺少 node_modules，先在仓库根运行 pnpm install。" >&2
+	exit 1
+fi
+
+echo "pre-commit: 运行 verify-all ..."
+exec node node_modules/tsx/dist/cli.mjs scripts/verify-all.ts
