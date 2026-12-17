@@ -7,6 +7,7 @@
  *
  * 进入提示词前分三层：二进制文件只留文件名；文档类改动排在代码之后；
  * 再按文件块处理超长 diff（整文件删除压缩为路径标记，其余截断）并按总量上限填充。
+ * 总量塞不下时回看整文件删除，用同一份路径标记压缩让出预算。
  */
 import fs from 'node:fs/promises';
 import nodePath from 'node:path';
@@ -39,6 +40,8 @@ export interface DiffFile {
 	readonly binary: boolean;
 	/** 文档类文件：排在代码之后填充。 */
 	readonly doc: boolean;
+	/** 整文件删除：总量塞不下时压成既有的路径标记让出预算。 */
+	readonly deletion: boolean;
 }
 
 /** 因长度上限未进入提示词的改动。 */
@@ -204,6 +207,7 @@ function parseNumstatWithPatch(stdout: string): DiffFile[] {
 			block: fitDiffBlock(blocks[at], record.path),
 			binary: record.binary,
 			doc: isDocPath(record.path),
+			deletion: isDeletionBlock(blocks[at]),
 		});
 	}
 	return files;
@@ -237,15 +241,21 @@ function byLength(left: DiffFile, right: DiffFile): number {
  * 按优先级填充到总上限。
  *
  * 代码块在前、文档块在后，各自按长度升序：小改动先进入提示词，预算不足时文档让位。
+ * 总量仍塞不下时先回看整文件删除：它们用既有的 deletionNote 压成路径标记让出预算，
+ * 压缩后的块仍在 diff 正文里，格式与单文件超长删除一致。
  *
  * @param files - 各文本文件块。
  * @param budget - 上限字符数。
  * @returns 进入提示词的文本与因预算未进入的文件。
  */
 function fillBudget(files: readonly DiffFile[], budget: number): { text: string; dropped: DroppedFile[] } {
+	const rawTotal = files.reduce((sum, file) => sum + file.block.length + 1, 0);
+	const prepared = rawTotal > budget
+		? files.map((file) => file.deletion ? { ...file, block: deletionNote(file.path) } : file)
+		: files;
 	const ordered = [
-		...files.filter((file) => !file.doc).sort(byLength),
-		...files.filter((file) => file.doc).sort(byLength),
+		...prepared.filter((file) => !file.doc).sort(byLength),
+		...prepared.filter((file) => file.doc).sort(byLength),
 	];
 	const parts: string[] = [];
 	const dropped: DroppedFile[] = [];
@@ -339,10 +349,10 @@ async function untrackedFiles(repo: string): Promise<DiffFile[]> {
 		const patch = await untrackedPatch(repo, file);
 		const doc = isDocPath(file);
 		if (patch === null) {
-			files.push({ path: file, block: '', binary: true, doc });
+			files.push({ path: file, block: '', binary: true, doc, deletion: false });
 			continue;
 		}
-		files.push({ path: file, block: fitSingleDiff(patch, SINGLE_DIFF_MAX), binary: false, doc });
+		files.push({ path: file, block: fitSingleDiff(patch, SINGLE_DIFF_MAX), binary: false, doc, deletion: false });
 	}
 	return files;
 }

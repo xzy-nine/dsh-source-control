@@ -329,6 +329,28 @@ test('超长丢弃：超出总预算的文件记入 dropped', async () => {
 	} finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
+test('总量塞不下：整文件删除压成既有路径标记而非丢弃，修改文件仍进 dropped', async () => {
+	const { repo, git, write } = makeRepo();
+	try {
+		write('base.txt', 'base\n');
+		// 删除文件的 diff 小于单文件上限但相当大：未经压缩本会以完整删除正文进入。
+		write('gone.ts', 'x\n'.repeat(20000));
+		git('add', '-A');
+		git('commit', '-q', '-m', 'first');
+		rmSync(join(repo, 'gone.ts'));
+		// 多个修改块各截到单文件上限，合计撑爆总预算。
+		for (const name of ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts', 'h.ts', 'i.ts', 'j.ts', 'k.ts']) {
+			write(name, 'y\n'.repeat(SINGLE_DIFF_MAX));
+		}
+
+		const collected = await collectDiff(repo, false);
+		assert.ok(collected.diff.includes(deletionNote('gone.ts').trim()), '删除压成既有路径标记并进入 diff');
+		assert.ok(!collected.diff.includes('x\n'.repeat(100)), '被删正文不应保留');
+		assert.ok(collected.dropped.length > 0, '超预算的修改块仍记入 dropped');
+		assert.ok(!collected.dropped.some((file) => file.path === 'gone.ts'), '删除不再记入 dropped');
+	} finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
 test('文档路径按最后一个扩展名判定', () => {
 	for (const path of ['a.md', 'a.txt', 'a.rst', 'a.adoc', 'a.org', 'dir.md/a.txt', 'A.MD']) {
 		assert.equal(isDocPath(path), true, path + ' 应判为文档');
