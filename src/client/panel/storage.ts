@@ -30,9 +30,6 @@ let priming: Promise<void> | null = null;
 
 /** 当前工作区路径；写盘时作为 repo 参数。 */
 let currentCwd: string | null = null;
-/** 预取完成时的订阅者；预取完成后一次性! 一次性通知。 */
-const readyListeners = new Set<() => void>();
-
 /**
  * 路径未确定时暂存的类型化写入。
  *
@@ -138,8 +135,6 @@ export async function primeStorage(cwd: string): Promise<void> {
 			for (const flush of pendingWrites) flush();
 			pendingWrites.length = 0;
 			primed = true;
-			for (const listener of readyListeners) listener();
-			readyListeners.clear();
 		} catch {
 			/* 预取失败时保持空缓存，读写退化为内存态 */
 		} finally {
@@ -156,20 +151,6 @@ export async function primeStorage(cwd: string): Promise<void> {
  */
 export function storageReady(): boolean {
 	return primed;
-}
-
-/**
- * 订阅预取完成。
- *
- * 已就绪时立即调用；否则等预取完成后调用一次。
- *
- * @param listener - 预取完成时调用。
- * @returns 取消订阅。
- */
-export function subscribeStorage(listener: () => void): () => void {
-	if (primed) { listener(); return () => { /* 已就绪，无需取消 */ }; }
-	readyListeners.add(listener);
-	return () => { readyListeners.delete(listener); };
 }
 
 /**
@@ -281,19 +262,6 @@ export function setWorkspace(workspaceCwd: string, partial: { selectedRepo?: str
 		else workspaces[key] = { selectedRepo, expandedRepos, repos, updatedAt: Date.now() };
 		cache = { ...cache, workspaces };
 	}, (cwd) => writeWorkspace(cwd, workspaceCwd, partial));
-}
-
-/**
- * 清掉缓存，使下次预取重新读取。
- *
- * 只涉及宿主持久化的内存镜像，不影响会话级存储。
- *
- * @returns 无。
- */
-export function resetStorageCache(): void {
-	cache = EMPTY_SNAPSHOT;
-	primed = false;
-	priming = null;
 }
 
 /** 浏览器遗留草稿的键前缀；`localStorage` 与 `sessionStorage` 共用。 */

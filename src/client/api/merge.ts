@@ -4,7 +4,7 @@
  * 分段暂存的粒度是「这一块补丁进不进索引」；冲突则取三方文本后由页面算区间。
  * 两者都按宿主给出的下标或整份内容工作，页面不重复解析 git 输出。
  */
-import { callApi, callApiRaw, commandError, hunksOf } from './http.ts';
+import { callApi, callApiRaw, commandError } from './http.ts';
 import type { MergeChoice } from '../../shared/merge-ranges.ts';
 import type { MergeContents } from '../../shared/merge-contents.ts';
 
@@ -33,23 +33,10 @@ export async function applyHunk(repo: string, filePath: string, indexes: readonl
 }
 
 /**
- * 取一个文件当前的补丁块范围。
- *
- * @param repo - 仓库路径。
- * @param filePath - 文件路径，相对仓库根。
- * @param staged - true 取索引相对 HEAD 的补丁块，false 取工作区相对索引的。
- * @returns 各块的范围。
- */
-export async function loadFileHunks(repo: string, filePath: string, staged: boolean): Promise<FileHunk[]> {
-	const payload = await callApi(repo, { command: 'fileHunks', filePath, staged });
-	return fileHunksOf(hunksOf(payload));
-}
-
-/**
  * 把宿主的补丁块数组换算成补丁块列表。
  *
- * 分段暂存轨道与差异页读的是同一份形状：`fileDiffContent` 的 `hunkList` 与 `fileHunks`
- * 的 `hunks` 都由这里转换，两处因此不会出现字段解释不一致。
+ * 分段暂存轨道与差异页读的是同一份形状：`fileDiffContent` 的 `hunkList` 由这里转换，
+ * 两处因此不会出现字段解释不一致。
  *
  * @param raw - 宿主回投的块数组。
  * @returns 补丁块列表；元素形状不符的项被丢弃。

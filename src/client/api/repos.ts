@@ -273,20 +273,6 @@ export interface LoadGraphOptions {
 }
 
 /**
- * 请宿主作废其内存缓存。
- *
- * 写操作已由宿主执行层自动作废该仓库的缓存；本命令覆盖外部进程改动仓库的情形——那种改动
- * 不产生写事件，宿主无从得知，只能由读到 HEAD 变化的客户端显式请求。
- *
- * @param cwd - 会话工作区路径，作为 repo 传给宿主。
- * @param signal - 取消信号。
- * @returns 无。
- */
-export async function invalidateHostCache(cwd: string, signal?: AbortSignal): Promise<void> {
-	await callApi(cwd, { command: 'invalidateCache' }, signal);
-}
-
-/**
  * 把一个目录加入 git 的全局 `safe.directory`。
  *
  * git 对目录所有者与当前用户不一致的仓库一律拒绝读写，把这个路径记进全局配置即可解除。

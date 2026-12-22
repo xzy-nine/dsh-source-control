@@ -24,9 +24,6 @@ export interface RefFilter {
 /** 持久化的引用筛选表：仓库键到「全部」或手选 id 列表的映射；自动模式不落盘。 */
 export type StoredRefFilters = Record<string, 'all' | string[]>;
 
-/** 宿主状态里引用筛选的键。 */
-export const REF_FILTER_KEY = 'dsh-source-control-ref-filter';
-
 /** 默认筛选：自动。 */
 export const DEFAULT_REF_FILTER: RefFilter = { mode: 'auto', ids: [] };
 

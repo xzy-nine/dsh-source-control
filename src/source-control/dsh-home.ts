@@ -21,17 +21,6 @@ function isolatedHome(): string | null {
 }
 
 /**
- * 取 DSH home。
- *
- * 测试隔离变量 `DSH_SOURCE_CONTROL_HOME` 优先于 `DSH_HOME`：它把插件数据整体指向隔离目录。
- *
- * @returns DSH home 绝对路径；测试隔离时即隔离目录本身。
- */
-export function dshHome(): string {
-	return isolatedHome() ?? resolveDshHome();
-}
-
-/**
  * 取插件数据目录。
  *
  * 测试隔离变量直接作为插件目录，其余情况是 `<DSH home>/dsh-source-control`。

@@ -18,7 +18,7 @@ import {
 	type ChangeRow, type FolderChangeRow, type NestedChangeRow, type TreeEntry,
 } from './change-tree.ts';
 import type { ChangeTreeGroupFields } from './change-tree-group.ts';
-import { guidesOf } from './tree-rows.tsx';
+import { guidesOf, splitPath } from './tree-row-parts.ts';
 import { indexGroupOf, worktreeGroupOf } from './conflicts.ts';
 import type { ChangeActions, CommitFile, WorkingTreeEntry } from '../shared/types.ts';
 import css from '../css/changes.module.css';
@@ -55,12 +55,6 @@ export function changeOf(entry: WorkingTreeEntry): ChangeInfo {
 	const type = staged ? indexStatus : (worktreeStatus === '?' ? 'U' : worktreeStatus);
 	const untracked = indexStatus === '?' && worktreeStatus === '?';
 	return { staged, type, untracked };
-}
-
-/** 拆分路径为「目录 + 文件名」，用于右侧对齐显示。 */
-export function splitPath(path: string): { dir: string; name: string } {
-	const at = path.lastIndexOf('/');
-	return at === -1 ? { dir: '', name: path } : { dir: path.slice(0, at + 1), name: path.slice(at + 1) };
 }
 
 /**

@@ -86,9 +86,6 @@ export function fallbackPollMs(seconds: number, active: boolean): number {
  * 兜底轮询的间隔（毫秒）：页签不可见时的慢档。 */
 export const FALLBACK_POLL_INTERVAL_MS = 120000;
 
-/** 兜底轮询的间隔（毫秒）：页签可见且窗口聚焦时的快档。 */
-export const FALLBACK_POLL_ACTIVE_MS = 10000;
-
 /**
  * 兜底轮询的第几次观测可以判定变化已稳定。
  *

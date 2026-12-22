@@ -16,7 +16,7 @@ import { closeStateStore, openStateStore, pruneWorkspaces } from './source-contr
 import { installHostCapabilities, resetHostCapabilities, setHostRuntimePolicy, type FsLike, type SubprocessLike } from './source-control/host-runtime.js';
 import { killRunningGit } from './source-control/git-exec.js';
 import { installLogBridge } from './source-control/log-bridge.js';
-import { initLog, logError, logInfo, logRoot } from './source-control/logger.js';
+import { initLog, logError, logInfo, logRoot, writeRecord } from './source-control/logger.js';
 import { Config, DEFAULT_CONFIG, type SourceControlConfig } from './source-control/config.js';
 import { SourceControlRemote } from './source-control/remote-service.js';
 export { SourceControlRemote };
@@ -62,7 +62,7 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	 */
 	const ready = openStateStore(ctx.get('storageDomain'), () => ctx.get('sessionPersistence'));
 	// 日志进 DSH 统一通道：本插件的记录同时到达宿主已注册的其他 exporter，写文件仍走本插件管线。
-	const uninstallLogBridge = installLogBridge(ctx);
+	const uninstallLogBridge = installLogBridge(ctx, writeRecord);
 	// 可选能力按命令现场取：服务缺席时对应命令返回自己的降级结果。
 	const getLlm = (): unknown => ctx.get('llm');
 	const getAgentDefaultModel = (): unknown => ctx.get('agentDefaultModel');

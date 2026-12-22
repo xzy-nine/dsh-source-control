@@ -103,16 +103,6 @@ export function patchOf(patch: ParsedPatch, indexes: readonly number[]): string 
 }
 
 /**
- * 把补丁块按行号排在给定的一侧，供左右分栏对照。
- *
- * @param hunks - 补丁块。
- * @returns 各块的旧侧行数、新侧行数与块头，按出现顺序。
- */
-export function hunkRanges(hunks: readonly PatchHunk[]): HunkRange[] {
-	return hunks.map(rangeOf);
-}
-
-/**
  * 取一个补丁块的范围内字段。
  *
  * 两块视图（客户端分段暂存与宿主的块列表）都只需要这四个字段，投影只写这一处。

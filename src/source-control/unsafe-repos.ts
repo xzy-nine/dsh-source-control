@@ -78,16 +78,6 @@ export function noteUnsafeRepository(repo: string, directory: string): void {
 }
 
 /**
- * 取一个仓库被拒绝时建议加入 \`safe.directory\` 的路径。
- *
- * @param repo - 仓库路径。
- * @returns 建议路径；未被拒绝时为 null。
- */
-export function unsafeDirectoryOf(repo: string): string | null {
-	return blocked.get(keyOf(repo)) ?? null;
-}
-
-/**
  * 取一个仓库被拒绝时回投的失败文本。
  *
  * @param repo - 仓库路径。
@@ -127,14 +117,4 @@ export function clearUnsafeRepositories(path: string): void {
  */
 export function unsafeRepositories(): Map<string, string> {
 	return new Map(blocked);
-}
-
-/**
- * 清空全部登记；测试与用户显式重扫用它。
- *
- * @returns 无。
- */
-export function clearAllUnsafeRepositories(): void {
-	blocked.clear();
-	roots.clear();
 }

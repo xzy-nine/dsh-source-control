@@ -16,7 +16,7 @@ Status: implemented
 
 ### 写入等待落盘并上报失败
 
-`state-store.ts` 用 `persistChain` 串行执行每次写入的文档快照，失败原因累积到 `persistFailures`。命令写路径在调用同步写入器后 `await flushState()`，失败随 `respondResult` 的 `error` 回投给客户端；`panel/storage.ts` 的写入失败经 `setStorageFailureReporter` 在面板弹出可复制的错误提示，`repo-locations.ts` 与草稿写入共用同一上报入口。
+`state-store.ts` 用 `persistChain` 串行执行每次写入的文档快照，失败原因累积到 `persistFailures`。命令写路径在调用同步写入器后 `await flushState()`，失败随 `respondResult` 的 `error` 回投给客户端；`panel/storage.ts` 的写入失败经 `setStorageFailureReporter` 在面板弹出可复制的错误提示。
 
 ### 卸载清理归插件生命周期
 

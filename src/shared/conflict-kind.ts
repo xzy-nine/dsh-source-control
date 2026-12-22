@@ -52,20 +52,6 @@ export const CONFLICT_KIND_CODE: Readonly<Record<ConflictKind, string>> = {
 };
 
 /**
- * 由冲突种类还原出可判定动作可用性的条目。
- *
- * 差异页只拿到种类与阶段，动作可用性却按条目判定；种类与两列码一一对应，反推是精确的。
- *
- * @param path - 文件路径，相对仓库根。
- * @param kind - 冲突种类。
- * @returns 只带路径与两列码的条目。
- */
-export function conflictEntryOf(path: string, kind: ConflictKind): { readonly path: string; readonly index: string; readonly worktree: string; readonly unmerged: true } {
-	const code = CONFLICT_KIND_CODE[kind];
-	return { path, index: code.slice(0, 1), worktree: code.slice(1, 2), unmerged: true };
-}
-
-/**
  * 取两列码对应的冲突种类。
  *
  * @param index - 索引列状态码。

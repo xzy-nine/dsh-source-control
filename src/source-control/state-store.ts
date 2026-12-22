@@ -932,15 +932,6 @@ export function stateDomainFailure(): string | null {
 }
 
 /**
- * 读取设置。
- *
- * @returns 设置对象；无时为 null。
- */
-export function readSettings(): Record<string, unknown> | null {
-	return load().settings;
-}
-
-/**
  * 写入设置。
  *
  * @param settings - 设置对象；null 清除。
@@ -967,15 +958,6 @@ export function readLayout(): PanelLayout | null {
  */
 export function writeLayout(layout: PanelLayout | null): Promise<string | null> {
 	return save({ ...load(), layout });
-}
-
-/**
- * 读取引用筛选表。
- *
- * @returns 筛选表。
- */
-export function readRefFilters(): RefFilterMap {
-	return { ...load().refFilters };
 }
 
 /**
@@ -1025,15 +1007,6 @@ export function writeWorkspace(cwd: string, partial: Partial<Pick<WorkspaceState
 		workspaces[key] = { selectedRepo, expandedRepos, repos, updatedAt: Date.now() };
 	}
 	return save({ ...current, workspaces });
-}
-
-/**
- * 列出全部工作区键。
- *
- * @returns 归一化工作区键列表。
- */
-export function listWorkspaces(): string[] {
-	return Object.keys(load().workspaces);
 }
 
 /**

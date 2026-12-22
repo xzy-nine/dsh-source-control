@@ -117,16 +117,6 @@ export function noteOversizedRepo(repo: string): void {
 }
 
 /**
- * 判定一个仓库是否已触到提交图窗口上限。
- *
- * @param repo - 仓库路径。
- * @returns 已触到时为 true。
- */
-export function isOversizedRepo(repo: string): boolean {
-	return oversized.has(keyOf(repo));
-}
-
-/**
  * 影响仓库信息的取数参数。
  *
  * 这三个参数都会改变 `getRepoInfo` 的结果：远程分支是否枚举、贮藏是否枚举、要隐藏的远程。

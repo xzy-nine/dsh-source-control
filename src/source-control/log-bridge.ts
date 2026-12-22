@@ -4,14 +4,16 @@
  * 两个方向：
  * - 出：`logger.ts` 的 `log()` 把记录交给这里，这里用 `ctx.logger` 的级别方法写出，
  *   本插件的记录因此同时到达宿主已注册的其他 exporter（控制台等）。
- * - 入：这里用 `ctx.logger.exporter()` 注册写文件的 exporter，把本插件 logger 的记录写回
- *   `logger.ts` 的文件管线；文件格式、分片、保留策略与客户端上报路径都不变。
+ * - 入：这里用 `ctx.logger.exporter()` 注册写文件的 exporter，把本插件 logger 的记录交回
+ *   安装方注入的写出函数；文件格式、分片、保留策略与客户端上报路径都不变。
  *
  * 宿主的 `Message` 不携带调用方指定的时刻与内部 tag，因此写出前把整条记录放在模块内的
  * `pending` 里。`ctx.logger` 的方法同步遍历 exporter，导出期间 `pending` 始终是当前这条。
  */
 import type { LogLevel } from './log-format.js';
-import { writeRecord } from './logger.js';
+
+/** 记录写出函数：把一条记录交回文件管线。 */
+export type RecordWriter = (level: LogLevel, tag: string, message: string, time: Date) => void;
 
 /** 本插件在宿主日志里的 logger 名；exporter 只接收这个名字的记录。 */
 const PLUGIN_LOGGER_NAME = 'dsh-source-control';
@@ -73,9 +75,10 @@ let channel: ((level: LogLevel, tag: string, message: string, time: Date) => voi
  * 宿主没有 `ctx.logger` 时保持未安装，`log()` 直接落盘（测试进程与宿主初始化早期）。
  *
  * @param ctx - 宿主上下文。
+ * @param write - 记录写出函数。
  * @returns 卸载函数；未安装时为空函数。
  */
-export function installLogBridge(ctx: LogChannelContext): () => void {
+export function installLogBridge(ctx: LogChannelContext, write: RecordWriter): () => void {
 	const service = ctx.logger as unknown as ExporterHost | undefined;
 	if (typeof service?.exporter !== 'function') return () => { /* 未安装 */ };
 	const logger = (service as unknown as (name: string) => { debug: LoggerMethod; info: LoggerMethod; warn: LoggerMethod; error: LoggerMethod } | undefined)(PLUGIN_LOGGER_NAME);
@@ -88,12 +91,12 @@ export function installLogBridge(ctx: LogChannelContext): () => void {
 			if (message.name !== PLUGIN_LOGGER_NAME) return;
 			const record = pending;
 			if (record !== undefined) {
-				writeRecord(record.level, record.tag, record.message, record.time);
+				write(record.level, record.tag, record.message, record.time);
 				fileExported = true;
 				return;
 			}
 			// 兜底：不经 log() 到达本 logger 的记录，按宿主字段还原。
-			writeRecord(
+			write(
 				LEVEL_OF_METHOD[message.type] ?? 'I',
 				'logger',
 				message.args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' '),

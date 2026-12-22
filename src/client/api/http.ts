@@ -35,16 +35,6 @@ export function stringsOf(value: unknown): string[] {
 }
 
 /**
- * 取命令返回的逐块差异数组。
- *
- * @param payload - 宿主响应。
- * @returns 逐块差异；字段缺失或类型不符时为空数组。
- */
-export function hunksOf(payload: Record<string, unknown>): unknown[] {
-	return Array.isArray(payload.hunks) ? payload.hunks : [];
-}
-
-/**
  * 取一条精确 Fetch 路由的文档相对地址。
  *
  * @param path - 相对路径，例如 `api/source-control/events`。

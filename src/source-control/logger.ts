@@ -306,7 +306,7 @@ function schedule(): void {
 /**
  * 写一条日志。
  *
- * 记录先交给统一通道（`./log-bridge.ts`），再由通道的 exporter 回到 {@link writeRecord} 落盘；
+ * 记录先交给统一通道（`./log-bridge.ts`），再由通道的 exporter 经安装时注入的 {@link writeRecord} 落盘；
  * 通道未安装时直接落盘。两条路径都不会写出第二份。
  *
  * @param level - 级别。

@@ -103,21 +103,6 @@ export function badRequestPayload(message: string, code?: string): Record<string
 }
 
 /**
- * 读一个 JSON 请求体。
- *
- * @param request - Fetch 请求。
- * @returns 解析后的对象；空体给空对象。
- * @throws 请求体不是 JSON 对象时。
- */
-export async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
-	const text = await request.text();
-	if (text === '') return {};
-	const parsed = JSON.parse(text) as unknown;
-	if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('请求体不是 JSON 对象');
-	return parsed as Record<string, unknown>;
-}
-
-/**
  * 生成并发合并键。
  *
  * `refreshId` 不参与：它是客户端各自的轮次编号，不影响取数结果。

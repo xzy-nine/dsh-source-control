@@ -8,20 +8,6 @@ import type { WorkingTreeSnapshot } from '../api/index.ts';
 import type { PanelState, RepoSync } from '../shared/types.ts';
 
 /**
- * 把一轮工作区快照的分支状态转成仓库树的同步条目。
- *
- * 选中行由它取值：这一份来自当前快照，比仓库树的批量取数（loadReposSync，只在预加载与作废后
- * 重取）新，因此选中行与图形区显示同一个数。
- *
- * @param snapshot - 本轮工作区快照。
- * @returns 同步条目。
- */
-export function syncOfSnapshot(snapshot: WorkingTreeSnapshot): RepoSync {
-	const { upstream, upstreamRef, ahead, behind } = syncFieldsOf(snapshot);
-	return { branch: snapshot.branch, upstream, upstreamRef, ahead, behind };
-}
-
-/**
  * 快照里的上游与领先/落后。
  *
  * 仓库树的同步条目与面板状态的两处合并都读这一组，读数因此只有一处。

@@ -207,15 +207,6 @@ export async function ghAccount(repo: string): Promise<GhAccount> {
 }
 
 /**
- * 丢弃账号信息缓存。
- *
- * 登录、登出或补授权之后调用，使下一次读取取到最新状态。
- */
-export function clearGhAccountCache(): void {
-	accountCache = null;
-}
-
-/**
  * 读取当前 GitHub 账号与可用的仓库属主。
  *
  * @param repo - 仓库路径。

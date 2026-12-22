@@ -69,7 +69,7 @@ test('安装日志桥后记录进入统一通道，并仍写进本插件文件�
 	const module = await freshLogger();
 	const { installLogBridge } = await import('../../lib/src/source-control/log-bridge.js');
 	const host = fakeLoggerHost();
-	uninstall = installLogBridge(host.ctx);
+	uninstall = installLogBridge(host.ctx, module.writeRecord);
 	module.logInfo('panel', 'bridged line');
 	module.flushSync();
 	assert.equal(host.received.length, 1, '统一通道应收到一条');
@@ -88,7 +88,7 @@ test('exporter 只写本插件 logger 的记录', async () => {
 	const module = await freshLogger();
 	const { installLogBridge } = await import('../../lib/src/source-control/log-bridge.js');
 	const host = fakeLoggerHost();
-	uninstall = installLogBridge(host.ctx);
+	uninstall = installLogBridge(host.ctx, module.writeRecord);
 	// 别的插件用自己的 logger 名写日志：不应进本插件的日志文件。
 	const foreign = host.ctx.logger('other-plugin');
 	foreign.warn('unrelated line');
@@ -106,7 +106,7 @@ test('通道抛错时记录仍落盘', async () => {
 	const module = await freshLogger();
 	const { installLogBridge } = await import('../../lib/src/source-control/log-bridge.js');
 	const host = fakeLoggerHost();
-	uninstall = installLogBridge(host.ctx);
+	uninstall = installLogBridge(host.ctx, module.writeRecord);
 	// 让统一通道在导出期间抛错：落盘不能因此丢失。
 	host.exporters[0].export = () => { throw new Error('exporter boom'); };
 	module.logError('panel', 'survives boom');
@@ -121,7 +121,7 @@ test('文件导出之后的其它 exporter 抛错时不再补写第二份', asyn
 	const module = await freshLogger();
 	const { installLogBridge } = await import('../../lib/src/source-control/log-bridge.js');
 	const host = fakeLoggerHost();
-	uninstall = installLogBridge(host.ctx);
+	uninstall = installLogBridge(host.ctx, module.writeRecord);
 	// 文件 exporter 已写出该记录，其后的 exporter 抛错：记录不能再经直写路径落第二份。
 	host.exporters.push({ levels: { default: 3 }, export: () => { throw new Error('downstream boom'); } });
 	module.logInfo('panel', 'once only');
@@ -137,7 +137,7 @@ test('卸载后恢复直写，不再进统一通道', async () => {
 	const module = await freshLogger();
 	const { installLogBridge } = await import('../../lib/src/source-control/log-bridge.js');
 	const host = fakeLoggerHost();
-	const stop = installLogBridge(host.ctx);
+	const stop = installLogBridge(host.ctx, module.writeRecord);
 	stop();
 	module.logInfo('panel', 'after uninstall');
 	module.flushSync();
