@@ -12,6 +12,7 @@ import { callApi } from '../api/http.ts';
 import { matchesRepository, subscribeRepositoryWrites } from '../api/repo-events.ts';
 import { getWorkspaceSnapshot, preloadWorkspace, subscribeWorkspace } from './repo-preload.ts';
 import { availableRepoPaths } from '../../shared/repo-paths.ts';
+import { sessionsListOf } from '../shared/sessions.ts';
 import type { WorkingTreeEntry } from '../shared/types.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
 import css from '../css/index.module.css';
@@ -42,14 +43,6 @@ export interface WorkspaceStatusOptionProps {
 
 /** 轮询间隔（毫秒）：外部进程的文件改动不产生写事件，靠重取发现。 */
 const POLL_MS = 15_000;
-
-/** 会话列表服务的最小面。 */
-interface SessionsLike {
-	readonly list?: {
-		getSnapshot(): unknown;
-		subscribe(listener: () => void): () => void;
-	};
-}
 
 /** 一个会话的工作区状态控制器：随入口挂载创建，卸载时释放订阅与定时器。 */
 export class WorkspaceDirtyController {
@@ -117,9 +110,8 @@ export class WorkspaceDirtyController {
 	private start(): void {
 		if (this.started || this.disposed) return;
 		this.started = true;
-		const sessions = this.ctx.get?.('sessions') as SessionsLike | undefined;
-		const list = sessions?.list;
-		if (list === undefined || typeof list.getSnapshot !== 'function' || typeof list.subscribe !== 'function') return;
+		const list = sessionsListOf(this.ctx.get?.('sessions'));
+		if (list === undefined) return;
 		const readRoot = (): void => {
 			const snapshot = list.getSnapshot() as { byId?: Record<string, { cwd?: unknown }> } | null;
 			const cwd = snapshot?.byId?.[this.sessionId]?.cwd;

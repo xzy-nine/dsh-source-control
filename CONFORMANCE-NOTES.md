@@ -1,29 +1,10 @@
 # dsh-source-control 逻辑与测试架构审查
 
-**总体判断**：分层骨架是清楚的——纯解析层（[git-parse.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/git-parse.ts>)）、纯计算模块、[shared/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/>) 共享层、[invalidate.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/invalidate.ts>) 单一缓存作废入口都设计得不错。循环依赖与反向依赖已全部消除，并由依赖方向门禁约束（`pnpm run check:dependencies`，基线为零）；宿主侧的模块级单例已改为按插件实例持有的运行期。实现层仍存在**多个上帝模块与若干薄封装**；客户端仍有若干单页面服务接入点以模块级变量持有。测试数量大、真实 git 契约测试质量高，主要剩余债务是客户端模块测试替身仍需在多个文件各写一遍。
+**总体判断**：分层骨架是清楚的——纯解析层（[git-parse.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/git-parse.ts>)）、纯计算模块、[shared/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/>) 共享层、[invalidate.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/invalidate.ts>) 单一缓存作废入口都设计得不错。循环依赖与反向依赖已全部消除，并由依赖方向门禁约束（`pnpm run check:dependencies`，基线为零）；宿主侧的模块级单例已改为按插件实例持有的运行期。实现层仍存在若干薄封装；客户端仍有若干单页面服务接入点以模块级变量持有。测试数量大、真实 git 契约测试质量高，主要剩余债务是客户端模块测试替身仍需在多个文件各写一遍。
 
 ---
 
 ## 1. 是否符合高内聚低耦合
-
-**做得好的部分**
-
-- 纯函数与副作用分离明确：[git-parse.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/git-parse.ts>) 无 git 调用；[lanes.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/graph/lanes.ts>)、[merge-ranges.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/merge-ranges.ts>)、[patch-hunks.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/patch-hunks.ts>) 等纯计算可独立单测。
-- 宿主能力面 [host-runtime.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/host-runtime.ts>) 是有意设计的接缝（见 Agent Note [host-capability-face](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/.agents/notes/implemented/architecture/2026-11-04-host-capability-face.md>)），不是偶然耦合。
-- 仓库监视与仓库发现通过 [repo-watch-registry.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/repo-watch-registry.ts>) 解开了原本的直接环，这个方向是对的。
-
-**主要问题：上帝模块，职责密度过高**
-
-| 模块 | 混杂的职责 |
-|---|---|
-| [git-exec.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/git-exec.ts>) | 子进程环境、取消/终止、运行操作登记、空闲监听、调用频率告警、只读结果缓存、在途复用、并发限流、写事件通知、参数脱敏、路径分批 |
-| [routes.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/routes.ts>) | 命令分派、并发合并、仓库路径缓存、AI 提示词、模型能力探测、工具事件订阅、会话空闲、路由注册 |
-| [remote-service.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/remote-service.ts>) | 数十个 `@Remote` 方法，每个都是 `return this.runCommand<T>('cmd', request, signal)` 的机械转发 |
-| [client/index.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/index.ts>) | 入口注册、页签、标题、头部入口之外，还内嵌了整份 `GitDiffTab` |
-| [panel/index.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/panel/index.ts>) | 面板状态持有 + 数据加载 + 三个分区组装，相对导入数量可观 |
-| [state-store.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/state-store.ts>) | 持久化、v1→v2 迁移、工作区裁剪、草稿、布局、引用筛选、仓库位置 |
-| [changes.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/panel/changes.ts>) | 变更树行渲染、行组件与右键菜单接线 |
-| [repo-watcher.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/repo-watcher.ts>) | 退避算法、节流、工具事件、会话空闲、结构指纹、写入标记、定时器 |
 
 **耦合问题**
 
@@ -36,7 +17,6 @@
 **一行的转发函数**
 
 - [client/api/tags.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/tags.ts>)、[branches.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/branches.ts>) 等每个函数都是 `callApiRaw` + `commandError`/`firstError` 两行转发。作为类型化 RPC 门面有可读性价值，但各命令域文件里大量同形函数可表驱动或由类型生成，当前手工维护成本高、且与第 1 节的错误约定分裂叠加。
-- [remote-service.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/remote-service.ts>) 的方法属于**必要的协议适配边界**（`@Remote` 装饰器需要静态方法名和类型），不是无意义封装；但每个方法都手写同样的 JSDoc + 转发，属于可生成的样板，建议由命令表生成或收窄注释模板。
 
 **刻意保留、不应算作薄封装的**：[error-text.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/error-text.ts>)（统一错误文本提取）、[ai-deps.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/ai-deps.ts>)（依赖倒置接口）、[api/context.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/api/context.ts>)（处理器上下文契约）都是有真实边界的接口模块。
 
@@ -55,7 +35,7 @@
 - 冲突/合并/补丁（`conflict-ops`、`merge-ops`、`hunk-ops`、`diff-hunks`）
 - 基础设施（`host-runtime`、`host-cache`、`limiter`、`invalidate`、`unsafe-repos`、`safe-directory`、`hooks`）
 
-建议按领域拆子目录：`git/`、`repo/`、`log/`、`state/`、`feedback/`、`ai/`、`diff/`、`runtime/`、`api/`。目前领域边界只存在于文件名前缀，依赖方向由门禁约束（见[构建与测试](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/Docs/实现/构建与测试.md>)「依赖方向门禁」），目录内仍可任意互相导入。
+已落位的子目录是 `exec/`、`watch/`、`state/` 与 `routes/`；其余领域仍只靠文件名前缀区分，`git/`、`repo/`、`log/`、`feedback/`、`ai/`、`diff/`、`runtime/` 尚未拆出。依赖方向由门禁约束（见[构建与测试](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/Docs/实现/构建与测试.md>)「依赖方向门禁」），目录内仍可任意互相导入。
 
 **客户端 [src/client/panel/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/panel/>)：几十个文件平铺，职责混杂**
 

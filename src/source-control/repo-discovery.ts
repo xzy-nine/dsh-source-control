@@ -3,6 +3,7 @@
  *
  */
 import { dirname, resolve } from 'node:path';
+import { repoLocationsOf } from '../shared/repo-node.js';
 import { errorText } from '../shared/error-text.js';
 import { listRepoLocationWorkspaces, readRepoLocations, writeRepoLocations } from './state-store.js';
 import { logDebug } from './logger.js';
@@ -97,9 +98,7 @@ export async function discoverWorkspace(
 		maxDepth: options.maxDepth,
 	});
 	if (options.fullScan === true) {
-		void writeRepoLocations(root, result.nodes
-			.filter((node) => node.kind === 'repo')
-			.map((node) => ({ path: node.path, name: node.name })));
+		void writeRepoLocations(root, repoLocationsOf(result.nodes));
 	}
 	return { nodes: result.nodes, truncated: result.truncated, usedCache: known.length > 0 };
 }

@@ -27,6 +27,21 @@ export async function readAiModelCatalog(): Promise<AiModelCatalogRead> {
 }
 
 /**
+ * 组件内读取模型目录并为卸载后落定的读取丢弃结果。
+ *
+ * @returns 当前读取结果；未完成时为 null。
+ */
+export function useAiModelCatalog(): AiModelCatalogRead | null {
+	const [read, setRead] = React.useState<AiModelCatalogRead | null>(null);
+	React.useEffect(() => {
+		let active = true;
+		void readAiModelCatalog().then((result) => { if (active) setRead(result); });
+		return () => { active = false; };
+	}, []);
+	return read;
+}
+
+/**
  * 取目录中的供应商显示名称。
  *
  * @param catalog - 模型目录。
@@ -58,14 +73,8 @@ export function AiModelConfigSection({ provider, model, rules, onChange, onRules
 	onRulesChange: (rules: string) => void;
 	read?: AiModelCatalogRead | null | undefined;
 }): React.ReactElement {
-	const [read, setRead] = React.useState<AiModelCatalogRead | null>(null);
-	React.useEffect(() => {
-		if (sharedRead !== undefined) return undefined;
-		let cancelled = false;
-		void readAiModelCatalog().then((result) => { if (!cancelled) setRead(result); });
-		return () => { cancelled = true; };
-	}, [sharedRead]);
-	const resolved = sharedRead !== undefined ? sharedRead : read;
+	const ownRead = useAiModelCatalog();
+	const resolved = sharedRead !== undefined ? sharedRead : ownRead;
 	const catalog = resolved?.catalog ?? null;
 	const providers = catalog?.providers ?? [];
 	const modelsByProvider = catalog?.modelsByProvider ?? {};

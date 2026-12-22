@@ -7,14 +7,11 @@
  */
 import { callApi } from './http.ts';
 import { storageKeys } from '../shared/storage-keys.ts';
+import type { PanelLayout } from '../../shared/panel-layout.ts';
+export type { PanelLayout } from '../../shared/panel-layout.ts';
 
-/** 面板布局快照。 */
-export interface PanelLayoutSnapshot {
-	readonly repoOpen: boolean;
-	readonly graphOpen: boolean;
-	readonly graphHeight: number;
-	readonly repoHeight: number;
-}
+/** 面板布局快照：与宿主持久化共用同一形状。 */
+export type PanelLayoutSnapshot = PanelLayout;
 
 /** 一个工作区的聚合状态快照。 */
 export interface WorkspaceSnapshotState {

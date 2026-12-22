@@ -2,195 +2,7 @@
  * Client Remote 接入：挂载本包生成的 Host-for-Client 贡献，并经 `remote.sourceControl` 调用。
  */
 import contribution from 'dsh-source-control/remote';
-import type {
-	AiCommitFrame,
-	AiCommitGenerateRequest,
-	AiModelsResult,
-	AbortOperationRequest,
-	AbortOperationResult,
-	AddRemoteRequest,
-	AddRemoteResult,
-	AddSafeDirectoryRequest,
-	AddSafeDirectoryResult,
-	AddTagRequest,
-	AddTagResult,
-	AddToGitignoreRequest,
-	AddToGitignoreResult,
-	AddToLocalExcludeRequest,
-	AddToLocalExcludeResult,
-	ApplyHunkRequest,
-	ApplyHunkResult,
-	ApplyMergeRequest,
-	ApplyMergeResult,
-	ApplyStashRequest,
-	ApplyStashResult,
-	BranchFromStashRequest,
-	BranchFromStashResult,
-	BranchesContainingRequest,
-	BranchesContainingResult,
-	CancelOperationRequest,
-	CancelOperationResult,
-	CheckoutBranchRequest,
-	CheckoutBranchResult,
-	CheckoutCommitRequest,
-	CheckoutCommitResult,
-	CherrypickCommitRequest,
-	CherrypickCommitResult,
-	CleanUntrackedFilesRequest,
-	CleanUntrackedFilesResult,
-	ClearDraftRequest,
-	ClearDraftResult,
-	CommitDetailsRequest,
-	CommitDetailsResult,
-	CommitStagedRequest,
-	CommitStagedResult,
-	CompareCommitsRequest,
-	CompareCommitsResult,
-	ConflictStagesRequest,
-	ConflictStagesResult,
-	CreateArchiveRequest,
-	CreateArchiveResult,
-	CreateBranchRequest,
-	CreateBranchResult,
-	CreatePullRequestRequest,
-	CreatePullRequestResult,
-	DebugInfoRequest,
-	DebugInfoResult,
-	DeleteBranchRequest,
-	DeleteBranchResult,
-	DeleteRemoteRequest,
-	DeleteRemoteResult,
-	DeleteRemoteBranchRequest,
-	DeleteRemoteBranchResult,
-	DeleteTagRequest,
-	DeleteTagResult,
-	DeleteUserDetailsRequest,
-	DeleteUserDetailsResult,
-	DiscardPathsRequest,
-	DiscardPathsResult,
-	DiscoverRepositoriesRequest,
-	DiscoverRepositoriesResult,
-	DropStashRequest,
-	DropStashResult,
-	EditRemoteRequest,
-	EditRemoteResult,
-	EditUserDetailsRequest,
-	EditUserDetailsResult,
-	EnrichRepositoriesRequest,
-	EnrichRepositoriesResult,
-	ExportRepoConfigRequest,
-	ExportRepoConfigResult,
-	FeedbackInfoRequest,
-	FeedbackInfoResult,
-	FetchRequest,
-	FetchResult,
-	FetchIntoLocalBranchRequest,
-	FetchIntoLocalBranchResult,
-	FileDiffContentRequest,
-	FileDiffContentResult,
-	FileHunksRequest,
-	FileHunksResult,
-	GhAccountRequest,
-	GhAccountResult,
-	GhCreateRepoRequest,
-	GhCreateRepoResult,
-	GhOwnersRequest,
-	GhOwnersResult,
-	GhRepoInfoRequest,
-	GhRepoInfoResult,
-	HooksStateRequest,
-	HooksStateResult,
-	InitRepositoryRequest,
-	InitRepositoryResult,
-	InitSubmoduleRequest,
-	InitSubmoduleResult,
-	InvalidateCacheRequest,
-	InvalidateCacheResult,
-	LoadBranchBaseRequest,
-	LoadBranchBaseResult,
-	LoadCommitsRequest,
-	LoadCommitsResult,
-	LoadConfigRequest,
-	LoadConfigResult,
-	LoadRefsRequest,
-	LoadRefsResult,
-	LoadRepoInfoRequest,
-	LoadRepoInfoResult,
-	LoadRepoSyncRequest,
-	LoadRepoSyncResult,
-	LoadReposSyncRequest,
-	LoadReposSyncResult,
-	LoadWorkingTreeSnapshotRequest,
-	LoadWorkingTreeSnapshotResult,
-	LocalExcludeStateRequest,
-	LocalExcludeStateResult,
-	LogEventRequest,
-	LogEventResult,
-	MergeRequest,
-	MergeResult,
-	MergeContentsRequest,
-	MergeContentsResult,
-	MergeIntoBranchRequest,
-	MergeIntoBranchResult,
-	MergeLegacyEntriesRequest,
-	MergeLegacyEntriesResult,
-	PopStashRequest,
-	PopStashResult,
-	PullBranchRequest,
-	PullBranchResult,
-	PushBranchRequest,
-	PushBranchResult,
-	PushStashRequest,
-	PushStashResult,
-	PushUpstreamRequest,
-	PushUpstreamResult,
-	ReadDraftRequest,
-	ReadDraftResult,
-	ReadRepoLocationsRequest,
-	ReadRepoLocationsResult,
-	ReadStateRequest,
-	ReadStateResult,
-	RebaseRequest,
-	RebaseResult,
-	RemoveWorktreeRequest,
-	RemoveWorktreeResult,
-	RenameBranchRequest,
-	RenameBranchResult,
-	ResetToCommitRequest,
-	ResetToCommitResult,
-	ResolveConflictRequest,
-	ResolveConflictResult,
-	RevertCommitRequest,
-	RevertCommitResult,
-	SetActiveWorkspacesRequest,
-	SetActiveWorkspacesResult,
-	SshStatusRequest,
-	SshStatusResult,
-	StagePathsRequest,
-	StagePathsResult,
-	SubmitFeedbackRequest,
-	SubmitFeedbackResult,
-	TranslateAvailableRequest,
-	TranslateAvailableResult,
-	TranslateTextRequest,
-	TranslateTextResult,
-	UnshallowRequest,
-	UnshallowResult,
-	UnstagePathsRequest,
-	UnstagePathsResult,
-	WriteLayoutRequest,
-	WriteLayoutResult,
-	WriteDraftRequest,
-	WriteDraftResult,
-	WriteRefFiltersRequest,
-	WriteRefFiltersResult,
-	WriteRepoLocationsRequest,
-	WriteRepoLocationsResult,
-	WriteSettingsRequest,
-	WriteSettingsResult,
-	WriteWorkspaceRequest,
-	WriteWorkspaceResult,
-} from '../../remote-types.ts';
+import type * as RemoteTypes from '../../remote-types.ts';
 import { t } from '../i18n.ts';
 
 /** Remote 调用的失败分支。 */
@@ -205,107 +17,107 @@ export type RemoteCallResult<T> =
 	| { readonly ok: false; readonly error: RemoteCallFailure };
 
 /** AI 提交信息流句柄。 */
-export interface AiCommitStream extends AsyncIterable<AiCommitFrame> {
+export interface AiCommitStream extends AsyncIterable<RemoteTypes.AiCommitFrame> {
 	/** 取消并释放流。 */
 	dispose?(): void;
 }
 
 /** 生成的 sourceControl Remote namespace 面。 */
 export interface SourceControlRemoteNamespace {
-	abortOperation(request: AbortOperationRequest, signal?: AbortSignal): Promise<RemoteCallResult<AbortOperationResult>>;
-	addRemote(request: AddRemoteRequest, signal?: AbortSignal): Promise<RemoteCallResult<AddRemoteResult>>;
-	addSafeDirectory(request: AddSafeDirectoryRequest, signal?: AbortSignal): Promise<RemoteCallResult<AddSafeDirectoryResult>>;
-	addTag(request: AddTagRequest, signal?: AbortSignal): Promise<RemoteCallResult<AddTagResult>>;
-	addToGitignore(request: AddToGitignoreRequest, signal?: AbortSignal): Promise<RemoteCallResult<AddToGitignoreResult>>;
-	addToLocalExclude(request: AddToLocalExcludeRequest, signal?: AbortSignal): Promise<RemoteCallResult<AddToLocalExcludeResult>>;
-	applyHunk(request: ApplyHunkRequest, signal?: AbortSignal): Promise<RemoteCallResult<ApplyHunkResult>>;
-	applyMerge(request: ApplyMergeRequest, signal?: AbortSignal): Promise<RemoteCallResult<ApplyMergeResult>>;
-	applyStash(request: ApplyStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<ApplyStashResult>>;
-	branchFromStash(request: BranchFromStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<BranchFromStashResult>>;
-	branchesContaining(request: BranchesContainingRequest, signal?: AbortSignal): Promise<RemoteCallResult<BranchesContainingResult>>;
-	cancelOperation(request: CancelOperationRequest, signal?: AbortSignal): Promise<RemoteCallResult<CancelOperationResult>>;
-	checkoutBranch(request: CheckoutBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<CheckoutBranchResult>>;
-	checkoutCommit(request: CheckoutCommitRequest, signal?: AbortSignal): Promise<RemoteCallResult<CheckoutCommitResult>>;
-	cherrypickCommit(request: CherrypickCommitRequest, signal?: AbortSignal): Promise<RemoteCallResult<CherrypickCommitResult>>;
-	cleanUntrackedFiles(request: CleanUntrackedFilesRequest, signal?: AbortSignal): Promise<RemoteCallResult<CleanUntrackedFilesResult>>;
-	clearDraft(request: ClearDraftRequest, signal?: AbortSignal): Promise<RemoteCallResult<ClearDraftResult>>;
-	commitDetails(request: CommitDetailsRequest, signal?: AbortSignal): Promise<RemoteCallResult<CommitDetailsResult>>;
-	commitStaged(request: CommitStagedRequest, signal?: AbortSignal): Promise<RemoteCallResult<CommitStagedResult>>;
-	compareCommits(request: CompareCommitsRequest, signal?: AbortSignal): Promise<RemoteCallResult<CompareCommitsResult>>;
-	conflictStages(request: ConflictStagesRequest, signal?: AbortSignal): Promise<RemoteCallResult<ConflictStagesResult>>;
-	createArchive(request: CreateArchiveRequest, signal?: AbortSignal): Promise<RemoteCallResult<CreateArchiveResult>>;
-	createBranch(request: CreateBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<CreateBranchResult>>;
-	createPullRequest(request: CreatePullRequestRequest, signal?: AbortSignal): Promise<RemoteCallResult<CreatePullRequestResult>>;
-	debugInfo(request: DebugInfoRequest, signal?: AbortSignal): Promise<RemoteCallResult<DebugInfoResult>>;
-	deleteBranch(request: DeleteBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<DeleteBranchResult>>;
-	deleteRemote(request: DeleteRemoteRequest, signal?: AbortSignal): Promise<RemoteCallResult<DeleteRemoteResult>>;
-	deleteRemoteBranch(request: DeleteRemoteBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<DeleteRemoteBranchResult>>;
-	deleteTag(request: DeleteTagRequest, signal?: AbortSignal): Promise<RemoteCallResult<DeleteTagResult>>;
-	deleteUserDetails(request: DeleteUserDetailsRequest, signal?: AbortSignal): Promise<RemoteCallResult<DeleteUserDetailsResult>>;
-	discardPaths(request: DiscardPathsRequest, signal?: AbortSignal): Promise<RemoteCallResult<DiscardPathsResult>>;
-	discoverRepositories(request: DiscoverRepositoriesRequest, signal?: AbortSignal): Promise<RemoteCallResult<DiscoverRepositoriesResult>>;
-	dropStash(request: DropStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<DropStashResult>>;
-	editRemote(request: EditRemoteRequest, signal?: AbortSignal): Promise<RemoteCallResult<EditRemoteResult>>;
-	editUserDetails(request: EditUserDetailsRequest, signal?: AbortSignal): Promise<RemoteCallResult<EditUserDetailsResult>>;
-	enrichRepositories(request: EnrichRepositoriesRequest, signal?: AbortSignal): Promise<RemoteCallResult<EnrichRepositoriesResult>>;
-	exportRepoConfig(request: ExportRepoConfigRequest, signal?: AbortSignal): Promise<RemoteCallResult<ExportRepoConfigResult>>;
-	feedbackInfo(request: FeedbackInfoRequest, signal?: AbortSignal): Promise<RemoteCallResult<FeedbackInfoResult>>;
-	fetch(request: FetchRequest, signal?: AbortSignal): Promise<RemoteCallResult<FetchResult>>;
-	fetchIntoLocalBranch(request: FetchIntoLocalBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<FetchIntoLocalBranchResult>>;
-	fileDiffContent(request: FileDiffContentRequest, signal?: AbortSignal): Promise<RemoteCallResult<FileDiffContentResult>>;
-	fileHunks(request: FileHunksRequest, signal?: AbortSignal): Promise<RemoteCallResult<FileHunksResult>>;
-	ghAccount(request: GhAccountRequest, signal?: AbortSignal): Promise<RemoteCallResult<GhAccountResult>>;
-	ghCreateRepo(request: GhCreateRepoRequest, signal?: AbortSignal): Promise<RemoteCallResult<GhCreateRepoResult>>;
-	ghOwners(request: GhOwnersRequest, signal?: AbortSignal): Promise<RemoteCallResult<GhOwnersResult>>;
-	ghRepoInfo(request: GhRepoInfoRequest, signal?: AbortSignal): Promise<RemoteCallResult<GhRepoInfoResult>>;
-	hooksState(request: HooksStateRequest, signal?: AbortSignal): Promise<RemoteCallResult<HooksStateResult>>;
-	initRepository(request: InitRepositoryRequest, signal?: AbortSignal): Promise<RemoteCallResult<InitRepositoryResult>>;
-	initSubmodule(request: InitSubmoduleRequest, signal?: AbortSignal): Promise<RemoteCallResult<InitSubmoduleResult>>;
-	invalidateCache(request: InvalidateCacheRequest, signal?: AbortSignal): Promise<RemoteCallResult<InvalidateCacheResult>>;
-	loadBranchBase(request: LoadBranchBaseRequest, signal?: AbortSignal): Promise<RemoteCallResult<LoadBranchBaseResult>>;
-	loadCommits(request: LoadCommitsRequest, signal?: AbortSignal): Promise<RemoteCallResult<LoadCommitsResult>>;
-	loadConfig(request: LoadConfigRequest, signal?: AbortSignal): Promise<RemoteCallResult<LoadConfigResult>>;
-	loadRefs(request: LoadRefsRequest, signal?: AbortSignal): Promise<RemoteCallResult<LoadRefsResult>>;
-	loadRepoInfo(request: LoadRepoInfoRequest, signal?: AbortSignal): Promise<RemoteCallResult<LoadRepoInfoResult>>;
-	loadRepoSync(request: LoadRepoSyncRequest, signal?: AbortSignal): Promise<RemoteCallResult<LoadRepoSyncResult>>;
-	loadReposSync(request: LoadReposSyncRequest, signal?: AbortSignal): Promise<RemoteCallResult<LoadReposSyncResult>>;
-	loadWorkingTreeSnapshot(request: LoadWorkingTreeSnapshotRequest, signal?: AbortSignal): Promise<RemoteCallResult<LoadWorkingTreeSnapshotResult>>;
-	localExcludeState(request: LocalExcludeStateRequest, signal?: AbortSignal): Promise<RemoteCallResult<LocalExcludeStateResult>>;
-	logEvent(request: LogEventRequest, signal?: AbortSignal): Promise<RemoteCallResult<LogEventResult>>;
-	merge(request: MergeRequest, signal?: AbortSignal): Promise<RemoteCallResult<MergeResult>>;
-	mergeContents(request: MergeContentsRequest, signal?: AbortSignal): Promise<RemoteCallResult<MergeContentsResult>>;
-	mergeIntoBranch(request: MergeIntoBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<MergeIntoBranchResult>>;
-	mergeLegacyEntries(request: MergeLegacyEntriesRequest, signal?: AbortSignal): Promise<RemoteCallResult<MergeLegacyEntriesResult>>;
-	popStash(request: PopStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<PopStashResult>>;
-	pullBranch(request: PullBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<PullBranchResult>>;
-	pushBranch(request: PushBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<PushBranchResult>>;
-	pushStash(request: PushStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<PushStashResult>>;
-	pushUpstream(request: PushUpstreamRequest, signal?: AbortSignal): Promise<RemoteCallResult<PushUpstreamResult>>;
-	readDraft(request: ReadDraftRequest, signal?: AbortSignal): Promise<RemoteCallResult<ReadDraftResult>>;
-	readRepoLocations(request: ReadRepoLocationsRequest, signal?: AbortSignal): Promise<RemoteCallResult<ReadRepoLocationsResult>>;
-	readState(request: ReadStateRequest, signal?: AbortSignal): Promise<RemoteCallResult<ReadStateResult>>;
-	rebase(request: RebaseRequest, signal?: AbortSignal): Promise<RemoteCallResult<RebaseResult>>;
-	removeWorktree(request: RemoveWorktreeRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoveWorktreeResult>>;
-	renameBranch(request: RenameBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RenameBranchResult>>;
-	resetToCommit(request: ResetToCommitRequest, signal?: AbortSignal): Promise<RemoteCallResult<ResetToCommitResult>>;
-	resolveConflict(request: ResolveConflictRequest, signal?: AbortSignal): Promise<RemoteCallResult<ResolveConflictResult>>;
-	revertCommit(request: RevertCommitRequest, signal?: AbortSignal): Promise<RemoteCallResult<RevertCommitResult>>;
-	setActiveWorkspaces(request: SetActiveWorkspacesRequest, signal?: AbortSignal): Promise<RemoteCallResult<SetActiveWorkspacesResult>>;
-	sshStatus(request: SshStatusRequest, signal?: AbortSignal): Promise<RemoteCallResult<SshStatusResult>>;
-	stagePaths(request: StagePathsRequest, signal?: AbortSignal): Promise<RemoteCallResult<StagePathsResult>>;
-	submitFeedback(request: SubmitFeedbackRequest, signal?: AbortSignal): Promise<RemoteCallResult<SubmitFeedbackResult>>;
-	translateAvailable(request: TranslateAvailableRequest, signal?: AbortSignal): Promise<RemoteCallResult<TranslateAvailableResult>>;
-	translateText(request: TranslateTextRequest, signal?: AbortSignal): Promise<RemoteCallResult<TranslateTextResult>>;
-	unshallow(request: UnshallowRequest, signal?: AbortSignal): Promise<RemoteCallResult<UnshallowResult>>;
-	unstagePaths(request: UnstagePathsRequest, signal?: AbortSignal): Promise<RemoteCallResult<UnstagePathsResult>>;
-	writeLayout(request: WriteLayoutRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteLayoutResult>>;
-	writeDraft(request: WriteDraftRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteDraftResult>>;
-	writeRefFilters(request: WriteRefFiltersRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteRefFiltersResult>>;
-	writeRepoLocations(request: WriteRepoLocationsRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteRepoLocationsResult>>;
-	writeSettings(request: WriteSettingsRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteSettingsResult>>;
-	writeWorkspace(request: WriteWorkspaceRequest, signal?: AbortSignal): Promise<RemoteCallResult<WriteWorkspaceResult>>;
-	models(): Promise<RemoteCallResult<AiModelsResult>>;
-	commit(request: AiCommitGenerateRequest, signal?: AbortSignal): AiCommitStream;
+	abortOperation(request: RemoteTypes.AbortOperationRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.AbortOperationResult>>;
+	addRemote(request: RemoteTypes.AddRemoteRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.AddRemoteResult>>;
+	addSafeDirectory(request: RemoteTypes.AddSafeDirectoryRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.AddSafeDirectoryResult>>;
+	addTag(request: RemoteTypes.AddTagRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.AddTagResult>>;
+	addToGitignore(request: RemoteTypes.AddToGitignoreRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.AddToGitignoreResult>>;
+	addToLocalExclude(request: RemoteTypes.AddToLocalExcludeRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.AddToLocalExcludeResult>>;
+	applyHunk(request: RemoteTypes.ApplyHunkRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ApplyHunkResult>>;
+	applyMerge(request: RemoteTypes.ApplyMergeRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ApplyMergeResult>>;
+	applyStash(request: RemoteTypes.ApplyStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ApplyStashResult>>;
+	branchFromStash(request: RemoteTypes.BranchFromStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.BranchFromStashResult>>;
+	branchesContaining(request: RemoteTypes.BranchesContainingRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.BranchesContainingResult>>;
+	cancelOperation(request: RemoteTypes.CancelOperationRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CancelOperationResult>>;
+	checkoutBranch(request: RemoteTypes.CheckoutBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CheckoutBranchResult>>;
+	checkoutCommit(request: RemoteTypes.CheckoutCommitRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CheckoutCommitResult>>;
+	cherrypickCommit(request: RemoteTypes.CherrypickCommitRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CherrypickCommitResult>>;
+	cleanUntrackedFiles(request: RemoteTypes.CleanUntrackedFilesRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CleanUntrackedFilesResult>>;
+	clearDraft(request: RemoteTypes.ClearDraftRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ClearDraftResult>>;
+	commitDetails(request: RemoteTypes.CommitDetailsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CommitDetailsResult>>;
+	commitStaged(request: RemoteTypes.CommitStagedRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CommitStagedResult>>;
+	compareCommits(request: RemoteTypes.CompareCommitsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CompareCommitsResult>>;
+	conflictStages(request: RemoteTypes.ConflictStagesRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ConflictStagesResult>>;
+	createArchive(request: RemoteTypes.CreateArchiveRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CreateArchiveResult>>;
+	createBranch(request: RemoteTypes.CreateBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CreateBranchResult>>;
+	createPullRequest(request: RemoteTypes.CreatePullRequestRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.CreatePullRequestResult>>;
+	debugInfo(request: RemoteTypes.DebugInfoRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DebugInfoResult>>;
+	deleteBranch(request: RemoteTypes.DeleteBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DeleteBranchResult>>;
+	deleteRemote(request: RemoteTypes.DeleteRemoteRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DeleteRemoteResult>>;
+	deleteRemoteBranch(request: RemoteTypes.DeleteRemoteBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DeleteRemoteBranchResult>>;
+	deleteTag(request: RemoteTypes.DeleteTagRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DeleteTagResult>>;
+	deleteUserDetails(request: RemoteTypes.DeleteUserDetailsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DeleteUserDetailsResult>>;
+	discardPaths(request: RemoteTypes.DiscardPathsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DiscardPathsResult>>;
+	discoverRepositories(request: RemoteTypes.DiscoverRepositoriesRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DiscoverRepositoriesResult>>;
+	dropStash(request: RemoteTypes.DropStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.DropStashResult>>;
+	editRemote(request: RemoteTypes.EditRemoteRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.EditRemoteResult>>;
+	editUserDetails(request: RemoteTypes.EditUserDetailsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.EditUserDetailsResult>>;
+	enrichRepositories(request: RemoteTypes.EnrichRepositoriesRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.EnrichRepositoriesResult>>;
+	exportRepoConfig(request: RemoteTypes.ExportRepoConfigRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ExportRepoConfigResult>>;
+	feedbackInfo(request: RemoteTypes.FeedbackInfoRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.FeedbackInfoResult>>;
+	fetch(request: RemoteTypes.FetchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.FetchResult>>;
+	fetchIntoLocalBranch(request: RemoteTypes.FetchIntoLocalBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.FetchIntoLocalBranchResult>>;
+	fileDiffContent(request: RemoteTypes.FileDiffContentRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.FileDiffContentResult>>;
+	fileHunks(request: RemoteTypes.FileHunksRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.FileHunksResult>>;
+	ghAccount(request: RemoteTypes.GhAccountRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.GhAccountResult>>;
+	ghCreateRepo(request: RemoteTypes.GhCreateRepoRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.GhCreateRepoResult>>;
+	ghOwners(request: RemoteTypes.GhOwnersRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.GhOwnersResult>>;
+	ghRepoInfo(request: RemoteTypes.GhRepoInfoRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.GhRepoInfoResult>>;
+	hooksState(request: RemoteTypes.HooksStateRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.HooksStateResult>>;
+	initRepository(request: RemoteTypes.InitRepositoryRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.InitRepositoryResult>>;
+	initSubmodule(request: RemoteTypes.InitSubmoduleRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.InitSubmoduleResult>>;
+	invalidateCache(request: RemoteTypes.InvalidateCacheRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.InvalidateCacheResult>>;
+	loadBranchBase(request: RemoteTypes.LoadBranchBaseRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LoadBranchBaseResult>>;
+	loadCommits(request: RemoteTypes.LoadCommitsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LoadCommitsResult>>;
+	loadConfig(request: RemoteTypes.LoadConfigRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LoadConfigResult>>;
+	loadRefs(request: RemoteTypes.LoadRefsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LoadRefsResult>>;
+	loadRepoInfo(request: RemoteTypes.LoadRepoInfoRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LoadRepoInfoResult>>;
+	loadRepoSync(request: RemoteTypes.LoadRepoSyncRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LoadRepoSyncResult>>;
+	loadReposSync(request: RemoteTypes.LoadReposSyncRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LoadReposSyncResult>>;
+	loadWorkingTreeSnapshot(request: RemoteTypes.LoadWorkingTreeSnapshotRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LoadWorkingTreeSnapshotResult>>;
+	localExcludeState(request: RemoteTypes.LocalExcludeStateRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LocalExcludeStateResult>>;
+	logEvent(request: RemoteTypes.LogEventRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.LogEventResult>>;
+	merge(request: RemoteTypes.MergeRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.MergeResult>>;
+	mergeContents(request: RemoteTypes.MergeContentsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.MergeContentsResult>>;
+	mergeIntoBranch(request: RemoteTypes.MergeIntoBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.MergeIntoBranchResult>>;
+	mergeLegacyEntries(request: RemoteTypes.MergeLegacyEntriesRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.MergeLegacyEntriesResult>>;
+	popStash(request: RemoteTypes.PopStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.PopStashResult>>;
+	pullBranch(request: RemoteTypes.PullBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.PullBranchResult>>;
+	pushBranch(request: RemoteTypes.PushBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.PushBranchResult>>;
+	pushStash(request: RemoteTypes.PushStashRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.PushStashResult>>;
+	pushUpstream(request: RemoteTypes.PushUpstreamRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.PushUpstreamResult>>;
+	readDraft(request: RemoteTypes.ReadDraftRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ReadDraftResult>>;
+	readRepoLocations(request: RemoteTypes.ReadRepoLocationsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ReadRepoLocationsResult>>;
+	readState(request: RemoteTypes.ReadStateRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ReadStateResult>>;
+	rebase(request: RemoteTypes.RebaseRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.RebaseResult>>;
+	removeWorktree(request: RemoteTypes.RemoveWorktreeRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.RemoveWorktreeResult>>;
+	renameBranch(request: RemoteTypes.RenameBranchRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.RenameBranchResult>>;
+	resetToCommit(request: RemoteTypes.ResetToCommitRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ResetToCommitResult>>;
+	resolveConflict(request: RemoteTypes.ResolveConflictRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.ResolveConflictResult>>;
+	revertCommit(request: RemoteTypes.RevertCommitRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.RevertCommitResult>>;
+	setActiveWorkspaces(request: RemoteTypes.SetActiveWorkspacesRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.SetActiveWorkspacesResult>>;
+	sshStatus(request: RemoteTypes.SshStatusRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.SshStatusResult>>;
+	stagePaths(request: RemoteTypes.StagePathsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.StagePathsResult>>;
+	submitFeedback(request: RemoteTypes.SubmitFeedbackRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.SubmitFeedbackResult>>;
+	translateAvailable(request: RemoteTypes.TranslateAvailableRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.TranslateAvailableResult>>;
+	translateText(request: RemoteTypes.TranslateTextRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.TranslateTextResult>>;
+	unshallow(request: RemoteTypes.UnshallowRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.UnshallowResult>>;
+	unstagePaths(request: RemoteTypes.UnstagePathsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.UnstagePathsResult>>;
+	writeLayout(request: RemoteTypes.WriteLayoutRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.WriteLayoutResult>>;
+	writeDraft(request: RemoteTypes.WriteDraftRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.WriteDraftResult>>;
+	writeRefFilters(request: RemoteTypes.WriteRefFiltersRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.WriteRefFiltersResult>>;
+	writeRepoLocations(request: RemoteTypes.WriteRepoLocationsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.WriteRepoLocationsResult>>;
+	writeSettings(request: RemoteTypes.WriteSettingsRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.WriteSettingsResult>>;
+	writeWorkspace(request: RemoteTypes.WriteWorkspaceRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.WriteWorkspaceResult>>;
+	models(): Promise<RemoteCallResult<RemoteTypes.AiModelsResult>>;
+	commit(request: RemoteTypes.AiCommitGenerateRequest, signal?: AbortSignal): AiCommitStream;
 }
 
 /** Client Remote 服务面。 */

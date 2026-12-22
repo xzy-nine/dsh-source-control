@@ -427,12 +427,8 @@ export async function getStatus(repo: string, limit = DETAIL_FILE_LIMIT): Promis
 	// 上限按完整深度取：浅层路径优先保留，与快照的截断规则一致。
 	const truncated = matched.length > limit;
 	const kept = truncated ? pickByDepth(matched, limit, (entry) => entry.path) : matched;
-	const deleted: string[] = [];
-	const untracked: string[] = [];
-	for (const entry of kept) {
-		if (entry.index === 'D' || entry.worktree === 'D') deleted.push(entry.path);
-		else untracked.push(entry.path);
-	}
+	const deleted = kept.filter((entry) => entry.index === 'D' || entry.worktree === 'D').map((entry) => entry.path);
+	const untracked = kept.filter((entry) => entry.index !== 'D' && entry.worktree !== 'D').map((entry) => entry.path);
 	return { deleted, untracked, truncated };
 }
 

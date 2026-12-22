@@ -2,13 +2,11 @@
   "note": "当前已接受的重复；只允许调低。调高须先确认无法消除，并在提交信息里说明理由。",
   "minLines": 2,
   "minTokens": 20,
-  "count": 15,
+  "count": 12,
   "fingerprints": [
     "src/client/api/remotes.ts|src/client/panel/use-remote-sync.ts|3|fc1943bf4f7849c7",
     "src/client/diff/merge-view.ts|src/client/panel/settings-rows.ts|5|036432cfef38d4ad",
     "src/client/graph/lanes.ts|src/client/graph/lanes.ts|3|0f8c197063b51c3d",
-    "src/client/panel/changes.ts|src/client/panel/changes.ts|3|bfdcd1a339a2aa05",
-    "src/client/panel/changes.ts|src/source-control/git-query.ts|3|982d8ed63033215b",
     "src/client/panel/commit-diff.ts|src/client/panel/commit-diff.ts|2|1f4a8ada1e92e61d",
     "src/client/panel/graph-window-cache.ts|src/source-control/repo-sync.ts|4|1361dc84c9ba15fa",
     "src/client/panel/sections/changes.ts|src/client/panel/sections/graph.ts|6|ced3385c96cb21bb",
@@ -17,7 +15,6 @@
     "src/client/panel/settings.ts|src/client/panel/use-repo-commands.ts|2|8a851bbfd88b520d",
     "src/client/panel/use-commit-selection.ts|src/client/panel/use-repo-commands.ts|5|5f334275ad8b1df8",
     "src/source-control/api/history.ts|src/source-control/api/state.ts|7|c4fb9c0c3c4d1d4c",
-    "src/source-control/api/misc.ts|src/source-control/api/misc.ts|3|0036b292e4abf834",
-    "src/source-control/api/repos.ts|src/source-control/repo-discovery.ts|1|0eaf1ea84f8fa111"
+    "src/source-control/api/misc.ts|src/source-control/api/misc.ts|3|0036b292e4abf834"
   ]
 }

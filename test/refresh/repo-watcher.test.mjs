@@ -20,9 +20,10 @@ const module = await importHostModule('source-control/repo-watcher.js');
 const {
 	closeRepositoryWatchers, noteContextTouch, noteFileWrite, noteSessionIdle, noteSessionIdleSoon, noteToolActivity,
 	noteToolSettled, onRepositoryTreeChange, onRepositoryWorktreeChange, scanRepositoriesNow,
-	nextToolScanDelay, resetToolScanBackoff, setRepoCoalesceForTest, setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest,
+	resetToolScanBackoff, setRepoCoalesceForTest, setRepositoryScanForTest, setSessionIdleDelayForTest, setToolScanThrottleForTest,
 	toolScanDelayForTest,
 } = module;
+const { nextToolScanDelay } = await importHostModule('source-control/watch/backoff.js');
 const {
 	registerRepositories, registerWorkspace, repositoryOwningPath, setActiveWorkspaces,
 } = await importHostModule('source-control/repo-watch-registry.js');
