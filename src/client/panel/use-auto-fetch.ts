@@ -5,7 +5,7 @@
  * 关闭开关或切换仓库时循环立即取消。
  */
 import React from 'react';
-import { AUTO_REFRESH_COOLDOWN_MS, autoFetchPeriodMs, nextAutoFetchPeriodMs } from './change-events.ts';
+import { AUTO_REFRESH_COOLDOWN_MS, autoFetchPeriodMs, nextAutoFetchPeriodMs } from '../shared/change-events.ts';
 import { isRepoBusy } from './busy.ts';
 import { normalizePath } from '../shared/path-key.ts';
 import type { BusyEntry } from '../shared/types.ts';

@@ -15,7 +15,7 @@ import {
 import { isRepoRoot } from './worktree-branches.js';
 import { logError, logInfo, logWarn } from './logger.js';
 import { recordCommandCost } from './api/cost.js';
-import { createRefreshScope, runInRefreshScope, type RefreshScope } from './api/refresh-scope.js';
+import { createRefreshScope, runInRefreshScope, type RefreshScope } from './refresh-scope.js';
 import { collectDiff } from './commit-diff.js';
 import { buildCommitRequest, droppedNotice } from './ai-commit-request.js';
 import { badRequestPayload, coalesceKeyOf } from './api/http.js';

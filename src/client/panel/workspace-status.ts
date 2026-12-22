@@ -10,12 +10,12 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { callApi } from '../api/http.ts';
 import { matchesRepository, subscribeRepositoryWrites } from '../api/repo-events.ts';
-import { getWorkspaceSnapshot, preloadWorkspace, subscribeWorkspace } from '../panel/repo-preload.ts';
+import { getWorkspaceSnapshot, preloadWorkspace, subscribeWorkspace } from './repo-preload.ts';
 import { availableRepoPaths } from '../../shared/repo-paths.ts';
 import type { WorkingTreeEntry } from '../shared/types.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
 import css from '../css/index.module.css';
-import { PluginLogoIcon } from './plugin-icon.ts';
+import { PluginLogoIcon } from '../ui/plugin-icon.ts';
 
 /** 工作区状态快照。 */
 export interface WorkspaceDirtyState {

@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { DEFAULT_DIFF_VIEW, diffViewOf, withDiffView } from '../../src/client/diff/diff-view.ts';
-import { defaultSettings } from '../../src/client/panel/settings-model.ts';
+import { defaultSettings } from '../../src/client/ui/settings-model.ts';
 import { parallel } from '../harness.mjs';
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */

@@ -10,10 +10,11 @@ import type { ScrollToRowRequest } from '../../graph/use-graph-windowing.ts';
 import { RepoIcon, TranslateIcon } from '../../ui/ref-icons.ts';
 import { GitGraphIcon } from '../../ui/plugin-icon.ts';
 import { CommitDetail } from '../changes.ts';
-import { interfaceLanguage, needsTranslationMemo } from '../language.ts';
+import { interfaceLanguage, needsTranslationMemo } from '../../ui/language.ts';
 import type { UseCommitStatsResult } from '../use-commit-stats.ts';
 import type { BusyFlags, Commit, CommitCacheMaps, CommitFile, PanelPhase, RefInfo, RepoNode, Settings } from '../../shared/types.ts';
-import { iconButton, stopThen } from './icon-button.ts';
+import { iconButton } from './icon-button.ts';
+import { stopThen } from '../../ui/stop-then.ts';
 import { t } from '../../i18n.ts';
 import { WorkspaceEmpty, refreshButton, SectionHead, CollapseRegion, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
 /** 进入提交对比用的修饰键名，按平台显示：macOS 用 ⌘、其余用 Ctrl。 */

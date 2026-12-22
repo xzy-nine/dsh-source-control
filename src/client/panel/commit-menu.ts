@@ -14,7 +14,7 @@ import {
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { openExternal, showContextMenu, type ContextMenuItem } from '../ui/context-menu.ts';
 import { showSelect, showText } from '../ui/dialog.ts';
-import { githubCommitUrl, githubRemoteNames, remoteNameOfBranch } from './github.ts';
+import { githubCommitUrl, githubRemoteNames, remoteNameOfBranch } from '../shared/github.ts';
 import { checkoutFailureText } from './git-messages.ts';
 import { COMMIT_MENU, MENU_ACTIONS } from './menu-actions.ts';
 import type { Commit } from '../shared/types.ts';

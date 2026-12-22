@@ -29,7 +29,7 @@ import { openCommitMenu, openRefMenu } from './commit-menu.ts';
 import {
 	getRefFilters, migrateLegacyDrafts, primeStorage, setRefFilters,
 	registerStorageFailureReporter, storageReady as storagePrimed,
-} from './storage.ts';
+} from '../store/storage.ts';
 import { logClient, migrateLegacyState } from '../api/index.ts';
 import { useAutoFetch } from './use-auto-fetch.ts';
 import { useCommitStats } from './use-commit-stats.ts';
@@ -45,7 +45,8 @@ import { mentionPathOf } from './change-tree.ts';
 import { workspaceEmptyOf } from './workspace-empty.ts';
 import { addBusy, busyFlagsOf, removeBusy, setBusyLabel } from './busy.ts';
 import { primaryActionOf } from './submit-state.ts';
-import { AI_SECTION_ANCHOR, formatDate, loadSettings, SettingsPanel, type ExternalOpenHandlers } from './settings.ts';
+import { AI_SECTION_ANCHOR, formatDate, loadSettings, SettingsPanel } from './settings.ts';
+import type { ExternalOpenHandlers } from './settings-types.ts';
 import { readAiModelCatalog, providerDisplayNameOf, type AiModelCatalogRead } from './settings-ai.ts';
 import { usePanelLayout, useRefreshClock } from './use-panel-layout.ts';
 import { useCommitComposer, useTranslateReady } from './use-commit-composer.ts';
@@ -55,7 +56,7 @@ import { useCommitSelection } from './use-commit-selection.ts';
 import { CancelDialog, CancelRow } from './cancel-banner.ts';
 import { cancellableEntriesOf } from './busy.ts';
 import { openRepoBranchMenu, openRepoMenu } from './repo-menu.ts';
-import { PLUGIN_VERSION } from '../shared/version.ts';
+import { PLUGIN_VERSION } from '../version.ts';
 import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
 import css from '../css/panel.module.css';
 import shared from '../css/shared.module.css';

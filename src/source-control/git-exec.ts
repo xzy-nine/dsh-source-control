@@ -5,7 +5,7 @@
  * 仓库写事件都在本模块。上层的工作区操作与子模块操作共用这里的 {@link runGit}。
  */
 import { cancellableKeys, runCollect, terminateAllChildren, terminateCancellable } from './host-runtime.js';
-import { countSpawnInScope, currentAbortSignal } from './api/refresh-scope.js';
+import { countSpawnInScope, currentAbortSignal } from './refresh-scope.js';
 import { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt } from './submodule-failure.js';
 import { createLimiter, type LimiterStats } from './limiter.js';
 import type { DebugOperation } from '../shared/debug-info.js';

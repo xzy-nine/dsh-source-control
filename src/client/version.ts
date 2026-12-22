@@ -1,4 +1,4 @@
-import { t } from '../i18n.ts';
+import { t } from './i18n.ts';
 /**
  * 插件版本号：由构建脚本从 package.json 注入（见 scripts/build-client.mjs 的 define）。
  *

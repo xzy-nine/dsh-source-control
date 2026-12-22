@@ -16,7 +16,7 @@ import { refIdOf } from '../shared/ref-id.ts';
 import { upstreamPartsFromRef, upstreamPartsFromShortName } from '../../shared/upstream-ref.ts';
 import { remoteHostOf, toHttpsRemoteUrl, toSshRemoteUrl } from '../git/remote-url.ts';
 import { checkoutFailureText } from './git-messages.ts';
-import { REMOTE_PROTOCOLS } from './settings-model.ts';
+import { REMOTE_PROTOCOLS } from '../ui/settings-model.ts';
 import type { HookSelection } from './hook-selection.ts';
 import { textOf, trimmedTextOf } from '../shared/text.ts';
 import type { BusyFlags, RepoSync, Settings } from '../shared/types.ts';

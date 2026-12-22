@@ -10,8 +10,8 @@ import {
 	takePersistedDraft, translateAvailable, translateText,
 } from '../api/index.ts';
 import type { HooksState } from '../api/index.ts';
-import { flushDraftSave, scheduleDraftSave, whenLegacyDraftsMigrated } from './storage.ts';
-import { interfaceLanguage, showTranslateEntry, translateCommitMessage } from './language.ts';
+import { flushDraftSave, scheduleDraftSave, whenLegacyDraftsMigrated } from '../store/storage.ts';
+import { interfaceLanguage, showTranslateEntry, translateCommitMessage } from '../ui/language.ts';
 import { canSubmitOf, commitButtonDisabledOf } from './submit-state.ts';
 import { stagedCountOf, unresolvedConflictCountOf } from './conflicts.ts';
 import { commitEntries } from './optimistic.ts';

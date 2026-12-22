@@ -3,7 +3,7 @@
  *
  * 不依赖 React，便于直接单测；渲染与请求留在 panel 目录。
  */
-import { getWorkspace, setWorkspace } from './storage.ts';
+import { getWorkspace, setWorkspace } from '../store/storage.ts';
 import { normalizePath } from '../shared/path-key.ts';
 
 /**

@@ -9,7 +9,7 @@ import { errorText } from '../../shared/error-text.ts';
 import { loadCommitStatsAndMessage, translateText } from '../api/index.ts';
 import { trimOldest } from '../shared/cache.ts';
 import { useCacheCleanup } from './use-cache-cleanup.ts';
-import { interfaceLanguage, translateCommitMessage } from './language.ts';
+import { interfaceLanguage, translateCommitMessage } from '../ui/language.ts';
 import type { CommitCacheMaps, CommitStats } from '../shared/types.ts';
 
 /** 改动统计缓存的条目上限。 */

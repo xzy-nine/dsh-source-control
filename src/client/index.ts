@@ -48,7 +48,7 @@ import { PluginLogoIcon } from './ui/plugin-icon.ts';
 import {
 	WorkspaceDirtyController,
 	WorkspaceStatusOption,
-} from './ui/workspace-status.ts';
+} from './panel/workspace-status.ts';
 import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace } from './panel/repo-preload.ts';
 import { installClientLocale, t, useLocaleRevision } from './i18n.ts';
 import css from './css/index.module.css';

@@ -16,7 +16,7 @@ import type { ChangeMenuDeps } from './change-menu.ts';
 import type { ChangeActions, ConflictAction, ConflictStages, WorkingTreeEntry } from '../shared/types.ts';
 import css from '../css/changes.module.css';
 import { cx } from '../css/cx.ts';
-import { stopThen } from './sections/icon-button.ts';
+import { stopThen } from '../ui/stop-then.ts';
 import { t } from '../i18n.ts';
 
 /** 合并冲突分组的属性。 */

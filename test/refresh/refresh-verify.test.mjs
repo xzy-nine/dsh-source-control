@@ -295,7 +295,7 @@ async function loadDraftModules() {
 	}
 	globalThis.sessionStorage = sessionStorage;
 	// 带查询串导入：每次取独立模块实例，避免模块缓存让上一次的桩继续生效。
-	const storage = await import(pathToFileURL(join(root, 'src', 'client', 'panel', 'storage.ts')).href + '?v=' + moduleGeneration);
+	const storage = await import(pathToFileURL(join(root, 'src', 'client', 'store', 'storage.ts')).href + '?v=' + moduleGeneration);
 	const state = await import(pathToFileURL(join(root, 'src', 'client', 'api', 'state.ts')).href + '?v=' + moduleGeneration);
 	return { storage, state, sessionStorage };
 }

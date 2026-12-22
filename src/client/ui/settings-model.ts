@@ -8,8 +8,8 @@ import {
 	AUTO_FETCH_PERIOD_SECONDS_DEFAULT,
 	CLEANUP_PERIOD_SECONDS_DEFAULT,
 	FALLBACK_POLL_INTERVAL_SECONDS_DEFAULT,
-} from './change-events.ts';
-import { getSettings, setSettings } from './storage.ts';
+} from '../shared/change-events.ts';
+import { getSettings, setSettings } from '../store/storage.ts';
 import { t } from '../i18n.ts';
 
 /** 提交排序选项，三档与 git 的 `--order` 参数一致。 */

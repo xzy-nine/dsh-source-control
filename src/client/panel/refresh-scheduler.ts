@@ -4,7 +4,7 @@
  * 事件驱动的两处刷新（会话事件窗口与宿主仓库写事件流）共用同一套节流与挂起规则，
  * 差异只在「能否刷新」与「重载前是否作废缓存」，由调用方以回调给出。
  */
-import { AUTO_REFRESH_COOLDOWN_MS } from './change-events.ts';
+import { AUTO_REFRESH_COOLDOWN_MS } from '../shared/change-events.ts';
 import type { BusyEntry } from '../shared/types.ts';
 
 /** 面板正忙时的复核间隔（毫秒）。 */

@@ -9,7 +9,7 @@ import type { RemoteProtocolSlot } from '../git/remote-url.ts';
 import type { SshStatusInfo } from '../api/index.ts';
 import type { Remote } from '../shared/types.ts';
 import { FieldBlock, formActions, formShell } from './settings-rows.ts';
-import { REMOTE_PROTOCOLS } from './settings-model.ts';
+import { REMOTE_PROTOCOLS } from '../ui/settings-model.ts';
 import css from '../css/settings.module.css';
 import { t } from '../i18n.ts';
 

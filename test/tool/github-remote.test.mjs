@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { parallel } from '../harness.mjs';
 import {
 	githubCommitUrl, githubRemoteNames, hasGitHubRemote, localNameForRemoteBranch, remoteNameOfBranch,
-} from '../../src/client/panel/github.ts';
+} from '../../src/client/shared/github.ts';
 
 /** 一个远端条目。 */
 const remote = (name, url) => ({ name, url });

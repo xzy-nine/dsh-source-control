@@ -9,7 +9,7 @@ import {
 	FALLBACK_POLL_SECONDS_MAX, FALLBACK_POLL_SECONDS_MIN,
 	autoFetchPeriodMs, clampSeconds, fallbackPollMs, isAutoRefreshDue, isCacheExpired,
 	nextAutoFetchPeriodMs, shouldFallbackRefresh, stableObservationsRequired,
-} from '../../src/client/panel/change-events.ts';
+} from '../../src/client/shared/change-events.ts';
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */
 parallel('刷新节拍判据', (t) => {

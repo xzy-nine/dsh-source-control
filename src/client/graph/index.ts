@@ -22,8 +22,8 @@ import {
 } from './lanes.ts';
 import { RemoteRefIcon, TagRefIcon, TranslateIcon } from '../ui/ref-icons.ts';
 import { GitGraphIcon } from '../ui/plugin-icon.ts';
-import { interfaceLanguage, showTranslateEntry, translatedTitle } from '../panel/language.ts';
-import { remoteNameOfBranch } from '../panel/github.ts';
+import { interfaceLanguage, showTranslateEntry, translatedTitle } from '../ui/language.ts';
+import { remoteNameOfBranch } from '../shared/github.ts';
 import css from '../css/graph.module.css';
 import shared from '../css/shared.module.css';
 import { cx } from '../css/cx.ts';
@@ -31,7 +31,7 @@ import {
 	avatarUrlsOf, groupText, labelsOf, titleOf,
 } from './row-model.ts';
 import { useGraphWindowing } from './use-graph-windowing.ts';
-import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/use-stuck-folders.ts';
+import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../shared/use-stuck-folders.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
 import { rowKeyHandler } from '../ui/row-keys.ts';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';

@@ -9,7 +9,7 @@ import { showConfirmation } from '../../ui/dialog.ts';
 import type { ContextMenuItem } from '../../ui/context-menu.ts';
 import { checkoutFailureText } from '../git-messages.ts';
 import { fillText } from '../menu-actions.ts';
-import { localNameForRemoteBranch, remoteNameOfBranch } from '../github.ts';
+import { localNameForRemoteBranch, remoteNameOfBranch } from '../../shared/github.ts';
 import {
 	copyRefNameItem, deleteRemoteBranchClick, isUnmergedRefusal, localBranchItem, refNameOf, remoteRefOf, runHistory, textThenRun, titledItem, withRefName, type MenuBuilders, type MenuContext,
 } from './shared.ts';

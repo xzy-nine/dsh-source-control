@@ -2,13 +2,13 @@
  * 宿主共享菜单（`ctx.contextMenus`）的承载：把自建菜单项登记成动作贡献，关闭时注销。
  *
  * 弹窗、键盘导航与视口夹取都在宿主侧；本模块只把菜单项转成宿主的动作表、为补齐项提供
- * 一个刷新信号，并判定这份贡献何时作废。菜单项定义在 `context-menu.ts`。
+ * 一个刷新信号，并判定这份贡献何时作废。菜单项形状定义在 `menu-items.ts`。
  *
  * 对菜单包只有类型依赖：宿主未提供该服务时包本身不在运行栈里，实体导入会让插件加载失败。
  */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store';
 import type { ContextMenus, ContextMenuTarget, MenuAction } from '@deepseek-ai/dsh-client-ui-context-menu/client';
-import type { ContextMenuItem } from './context-menu.ts';
+import type { ContextMenuItem } from './menu-items.ts';
 
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
 	interface ContextMenuTargetMap {

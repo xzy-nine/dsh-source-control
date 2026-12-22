@@ -5,7 +5,7 @@
  * 越界值已在设置层收拢，这里只做毫秒换算。
  */
 import React from 'react';
-import { clampSeconds, isCacheExpired, CLEANUP_PERIOD_SECONDS_DEFAULT, CLEANUP_PERIOD_SECONDS_MAX, CLEANUP_PERIOD_SECONDS_MIN } from './change-events.ts';
+import { clampSeconds, isCacheExpired, CLEANUP_PERIOD_SECONDS_DEFAULT, CLEANUP_PERIOD_SECONDS_MAX, CLEANUP_PERIOD_SECONDS_MIN } from '../shared/change-events.ts';
 
 /** 缓存清理的入参。 */
 export interface UseCacheCleanupOptions {

@@ -10,23 +10,25 @@ import { FeedbackTab } from './feedback.ts';
 import { DebugTab } from './debug.ts';
 import type { SshStatusInfo } from '../api/index.ts';
 import type { Remote, Settings } from '../shared/types.ts';
-import { DATE_FORMAT_TYPE, ORDERING } from './settings-model.ts';
+import { DATE_FORMAT_TYPE, ORDERING } from '../ui/settings-model.ts';
 import {
 	AUTO_FETCH_PERIOD_SECONDS_MAX, AUTO_FETCH_PERIOD_SECONDS_MIN, CLEANUP_PERIOD_SECONDS_MAX, CLEANUP_PERIOD_SECONDS_MIN,
 	FALLBACK_POLL_SECONDS_MAX, FALLBACK_POLL_SECONDS_MIN,
-} from './change-events.ts';
+} from '../shared/change-events.ts';
 import {
 	NumberRow, Section, SelectRow, ToggleRow,
 } from './settings-rows.ts';
 import { AiModelConfigSection, type AiModelCatalogRead } from './settings-ai.ts';
 import { RemoteConfigSection } from './settings-remote.ts';
 import { IssueLinkingForm, UserDetailsForm } from './settings-details.ts';
-import type { SettingsTab, UserDetails } from './settings-types.ts';
+import type { ExternalOpenHandlers, SettingsTab, UserDetails } from './settings-types.ts';
+
+export type { ExternalOpenHandlers } from './settings-types.ts';
 import css from '../css/settings.module.css';
 import { t } from '../i18n.ts';
 import { useModalFocus } from '../ui/modal-focus.ts';
 
-export { ORDERING, DATE_FORMAT_TYPE, REMOTE_PROTOCOLS, defaultSettings, loadSettings, saveSettings, formatDate } from './settings-model.ts';
+export { ORDERING, DATE_FORMAT_TYPE, REMOTE_PROTOCOLS, defaultSettings, loadSettings, saveSettings, formatDate } from '../ui/settings-model.ts';
 
 /**
  * 构造一行开关设置。
@@ -50,16 +52,6 @@ const PANEL_ID_OF: Readonly<Record<SettingsTab, string>> = {
 	feedback: 'ggg-set-panel-feedback',
 	debug: 'ggg-set-panel-debug',
 };
-
-/**
- * 打开外部目标的两个可选入口；由宿主能力面提供，未装载时两者都为 undefined。
- */
-export interface ExternalOpenHandlers {
-	/** 按绝对路径打开一个文件（复用更改区的文件打开接线）。 */
-	readonly onOpenFile?: ((path: string) => void) | undefined;
-	/** 在系统文件管理器中定位一个路径；返回的 promise 用于排定打开顺序。 */
-	readonly onRevealPath?: ((path: string) => void | Promise<unknown>) | undefined;
-}
 
 /** 设置面板属性。 */
 export interface SettingsPanelProps extends ExternalOpenHandlers {

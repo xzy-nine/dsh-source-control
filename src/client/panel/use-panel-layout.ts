@@ -4,7 +4,7 @@
  * 这几项只服务界面布局，与仓库数据无关；展开态与高度跨会话持久化。
  */
 import React from 'react';
-import { getLayout, setLayout } from './storage.ts';
+import { getLayout, setLayout } from '../store/storage.ts';
 import { useResizeHandler } from './use-resize.ts';
 
 /** 图形区高度的取值区间（像素）。 */

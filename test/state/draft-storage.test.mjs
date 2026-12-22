@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	clearDraftSave, draftKeyOf, flushDraftSave, migrateLegacyDrafts, registerStorageFailureReporter, scheduleDraftSave,
-} from '../../src/client/panel/storage.ts';
+} from '../../src/client/store/storage.ts';
 import { installLegacyClientConnection as installClientConnection } from '../client-remote.mjs';
 
 /** 最小浏览器存储桩：Map 实现 Storage 的读、写、删、枚举。 */

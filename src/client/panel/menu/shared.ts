@@ -7,7 +7,7 @@ import type { ContextMenuItem } from '../../ui/context-menu.ts';
 import { showCheckbox, showConfirmation, showText } from '../../ui/dialog.ts';
 import type { CheckboxOptions, ConfirmationOptions, TextOptions } from '../../ui/dialog.ts';
 import { refIdOf } from '../../shared/ref-id.ts';
-import { localNameForRemoteBranch } from '../github.ts';
+import { localNameForRemoteBranch } from '../../shared/github.ts';
 import { remotePushFailureText } from '../git-messages.ts';
 import type { MenuActionMeta } from '../menu-actions.ts';
 import type { BusyScope, Commit, Remote } from '../../shared/types.ts';

@@ -9,7 +9,7 @@
 import React from 'react';
 import { loadWorkingTreeSnapshot, type WorkingTreeSnapshot } from '../api/index.ts';
 import { entriesSignature } from './optimistic.ts';
-import { fallbackPollMs, shouldFallbackRefresh } from './change-events.ts';
+import { fallbackPollMs, shouldFallbackRefresh } from '../shared/change-events.ts';
 import { isReadBlocked } from './busy.ts';
 import { beginOwnedBackground, endBackground } from './refresh-status.ts';
 import { mergeSnapshot } from './graph-state.ts';

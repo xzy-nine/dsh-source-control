@@ -19,7 +19,7 @@ import type { AiStats, BusyFlags, ChangeActions, ConflictAction, ConflictStages,
 import { ConflictGroup } from '../conflict-group.ts';
 import { indexGroupOf } from '../conflicts.ts';
 import { absolutePathOf } from '../change-tree.ts';
-import { useStuckFolders } from '../use-stuck-folders.ts';
+import { useStuckFolders } from '../../shared/use-stuck-folders.ts';
 import type { ChangeMenuDeps } from '../change-menu.ts';
 import { WorkspaceEmpty, refreshButton, SectionHead, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
 
