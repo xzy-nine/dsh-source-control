@@ -31,7 +31,7 @@ import {
 	avatarUrlsOf, groupText, labelsOf, titleOf,
 } from './row-model.ts';
 import { useGraphWindowing } from './use-graph-windowing.ts';
-import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../shared/use-stuck-folders.ts';
+import { useStuckFolders } from '../shared/use-stuck-folders.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
 import { rowKeyHandler } from '../ui/row-keys.ts';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -608,7 +608,7 @@ function CommitGraphView({
 		() => `${String(range.first)}-${String(range.last)}-${String(selectedHash ?? '')}`,
 		[range.first, range.last, selectedHash],
 	);
-	useStuckFolders(graphRef, foldersSignature, ROW_HEIGHT_FOR_STICKY);
+	useStuckFolders(graphRef, foldersSignature, ROW_HEIGHT);
 
 	// 上报可见窗口内的提交：标题栏的批量翻译按这一批下发。
 	const visibleCommits = React.useMemo(() => {
@@ -684,7 +684,7 @@ function CommitGraphView({
 	}
 	return React.createElement(
 		'div',
-		{ className: css.graph, ref: graphRef, onScroll: handleScroll, 'data-graph-scroll': '' },
+		{ className: css.graph, ref: graphRef, onScroll: handleScroll, 'data-graph-scroll': '', style: { '--sc-row-height': `${ROW_HEIGHT}px` } },
 		// 未渲染部分用等高空占位撑起滚动条：提交行高固定，高度可直接由行数算出。
 		first > 0 && React.createElement('div', { key: 'spacerTop', style: { height: offsets[first] } }),
 		...items,

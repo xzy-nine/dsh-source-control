@@ -5,41 +5,17 @@
  * 零上下文切块的两个可观察后果——块的范围等于改动范围，且单独重放一块只把那一处写进索引。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
-
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { tempPath } from '../harness.mjs';
+import { join } from 'node:path';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-
-/** 建一个隔离仓库并给出 git 辅助函数。 */
-function makeRepo() {
-	const repo = tempPath('gg-hunk-apply-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'hunk@example.com');
-	git('config', 'user.name', 'Hunk');
-	return { repo, git };
-}
-
-/**
- * 造一个真实路由调用器。
- *
- * @param repo - 仓库路径。
- * @returns 发消息的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
+/** 建一个隔离仓库：本文件只用到提交身份与 git 句柄。 */
+function makeHunkRepo() {
+	return makeRepo({ prefix: 'gg-hunk-apply-', email: 'hunk@example.com', name: 'Hunk' });
 }
 
 /** 一份 20 行的文件，改第 3、4、15 行（三处改动、两段相隔较远）。 */
@@ -48,7 +24,7 @@ function baseLines() {
 }
 
 test('块的范围等于改动范围，不含未改动的上下文', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = makeHunkRepo();
 	try {
 		const lines = baseLines();
 		writeFileSync(join(repo, 'f.txt'), `${lines.join('\n')}\n`);
@@ -59,7 +35,7 @@ test('块的范围等于改动范围，不含未改动的上下文', async () =>
 		lines[14] = 'line 15 CHANGED';
 		writeFileSync(join(repo, 'f.txt'), `${lines.join('\n')}\n`);
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const payload = await call({ command: 'fileHunks', filePath: 'f.txt', staged: false });
 		assert.equal(payload.error, null);
 		const hunks = payload.hunks;
@@ -78,7 +54,7 @@ test('块的范围等于改动范围，不含未改动的上下文', async () =>
 });
 
 test('单独暂存一块只把那一处写进索引', async () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = makeHunkRepo();
 	try {
 		const lines = baseLines();
 		writeFileSync(join(repo, 'f.txt'), `${lines.join('\n')}\n`);
@@ -88,7 +64,7 @@ test('单独暂存一块只把那一处写进索引', async () => {
 		lines[14] = 'line 15 CHANGED';
 		writeFileSync(join(repo, 'f.txt'), `${lines.join('\n')}\n`);
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const applied = await call({ command: 'applyHunk', filePath: 'f.txt', indexes: [0], direction: 'stage' });
 		assert.equal(applied.error, null, `暂存应成功：${String(applied.error)}`);
 

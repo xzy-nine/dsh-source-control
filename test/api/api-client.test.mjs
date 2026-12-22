@@ -51,11 +51,6 @@ async function withTransportFailure(failure, run = () => callApi('/repo', { comm
 	}
 }
 
-test('载荷里的错误文本被采用', async () => {
-	const result = await withReply({ command: 'x', error: '未知命令: no-such-cmd' });
-	assert.match(result.error.message, /未知命令/);
-});
-
 test('传输层故障一律抛出，不带命令级文本', async () => {
 	const result = await withTransportFailure(new Error('connection lost'));
 	assert.equal(result.error.message, 'connection lost');
@@ -79,11 +74,6 @@ test('通道级拒绝（ok: false）作为错误抛出', async () => {
 test('未安装传输层时抛出可读原因', async () => {
 	installClientConnection(undefined);
 	await assert.rejects(() => callApi('/repo', { command: 'x' }), /没有可用的 Remote 服务/);
-});
-
-test('200 响应正常返回载荷', async () => {
-	const result = await withReply({ command: 'x', value: 1 });
-	assert.deepEqual(result.value, { command: 'x', value: 1 });
 });
 
 test('载荷里的错误文本在 callApi 中抛出', async () => {

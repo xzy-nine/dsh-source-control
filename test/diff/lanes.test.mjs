@@ -5,7 +5,6 @@
  * 否则分支线会在行与行之间断开。
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parallel } from '../harness.mjs';
@@ -220,12 +219,7 @@ parallel('泳道布局', (t) => {
 		assert.equal(laneColour(LANE_COLOURS.length + 3), LANE_COLOURS[3]);
 	});
 
-	t.test('行高常量与样式一致', () => {
-		// 行高同时由布局常量（SVG 高度、行偏移累加）与 CSS（行盒与泳道盒）决定：
-		// 两侧脱钩会让泳道线与提交行错位。
-		const styles = readFileSync(join(root, 'src', 'client', 'css', 'graph.module.css'), 'utf8');
-		const heights = [...styles.matchAll(/height:\s*(\d+)px/g)].map((match) => Number(match[1]));
-		assert.ok(heights.includes(ROW_HEIGHT), `样式里应有一处行高等于 ROW_HEIGHT（${String(ROW_HEIGHT)}px）`);
+	t.test('泳道宽度是整数像素', () => {
 		assert.equal(LANE_WIDTH % 1, 0, '泳道宽度必须是整数像素，否则中心线落在半像素上');
 	});
 

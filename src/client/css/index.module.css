@@ -61,9 +61,9 @@
    forge 的并排行是两个等宽格子，因此把每个格子收窄半个列宽即可空出中间那条。
    只有确实要画分段列时这里才加 `data-sc-lane`：单侧改动、折叠、提交作用域都没有分段
    按钮，那时不该白占宽度。 */
-[data-sc-lane] :global([data-diff-pair]){column-gap:20px}
+[data-sc-lane] :global([data-diff-pair]){column-gap:var(--sc-hunk-lane-width)}
 
-[data-sc-lane] :global([data-forge-notes]){column-gap:20px}
+[data-sc-lane] :global([data-forge-notes]){column-gap:var(--sc-hunk-lane-width)}
 
 /* 增减行数：与评审视图同色同字号。 */
 .counts{display:inline-flex;flex:none;gap:6px;align-items:center;font-family:var(--ds-font-family-code, monospace);font-size:12px;line-height:20px}

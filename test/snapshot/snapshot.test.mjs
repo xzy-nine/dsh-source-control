@@ -4,46 +4,20 @@
  * 被测模块有内部 `.js` 相对导入，无法由 `src/` 直连 `.ts`，因此从 `lib/` 产物导入。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-
-/**
- * 建一个已配置身份的隔离仓库。
- *
- * @returns 仓库路径与 git / 写文件辅助函数。
- */
-function makeRepo() {
-	const repo = tempPath('gg-snap-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'snap@example.com');
-	git('config', 'user.name', 'Snap');
-	return { repo, git, write };
-}
-
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发送命令并解析响应的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
+/** 建一个已配置身份的隔离仓库。 */
+function makeSnapRepo() {
+	return makeRepo({ prefix: 'gg-snap-', email: 'snap@example.com', name: 'Snap' });
 }
 
 /** 请求一次工作区快照。 */
@@ -122,13 +96,13 @@ async function snapshotWithWorkingTree(call, git) {
 }
 
 test('干净仓库：entries 为空且无上游', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
 		git('commit', '-q', '-m', 'first');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git);
 		assert.equal(snap.command, 'loadWorkingTreeSnapshot');
 		assert.equal(String(snap.repo).replace(/\\/g, '/'), repo.replace(/\\/g, '/'));
 		assert.equal(snap.error, null);
@@ -143,7 +117,7 @@ test('干净仓库：entries 为空且无上游', async () => {
 });
 
 test('工作区快照：未跟踪、已修改、已暂存、重命名（含中文路径）与排序', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'one\n');
 		write('mod.txt', 'm\n');
@@ -159,7 +133,7 @@ test('工作区快照：未跟踪、已修改、已暂存、重命名（含中�
 		git('mv', '中文原.md', '中文新.md');
 		write('untracked.txt', 'u\n');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.entries.length, 5);
 
@@ -205,7 +179,7 @@ test('工作区快照：未跟踪、已修改、已暂存、重命名（含中�
 });
 
 test('分离头指针：branch 为 null', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -213,7 +187,7 @@ test('分离头指针：branch 为 null', async () => {
 		git('checkout', '-q', '--detach');
 		assert.equal(git('branch', '--show-current').trim(), '');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.branch, null);
 		assert.equal(snap.upstream, null);
@@ -225,7 +199,7 @@ test('分离头指针：branch 为 null', async () => {
 });
 
 test('无上游：已配置远程但分支未跟踪时 upstream 为 null、ahead/behind 为 0', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	const remote = tempPath('gg-snap-untracked-');
 	try {
 		execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
@@ -235,7 +209,7 @@ test('无上游：已配置远程但分支未跟踪时 upstream 为 null、ahead
 		git('remote', 'add', 'origin', remote);
 		git('fetch', '-q', 'origin');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.branch, 'main');
 		assert.equal(snap.upstream, null);
@@ -248,7 +222,7 @@ test('无上游：已配置远程但分支未跟踪时 upstream 为 null、ahead
 });
 
 test('有上游：领先 1 落后 0', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	const remote = tempPath('gg-snap-ahead-');
 	try {
 		execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
@@ -262,7 +236,7 @@ test('有上游：领先 1 落后 0', async () => {
 		git('add', '-A');
 		git('commit', '-q', '-m', 'second');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.branch, 'main');
 		assert.equal(snap.upstream, 'origin/main');
@@ -275,7 +249,7 @@ test('有上游：领先 1 落后 0', async () => {
 });
 
 test('上游引用被删除但 branch.<name>.remote 仍在：upstream 为 null、ahead/behind 为 0', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	const remote = tempPath('gg-snap-gone-');
 	try {
 		execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
@@ -289,7 +263,7 @@ test('上游引用被删除但 branch.<name>.remote 仍在：upstream 为 null�
 		assert.equal(git('config', 'branch.main.remote').trim(), 'origin');
 		assert.equal(git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main').trim(), '');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.branch, 'main');
 		assert.equal(snap.upstream, null);
@@ -302,7 +276,7 @@ test('上游引用被删除但 branch.<name>.remote 仍在：upstream 为 null�
 });
 
 test('上游是名字形如 `heads/x` 的本地分支时，引用仍是那个本地分支', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -311,7 +285,7 @@ test('上游是名字形如 `heads/x` 的本地分支时，引用仍是那个本
 		git('branch', '--set-upstream-to=heads/foo', 'main');
 		// git 打印的短名是 `heads/foo`：只试 `refs/heads/foo` 会落空。
 		assert.equal(git('for-each-ref', '--format=%(upstream)', 'refs/heads/main').trim(), 'refs/heads/heads/foo');
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.equal(snap.upstreamRef, 'refs/heads/heads/foo', '完整引用是那个本地分支');
 	} finally {
@@ -320,7 +294,7 @@ test('上游是名字形如 `heads/x` 的本地分支时，引用仍是那个本
 });
 
 test('上游是名字形如 `remotes/x` 的本地分支时，引用仍按本地分支给出', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'one\n')
 		git('add', '-A')
@@ -328,7 +302,7 @@ test('上游是名字形如 `remotes/x` 的本地分支时，引用仍按本地�
 		git('branch', 'remotes/origin/main')
 		// 同名远程跟踪引用不在场：只有本地分支这一种可能。
 		git('branch', '--set-upstream-to=remotes/origin/main', 'main')
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git)
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git)
 		assert.equal(snap.error, null)
 		assert.equal(snap.upstreamRef, 'refs/heads/remotes/origin/main', '完整引用取本地分支')
 	} finally {
@@ -337,7 +311,7 @@ test('上游是名字形如 `remotes/x` 的本地分支时，引用仍按本地�
 })
 
 test('对照：复杂工作区下快照条目与 git status 的独立推导一致', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('keep.txt', 'keep\n');
 		write('mod.txt', 'm\n');
@@ -354,7 +328,7 @@ test('对照：复杂工作区下快照条目与 git status 的独立推导一�
 		write('keep.txt', 'keep2\n');
 		write('untracked.txt', 'u\n');
 
-		const { snap } = await snapshotWithWorkingTree(await makeCaller(repo), git);
+		const { snap } = await snapshotWithWorkingTree(await makeRouteCaller(repo), git);
 		assert.equal(snap.error, null);
 		assert.ok(snap.entries.length > 0, '复杂工作区应有条目');
 
@@ -374,7 +348,7 @@ test('对照：复杂工作区下快照条目与 git status 的独立推导一�
 
 test('非仓库：不起子进程，直接回空快照', async () => {
 	const absent = join(tmpdir(), `gg-snap-absent-${Date.now()}`);
-	const snap = await snapshot(await makeCaller(absent));
+	const snap = await snapshot(await makeRouteCaller(absent));
 	assert.equal(snap.command, 'loadWorkingTreeSnapshot');
 	/*
 	 * 非仓库路径不会让每条 git 命令各自失败一遍：工作区根常常只是一层目录，那样一轮刷新会起
@@ -389,12 +363,8 @@ test('非仓库：不起子进程，直接回空快照', async () => {
 	assert.equal((snap.entries ?? []).length, 0, '非仓库没有工作区条目');
 });
 
-test('合并状态：冲突合并与无冲突 --no-commit 合并都判为合并中', async () => {
-	/*
-	 * 两种情形都要覆盖：`--no-commit` 的无冲突合并没有 unmerged 记录，
-	 * 只看 `git status` 的冲突列会漏判。
-	 */
-	const { repo, git, write } = makeRepo();
+test('合并状态：冲突合并判为合并中并可中止', async () => {
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'base\n');
 		git('add', '-A');
@@ -406,7 +376,7 @@ test('合并状态：冲突合并与无冲突 --no-commit 合并都判为合并�
 		write('a.txt', 'main\n');
 		git('commit', '-q', '-am', 'main');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		assert.equal((await freshSnapshot(call)).operation, null, '未合并时没有停下的操作');
 
 		// 冲突合并：git 以非零退出，合并状态仍建立。
@@ -424,7 +394,7 @@ test('合并状态：冲突合并与无冲突 --no-commit 合并都判为合并�
 });
 
 test('合并状态：无冲突的 --no-commit 合并也判为合并中', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'base\n');
 		git('add', '-A');
@@ -439,7 +409,7 @@ test('合并状态：无冲突的 --no-commit 合并也判为合并中', async (
 		git('commit', '-q', '-m', 'main');
 		git('merge', '--no-ff', '--no-commit', 'feat');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const snap = await snapshot(call);
 		assert.equal(snap.entries.some((entry) => entry.index === 'U' || entry.worktree === 'U'), false, '没有冲突记录');
 		assert.equal(snap.operation, 'merge', '仍应判为合并中');
@@ -453,7 +423,7 @@ test('合并状态：冲突合并后不作废缓存也能读到合并状态', as
 	 * 冲突合并以非零退出，但已建立待合并状态与未解决条目。宿主快照缓存由写命令结束时的通知
 	 * 清空；只在退出码为 0 时通知会让这里读到合并前的快照。
 	 */
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'base\n');
 		git('add', '-A');
@@ -465,7 +435,7 @@ test('合并状态：冲突合并后不作废缓存也能读到合并状态', as
 		write('a.txt', 'main\n');
 		git('commit', '-q', '-am', 'main');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const before = await snapshot(call);
 		assert.equal(before.operation, null);
 		assert.deepEqual(before.entries, []);
@@ -491,7 +461,7 @@ function gitAllowingFailure(repo, ...args) {
 }
 
 test('操作状态：拣选、还原与变基停下都判出具体操作', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -503,7 +473,7 @@ test('操作状态：拣选、还原与变基停下都判出具体操作', async
 		write('a.txt', 'main\n');
 		git('commit', '-q', '-am', 'main2');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		assert.equal((await snapshot(call)).operation, null, '干净工作区没有停下的操作');
 
 		gitAllowingFailure(repo, 'cherry-pick', 'feat');
@@ -541,7 +511,7 @@ test('操作状态：拣选、还原与变基停下都判出具体操作', async
 });
 
 test('操作状态：apply 后端的变基与 git am 共用目录名，只认变基', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -550,7 +520,7 @@ test('操作状态：apply 后端的变基与 git am 共用目录名，只认变
 		write('a.txt', 'two\n');
 		git('commit', '-q', '-am', 'c2');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		// git am 停在 rebase-apply 目录上，但那份目录里没有 rebasing 标记。
 		gitAllowingFailure(repo, 'am', join(repo, 'patches', '0001-c1.patch'));
 		assert.equal((await freshSnapshot(call)).operation, null, 'git am 不算仓库操作');

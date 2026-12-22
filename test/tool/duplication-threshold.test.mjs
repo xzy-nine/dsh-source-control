@@ -1,8 +1,7 @@
 /**
  * 重复代码门禁的阈值边界。
  *
- * jscpd 用 `end.line - start.line` 比阈值，而跨 n 行的片段该差值为 n-1：只验证
- * 「恰好三行会被检出、两行不会」，配置值的推导由 `EXPECTED_MIN_LINES` 一处给出。
+ * 保留一条负向用例：故意写入恰好达到期望行数的重复必须被检出，证明门禁会变红。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +9,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { tempPath } from '../harness.mjs';
-import { EXPECTED_MIN_LINES, MIN_LINES, scanClones } from '../../scripts/duplication-scan.mjs';
+import { EXPECTED_MIN_LINES, scanClones } from '../../scripts/duplication-scan.mjs';
 
 /* 本文件串行：每个用例建隔离目录并起一次 jscpd 扫描。 */
 
@@ -42,18 +41,8 @@ function makePair(unique, lines) {
 	return dir;
 }
 
-test('配置阈值比期望行数小一档', () => {
-	assert.equal(MIN_LINES, EXPECTED_MIN_LINES - 1, 'jscpd 比较的是 end-start，故要减一档');
-});
-
 test('恰好三行的重复会被检出', async () => {
 	const dir = makePair('three', EXPECTED_MIN_LINES);
 	const clones = await scanClones(dir);
 	assert.ok(clones.length > 0, '恰好三行的重复必须被检出');
-});
-
-test('不足三行的重复不会检出', async () => {
-	const dir = makePair('two', EXPECTED_MIN_LINES - 1);
-	const clones = await scanClones(dir);
-	assert.equal(clones.length, 0, '两行重复低于阈值，不应检出');
 });

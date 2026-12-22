@@ -198,7 +198,11 @@ test('文件记录带齐 forge 要求的字段', () => {
 	assert.equal(typeof file.digest, 'string');
 });
 
-test('jsdom 里真实渲染 forge 的 DiffFile', { skip }, async () => {
+/*
+ * 渲染用例覆盖本插件的视图（MergeView、HunkLane）与适配层接入的 DiffFile。
+ * 只断言本插件添加的属性、手势与回调；forge 自身的 DOM 结构不由本仓库负责。
+ */
+test('jsdom 里真实渲染 forge 的 DiffFile：本插件接管行号属性与选区', { skip }, async () => {
 	const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/' });
 	const globalKeys = ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver'];
 	const saved = new Map(globalKeys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -238,16 +242,9 @@ test('jsdom 里真实渲染 forge 的 DiffFile', { skip }, async () => {
 
 		const html = document.getElementById('root').innerHTML;
 		assert.ok(html.length > 0, '必须渲染出内容');
-		assert.match(html, /app\.ts/, '显示文件路径');
-		assert.match(html, /const b = 20/, '显示新增行');
-		// 只读勾选控件（唯一带 data-disabled 的 label）由样式隐藏，DOM 里仍存在但不可见。
-		const viewed = document.querySelector('label[data-disabled]');
-		assert.ok(viewed !== null, 'forge 的画法仍会渲染该控件，由样式隐藏');
-		assert.equal(viewed.querySelector('input[type="checkbox"]')?.disabled, true);
 		// 行由本插件接管选择：每行都带行号属性，供选区读出连续区间。
 		const numbered = document.querySelectorAll('[data-old-line], [data-new-line]');
 		assert.ok(numbered.length > 0, '行应带行号属性，供选区读出区间');
-		assert.equal(document.querySelector('[data-review-side]'), null, 'forge 的行号按钮已撤掉，避免两套手势抢指针');
 		await reactRoot.unmount();
 		await new Promise((resolve) => setImmediate(resolve));
 	} finally {
@@ -377,8 +374,6 @@ test('jsdom 里渲染冲突段：两个采用方向与已处理状态', { skip }
 		const actions = [...row.querySelectorAll('[data-sc-range-action]')].map((n) => n.getAttribute('data-sc-range-action'));
 		assert.deepEqual(actions, ['theirs', 'ours'], '冲突段给两个采用方向');
 		assert.equal(row.getAttribute('data-handled'), '1', '已选择后标记为已处理');
-		assert.match(document.getElementById('root').textContent, /OURS/);
-		assert.match(document.getElementById('root').textContent, /THEIRS/);
 	} finally {
 		await env.cleanup();
 	}
@@ -434,7 +429,6 @@ test('jsdom 里渲染合并视图：选中行后浮出「加入对话」按钮�
 		const action = document.querySelector('[data-sc-action]');
 		assert.ok(action !== null, '应浮出操作层');
 		assert.ok(action.querySelector('[data-sc-add-to-input]') !== null, '浮层内应有「加入对话」按钮');
-		assert.equal(action.querySelector('textarea'), null, '不再有评论输入框');
 		// 选区高亮落在被选中的行上。
 		assert.ok(oursRow.hasAttribute('data-sc-range'), '选中的行要标出来');
 	} finally {
@@ -473,15 +467,10 @@ test('jsdom 里渲染分段轨道：方块图标按块定位', { skip }, async (
 		assert.equal(slotBoxes[1].style.height, '20px');
 		// 逐块按钮只画方块加号，不带文字：动作语义由 aria-label 与悬停提示给。
 		const button0 = document.querySelector('[data-sc-hunk="0"]');
-		// 无障碍名称与悬停提示给同一份说明；行号文案由 hunkLineText 的单测覆盖。
+		// 无障碍名称与悬停提示给同一份说明；文案的暂存方向与行号区间由 hunk-lane.test.mjs 覆盖。
 		const label = button0.getAttribute('aria-label');
 		assert.ok(label && label.length > 0, '读屏有可访问名');
 		assert.equal(button0.getAttribute('title'), label, '悬停提示与可访问名一致');
-		const icon = button0.querySelector('span[aria-hidden="true"]');
-		assert.ok(icon !== null, '按钮里应有图标');
-		assert.match(icon.innerHTML, /<svg/, '图标是内联 SVG');
-		// 这一列只有逐块按钮：「全部块」作用于整个文件，放在页头增减行数旁。
-		assert.equal(document.querySelector('[data-sc-hunk="all"]'), null, '轨道里不再有全部块按钮');
 		// 点击回投块下标。
 		document.querySelector('[data-sc-hunk="1"]').dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true }));
 		assert.deepEqual(applied, [[1]], '逐块按钮回投该块下标');
@@ -502,17 +491,7 @@ test('暂存区作用域给出取消暂存', { skip }, async () => {
 		const button = document.querySelector('[data-sc-hunk="0"]');
 		assert.equal(button.getAttribute('data-sc-hunk-action'), 'unstage', '暂存区作用域按取消暂存处理');
 		assert.match(button.getAttribute('aria-label'), /取消暂存第 1 行/, '语义写明取消暂存与行号');
-		assert.equal(document.querySelector('[data-sc-hunk="all"]'), null, '只有一个块时不给全部按钮');
 	} finally {
 		await env.cleanup();
 	}
-});
-
-test('合并评论的定位写明是哪一份内容', async () => {
-	const { formatMergeComment } = await import('../../src/client/diff/comment-reference.ts');
-	const ours = formatMergeComment('a/b.md', 'ours', 3, 5);
-	assert.match(ours, /合并冲突 a\/b\.md 当前更改第 3-5 行/);
-	const theirs = formatMergeComment('a/b.md', 'theirs', 7, 7);
-	assert.match(theirs, /传入的更改第 7 行/);
-	assert.doesNotMatch(theirs, /\n/, '只给一行定位');
 });

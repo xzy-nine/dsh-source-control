@@ -6,7 +6,6 @@
  * 旧草稿只由调用方显式取回与删除。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,12 +13,15 @@ import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+
+/** 仓库根：草稿模块从 src/ 直连 TS。 */
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+import { makeRepo } from '../helpers/repo-maker.mjs';
 import { installLegacyClientConnection as installClientConnection } from '../client-remote.mjs';
 
 /* 本文件的用例必须串行执行：用例逐个替换 globalThis.sessionStorage 与 fetch */
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
 /**
  * 提交图取数参数：调用方未给出远程与贮藏，由宿主自行读取。
@@ -57,17 +59,11 @@ function removeTemp(dir) {
 }
 
 /** 建一个已配置身份的隔离仓库。 */
-function makeRepo() {
-	const repo = tempPath('gg-refresh-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, text) => writeFileSync(join(repo, name), text);
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'refresh@example.com');
-	git('config', 'user.name', 'Refresh');
-	return { repo, git, write };
+function makeRefreshRepo() {
+	return makeRepo({ prefix: 'gg-refresh-', email: 'refresh@example.com', name: 'Refresh' });
 }
 
-const repoTemplate = makeRepo().repo;
+const repoTemplate = makeRefreshRepo().repo;
 test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 function freshRepo() {
 	const repo = tempPath('gg-tmpl-');
@@ -78,13 +74,6 @@ function freshRepo() {
 	return { repo, git, write };
 }
 
-/** 取一条经真实路由 handler 发请求的调用函数。 */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
-}
 
 /** 条目按契约四字段归一，便于逐条对照。 */
 function normalize(entries) {
@@ -120,7 +109,7 @@ test('快照条目与 git status 的独立推导逐条一致', async () => {
 		git('mv', '中文旧.md', '中文新.md');
 		write('untracked.txt', 'u\n');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const snapshot = await call({ command: 'loadWorkingTreeSnapshot' });
 		assert.equal(snapshot.error, null);
 		assert.deepEqual(normalize(snapshot.entries), deriveEntries(git));
@@ -193,7 +182,7 @@ test('提交集合与顺序由 git log 独立推导，标记与伪提交符合�
 		git('stash', 'push', '-u', '-m', 'wip');
 		write('renamed.txt', 'modified\n');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const data = await call(COMMITS_MESSAGE);
 		assert.equal(data.error, null);
 		const commits = data.commits;
@@ -240,7 +229,7 @@ test('提交集合与顺序由 git log 独立推导，标记与伪提交符合�
 test('无提交的仓库：提交图为空且无伪提交', async () => {
 	const { repo } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const data = await call(COMMITS_MESSAGE);
 		assert.equal(data.commits.length, 0);
 		assert.equal(data.head, null);

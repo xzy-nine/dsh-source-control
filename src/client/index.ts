@@ -40,6 +40,7 @@ import { isCurrentDiffRequest, nextDiffRequest, type DiffPageKey, type DiffReque
 import type { LineRange } from './diff/line-range.ts';
 import { HunkLane } from './diff/hunk-bar.ts';
 import { hunkSlots, sameSlots, scrollToHunk, type HunkSlot } from './diff/hunk-lane.ts';
+import { HUNK_LANE_VARS } from './diff/hunk-lane-width.ts';
 import { analyzeMerge, type MergeChoice } from '../shared/merge-ranges.ts';
 import { showMessage } from './ui/dialog.ts';
 import { MotionRoot } from './ui/motion.ts';
@@ -799,6 +800,7 @@ function GitDiffTab(props) {
 			{
 				className: css.diffBody, 'data-sc-diff-body': '', ref: bodyRoot,
 				'data-sc-lane': laneVisible ? '' : undefined,
+				style: HUNK_LANE_VARS,
 			},
 			React.createElement(ForgeDiffView, {
 				path: currentPath,

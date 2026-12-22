@@ -7,14 +7,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const { JSDOM } = await import('jsdom');
-const { hunkLineText, hunkSlots, markHunkRows, sameSlots, scrollToHunk } = await import('../../src/client/diff/hunk-lane.ts');
+const { hunkActionTitle, hunkLineText, hunkSlots, markHunkRows, sameSlots, scrollToHunk } = await import('../../src/client/diff/hunk-lane.ts');
 const { setShownSide, titleScopeOf } = await import('../../src/client/diff/shown-side.ts');
 
 /** 造一个正文容器：每行带两侧行号，行高固定 22。 */
@@ -99,6 +94,14 @@ test('行号提示用区间写法而不是补丁头', () => {
 	assert.equal(hunkLineText(deletion), '第 7-8 行', '纯删除块按旧侧行号');
 });
 
+test('动作文案带暂存方向与行号区间', () => {
+	const single = { index: 0, header: '@@ -1,1 +1,1 @@', oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 };
+	const multi = { index: 1, header: '@@ -10,3 +10,3 @@', oldStart: 10, oldLines: 3, newStart: 10, newLines: 3 };
+	assert.match(hunkActionTitle(single, false), /暂存第 1 行/);
+	assert.match(hunkActionTitle(single, true), /取消暂存第 1 行/);
+	assert.match(hunkActionTitle(multi, false), /暂存第 10-12 行/);
+});
+
 test('跳到某一块会滚动到它的改动首行', () => {
 	const dom = new JSDOM('<!doctype html><html><body></body></html>');
 	const body = buildBody(dom.window.document, [[9, 9], [10, 10], [11, 11], [30, 30]]);
@@ -165,26 +168,6 @@ test('显示侧决定标题，且可在两侧之间来回切', () => {
 	setShownSide(address, true);
 	assert.deepEqual(titleScopeOf(address, commitScope), commitScope, '提交作用域不跟随显示侧');
 	setShownSide(address, null);
-});
-
-test('轨道宽度与正文让出的空隙相等', () => {
-	// 轨道叠在两栏正文的中间缝上：让出的 column-gap 必须与轨道同宽，窄了按钮压到代码上，
-	// 宽了正文中间留出空白。两个数字分属两个 CSS 模块，只能靠这条断言保持一致。
-	const lane = readFileSync(join(root, 'src', 'client', 'css', 'hunk-bar.module.css'), 'utf8');
-	const laneBody = /\.lane\s*\{([^}]*)\}/.exec(lane)?.[1] ?? '';
-	const width = Number(/width\s*:\s*(\d+)px/.exec(laneBody)?.[1]);
-	assert.ok(Number.isFinite(width) && width > 0, '轨道应有像素宽度');
-	// 按钮是方形，且必须放得进轨道。
-	const button = /\.button\s*\{([^}]*)\}/.exec(lane)?.[1] ?? '';
-	assert.equal(Number(/width\s*:\s*(\d+)px/.exec(button)?.[1]), Number(/height\s*:\s*(\d+)px/.exec(button)?.[1]), '按钮应为正方形');
-	assert.ok(Number(/width\s*:\s*(\d+)px/.exec(button)?.[1]) <= width, '按钮不得宽于轨道');
-	// 轨道以中线居中：负一半的外边距。
-	assert.equal(Number(/margin-left\s*:\s*(-\d+)px/.exec(laneBody)?.[1]), -width / 2, '轨道按其宽度的一半居中');
-
-	const page = readFileSync(join(root, 'src', 'client', 'css', 'index.module.css'), 'utf8');
-	const gaps = [...page.matchAll(/\[data-sc-lane\][^{]*\{[^}]*column-gap\s*:\s*(\d+)px/g)].map((match) => Number(match[1]));
-	assert.ok(gaps.length > 0, '应存在分段列的让宽规则');
-	for (const gap of gaps) assert.equal(gap, width, '让出的宽度必须等于轨道宽度');
 });
 
 test('落位等价判断挡住重复写入', () => {

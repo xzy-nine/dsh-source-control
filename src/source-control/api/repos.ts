@@ -7,7 +7,6 @@ import { whenLocalSettled } from '../git-exec.js';
 import { initRepository } from '../git-actions.js';
 import { logInfo } from '../logger.js';
 import { availableRepoPaths } from '../../shared/repo-paths.js';
-import { getDiscoverMaxDepth } from './defaults.js';
 import type { ApiContext } from './context.js';
 
 /**
@@ -17,7 +16,7 @@ import type { ApiContext } from './context.js';
  * @returns 是否已处理；未识别的命令返回 false。
  */
 export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
-	const { repo, bool, num, arr, respondResult } = ctx;
+	const { repo, bool, num, arr, respondResult, discoverMaxDepth } = ctx;
 	switch (ctx.command) {
 		case 'discoverRepositories':
 			await respondResult('discoverRepositories', async () => {
@@ -26,7 +25,7 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 				const result = await discoverWorkspace(repo, {
 					shallow: bool('shallow'),
 					fullScan: bool('fullScan'),
-					maxDepth: num('maxDepth', getDiscoverMaxDepth()),
+					maxDepth: num('maxDepth', discoverMaxDepth),
 					knownRepos: knownRepos.length > 0 ? knownRepos : undefined,
 				});
 				// 顶层仓库纳入结构监视：工作树与子模块的增删由此即时反映。

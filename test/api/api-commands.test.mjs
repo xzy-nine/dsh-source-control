@@ -5,25 +5,28 @@
  * `pretest` 会先重建宿主与客户端产物。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const { runningCancellableKeys } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'git-exec.js')).href);
 
 /**
  * 建一个已配置好初始状态的模板仓库；各用例从它复制出独立副本，省去重复的建仓子进程。
  */
-const repoTemplate = makeRepo().repo;
+const repoTemplate = makeCommandsRepo().repo;
 test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
 /** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
@@ -52,54 +55,33 @@ function writeHook(directory, name, content) {
 }
 
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
-function makeRepo() {
-	const repo = tempPath('gg-api-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'api@example.com');
-	git('config', 'user.name', 'Api');
-
-	write('a.txt', 'one\ntwo\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'first commit');
-	git('tag', '-a', 'v1', '-m', 'release one');
-	git('tag', 'light');
-
-	write('a.txt', 'one\ntwo\nthree\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'second commit\n\nbody text here');
-
-	git('branch', 'feature');
-	git('mv', 'a.txt', 'renamed.txt');
-	git('commit', '-q', '-m', 'rename a to renamed');
-
-	write('renamed.txt', 'one\ntwo\nthree\nfour\n');
-	write('untracked.txt', 'new file');
-	git('stash', 'push', '-u', '-m', 'work in progress');
-
-	write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
-	return { repo, git, write };
-}
-
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发送命令并解析响应的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
+function makeCommandsRepo() {
+	return makeRepo({
+		prefix: 'gg-api-', email: 'api@example.com', name: 'Api',
+		setup({ git, write }) {
+			write('a.txt', 'one\ntwo\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'first commit');
+			git('tag', '-a', 'v1', '-m', 'release one');
+			git('tag', 'light');
+			write('a.txt', 'one\ntwo\nthree\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'second commit\n\nbody text here');
+			git('branch', 'feature');
+			git('mv', 'a.txt', 'renamed.txt');
+			git('commit', '-q', '-m', 'rename a to renamed');
+			write('renamed.txt', 'one\ntwo\nthree\nfour\n');
+			write('untracked.txt', 'new file');
+			git('stash', 'push', '-u', '-m', 'work in progress');
+			write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
+		},
+	});
 }
 
 test('初始化仓库：在空工作区根建仓库，重复执行是无改动的再初始化', async () => {
 	const dir = tempPath('gg-api-init-');
 	try {
-		const call = await makeCaller(dir);
+		const call = await makeRouteCaller(dir);
 		const created = await call({ command: 'initRepository' });
 		assert.equal(created.error, null, '空目录可初始化');
 		assert.equal(created.command, 'initRepository');
@@ -121,7 +103,7 @@ test('初始化仓库：在空工作区根建仓库，重复执行是无改动�
 test('暂存与取消暂存：空路径表示全部，走集合命令', async () => {
 	const { repo, git } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		writeFileSync(join(repo, 'bulk-a.txt'), 'a');
 		writeFileSync(join(repo, 'bulk-b.txt'), 'b');
 		writeFileSync(join(repo, 'bulk-c.txt'), 'c');
@@ -154,7 +136,7 @@ test('暂存与取消暂存：空路径表示全部，走集合命令', async ()
 test('仓库信息、提交图与配置', async () => {
 	const { repo } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
 		assert.equal(info.isRepo, true);
 		assert.equal(info.branches[0], info.head, '当前分支应排首位');
@@ -184,7 +166,7 @@ test('仓库信息、提交图与配置', async () => {
 test('提交详情：普通、根、重命名、工作区与贮藏', async () => {
 	const { repo } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
 		const commits = await call({
 			command: 'loadCommits', branches: null, maxCommits: 300, showTags: true, showRemoteBranches: true,
@@ -220,7 +202,7 @@ test('提交详情：普通、根、重命名、工作区与贮藏', async () =>
 test('分支、标签、贮藏与远程的写操作', async () => {
 	const { repo } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
 
 		assert.deepEqual((await call({ command: 'createBranch', branchName: 'api-branch', commitHash: head, checkout: false, force: false })).errors, [null]);
@@ -251,7 +233,7 @@ test('检出远程分支：本地同名分支的归属决定检出还是报告�
 		git('remote', 'add', 'other', bare);
 		git('push', '-q', 'other', 'main');
 		git('fetch', '-q', 'other');
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 
 		// 本地没有同名分支：新建跟踪分支并检出。
 		assert.deepEqual((await call({ command: 'checkoutBranch', branchName: 'other/main', remoteBranch: 'other/main' })).errors, [null]);
@@ -290,7 +272,7 @@ test('按分支抓取：只取指定远程的指定分支，其他远程与分�
 		git('push', '-q', kept, 'side');
 		git('remote', 'add', 'kept', kept);
 		git('remote', 'add', 'skipped', skipped);
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 
 		// 只抓 kept 的 main：不产生 skipped 的任何远程跟踪引用。
 		const fetched = await call({ command: 'fetch', name: 'kept', prune: false, pruneTags: false, branch: 'main' });
@@ -330,7 +312,7 @@ test('停止操作：按停止键终止在跑的 git 子进程', async () => {
 		git('commit', '-q', '-m', 'pending push');
 		writeHook(join(repo, '.git', 'hooks'), 'pre-push', '#!/bin/sh\nsleep 3\n');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 
 		// 没有该键对应的操作时返回 0：停止一个已经结束的操作属正常情况。
 		const idle = await call({ command: 'cancelOperation', key: 'no-such-key' });
@@ -364,7 +346,7 @@ test('停止操作：按停止键终止在跑的 git 子进程', async () => {
 test('钩子探测：默认钩子目录与 core.hooksPath 都识别，未激活时为 false', async () => {
 	const { repo } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 
 		// 默认钩子目录里没有任何可执行钩子（只有 .sample）。
 		const none = await call({ command: 'hooksState' });
@@ -410,7 +392,7 @@ test('推送：上游分支名与本地不同名时按显式目标推送', async
 		// 固定推送模式：不带目标的拒绝来自 simple，而开发机的全局 push.default 会改变这一结果。
 		git('config', 'push.default', 'simple');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		writeFileSync(join(repo, 'later.txt'), 'later\n');
 		git('add', '-A');
 		git('commit', '-q', '-m', 'local commit');
@@ -435,7 +417,7 @@ test('提交与推送：skipHooks 传 --no-verify，未传时照常运行钩子'
 	const { repo, git } = freshRepo();
 	const hooksDir = join(repo, '.git', 'hooks');
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		// 在钩子目录里放一个拒绝所有提交的 pre-commit：以此判定 --no-verify 是否生效。
 		mkdirSync(hooksDir, { recursive: true });
 		writeHook(hooksDir, 'pre-commit', '#!/bin/sh\necho blocked-by-hook >&2\nexit 1\n');

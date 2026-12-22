@@ -4,50 +4,24 @@
  * 被测模块有内部 `.js` 相对导入，无法由 `src/` 直连 `.ts`，因此从 `lib/` 产物导入。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, cpSync, rmSync, writeFileSync } from 'node:fs';
 
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-
-/**
- * 建一个已配置身份的隔离仓库。
- *
- * @returns 仓库路径与 git / 写文件辅助函数。
- */
-function makeRepo() {
-	const repo = tempPath('gg-snap-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'snap@example.com');
-	git('config', 'user.name', 'Snap');
-	return { repo, git, write };
-}
-
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发送命令并解析响应的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
+/** 建一个已配置身份的隔离仓库。 */
+function makeStashRepo() {
+	return makeRepo({ prefix: 'gg-stash-', email: 'stash@example.com', name: 'Stash' });
 }
 
 /** 建一个模板仓库，各用例从它复制独立副本，省去重复的建仓子进程。 */
-const repoTemplate = makeRepo().repo;
+const repoTemplate = makeStashRepo().repo;
 test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
 /** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
@@ -67,7 +41,7 @@ test('贮藏契约：无贮藏时 loadRepoInfo 返回空列表且无错误', asy
 		git('add', '-A');
 		git('commit', '-q', '-m', 'first');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
 		assert.equal(info.command, 'loadRepoInfo');
 		assert.equal(info.error, null);
@@ -91,7 +65,7 @@ test('贮藏契约：链接工作树按公共目录读到主仓库的贮藏', as
 		git('stash', 'push', '-q', '-m', 'wip');
 
 		git('worktree', 'add', '-q', worktree, '-b', 'side');
-		const call = await makeCaller(worktree);
+		const call = await makeRouteCaller(worktree);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
 		assert.equal(info.error, null);
 		assert.equal(info.stashes.length, 1, '链接工作树应读到主仓库的贮藏');
@@ -111,7 +85,7 @@ test('首屏贮藏契约：loadCommits 带 withRepoInfo 时自带仓库信息与
 		write('a.txt', 'two\n');
 		git('stash', 'push', '-q', '-m', 'wip');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const page = await call({ command: 'loadCommits', limit: 200, skip: 0, withRepoInfo: true, showStashes: true, showRemoteBranches: true, hideRemotes: [], remotes: [] });
 		assert.equal(page.command, 'loadCommits');
 		assert.equal(page.error, null);
@@ -132,7 +106,7 @@ test('刷新契约：不带 withRepoInfo 时响应 repoInfo 为 null，即使仓
 		write('a.txt', 'two\n');
 		git('stash', 'push', '-q', '-m', 'wip');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		/* skip 为 0 不能作为「取仓库信息」的判据：刷新同样以 skip 0 请求。 */
 		const page = await call({ command: 'loadCommits', limit: 200, skip: 0, showStashes: true, showRemoteBranches: true, hideRemotes: [], remotes: [] });
 		assert.equal(page.error, null);
@@ -156,7 +130,7 @@ test('刷新契约：调用方给出远程与贮藏时提交图与首屏批逐�
 		write('a.txt', 'two\n');
 		git('stash', 'push', '-q', '-m', 'wip');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
 		const first = await call({
 			command: 'loadCommits', limit: 200, skip: 0, withRepoInfo: true, showTags: true,
@@ -203,7 +177,7 @@ test('首屏贮藏契约：调用方给出空贮藏列表时不插入贮藏行',
 		write('a.txt', 'two\n');
 		git('stash', 'push', '-q', '-m', 'wip');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const page = await call({ command: 'loadCommits', limit: 200, skip: 0, withRepoInfo: true, stashes: [], showRemoteBranches: true, hideRemotes: [], remotes: [] });
 		assert.equal(page.error, null);
 		assert.equal(page.repoInfo.stashes.length, 1, '仓库信息仍按 showStashes 读取贮藏');
@@ -255,7 +229,7 @@ test('远程名契约：只有 url 的远程', async () => {
 		git('commit', '-q', '-m', 'first');
 		git('remote', 'add', 'origin', 'https://example.com/o.git');
 
-		const names = await assertRemoteNames(await makeCaller(repo), git);
+		const names = await assertRemoteNames(await makeRouteCaller(repo), git);
 		assert.deepEqual(names, ['origin']);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
@@ -270,7 +244,7 @@ test('远程名契约：只有 fetch 无 url 的远程', async () => {
 		git('commit', '-q', '-m', 'first');
 		addFetchOnlyRemote(repo, 'beta');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const names = await assertRemoteNames(call, git);
 		assert.deepEqual(names, ['beta']);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: false, hideRemotes: [] });
@@ -289,7 +263,7 @@ test('远程名契约：有 url 与只有 fetch 的远程并存', async () => {
 		git('remote', 'add', 'origin', 'https://example.com/o.git');
 		addFetchOnlyRemote(repo, 'beta');
 
-		const names = await assertRemoteNames(await makeCaller(repo), git);
+		const names = await assertRemoteNames(await makeRouteCaller(repo), git);
 		assert.deepEqual(names, ['beta', 'origin'], '有 url 的远程不应挤掉只有 fetch 的远程');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });

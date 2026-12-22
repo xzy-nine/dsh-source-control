@@ -7,7 +7,7 @@
 import { cancellableKeys, runCollect, terminateAllChildren, terminateCancellable } from './host-runtime.js';
 import { countSpawnInScope, currentAbortSignal } from './refresh-scope.js';
 import { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt } from './submodule-failure.js';
-import { createLimiter, type LimiterStats } from './limiter.js';
+import { createLimiter, type Limiter, type LimiterStats } from './limiter.js';
 import type { DebugOperation } from '../shared/debug-info.js';
 import { logDebug, logInfo, logTrace, logWarn } from './logger.js';
 import { failureLogTail } from './log-format.js';
@@ -38,7 +38,7 @@ export interface GitOptions {
 	 * 不通知仓库写事件。
 	 *
 	 * 供「可能没改动任何东西」的写命令使用：抓取在远端没有新提交时不改变任何引用，通知会
-	 * 让所有面板重取一遍。调用方在确认确有改动后经 {@link notifyRepositoryWrite} 补发。
+	 * 让所有面板重取一遍。调用方在确认确有改动后经 {@link notifyRepositoryWriteIn} 补发。
 	 */
 	readonly quietWrite?: boolean;
 	/**
@@ -79,22 +79,14 @@ export interface GitOptions {
  * @param readOnly - 命令是否只读。
  * @returns 传给子进程的环境变量。
  */
-export function gitEnvironment(readOnly = false): NodeJS.ProcessEnv {
+function gitEnvironmentIn(state: GitRuntimeState, readOnly = false): NodeJS.ProcessEnv {
 	const key = [readOnly ? '1' : '0', process.env.LANGUAGE ?? '', process.env.LC_ALL ?? '', process.env.LANG ?? ''].join('\0');
-	const cached = environmentCache.get(key);
+	const cached = state.environmentCache.get(key);
 	if (cached !== undefined) return cached;
 	const env = buildGitEnvironment(readOnly);
-	environmentCache.set(key, env);
+	state.environmentCache.set(key, env);
 	return env;
 }
-
-/**
- * 环境对象的缓存。
- *
- * 一次取数会起多个子进程，环境对象因此只展开一次。键含父进程的语言取值：那三项参与结果，
- * 只按只读形态作键会让父进程改语言后仍返回旧对象。
- */
-const environmentCache = new Map<string, NodeJS.ProcessEnv>();
 
 /**
  * 构造子进程环境，未命中缓存时调用一次。
@@ -198,9 +190,6 @@ process.once('beforeExit', killRunningGit);
 /** 一次操作的类别；只读操作之间自由并发，写操作参与 idle 判定。 */
 export type GitOperationKind = 'status' | 'log' | 'refs' | 'config' | 'diff' | 'write' | 'network' | 'other';
 
-/** 操作类别中哪些属于只读；只读操作不参与 idle 判定，可自由并发。 */
-const READ_ONLY_KINDS = new Set<GitOperationKind>(['status', 'log', 'refs', 'config', 'diff', 'other']);
-
 /** 一条在跑的操作。 */
 interface GitOperation {
 	readonly kind: GitOperationKind;
@@ -209,27 +198,55 @@ interface GitOperation {
 }
 
 /**
- * 运行中的操作登记：按仓库与类别跟踪。
+ * git 执行层的运行期状态：每个插件实例一份。
  *
- * 不做队列、不做硬限流（并发限制会把正常的多仓库刷新串行化）：只读操作自由并发，
- * 写操作通过 {@link isGitIdle} 参与刷新门控 —— 写操作未完成时，由文件变更触发的刷新会等待。
+ * 环境缓存、操作登记、调用率诊断、只读结果缓存、在途复用、只读闸门与写事件订阅全部挂在
+ * 实例上；{@link createGitRuntime} 造出一份绑定到该状态的对象。
  */
-const runningOperations = new Map<string, Set<GitOperation>>();
+interface GitRuntimeState {
+	readonly environmentCache: Map<string, NodeJS.ProcessEnv>;
+	readonly runningOperations: Map<string, Set<GitOperation>>;
+	readonly idleListeners: Set<() => void>;
+	callSample: number;
+	readonly callTimestamps: Map<string, number[]>;
+	readonly lastWarnAt: Map<string, number>;
+	readonly resultCache: Map<string, { result: GitResult; expiresAt: number }>;
+	readonly inFlightGit: Map<string, Promise<GitResult>>;
+	readonly readGate: Limiter;
+	readonly writeListeners: Set<(repo: string, surface: WriteSurface) => void>;
+}
 
-/** 操作结束时的通知者；idle 门控据此唤醒等待方。 */
-const idleListeners = new Set<() => void>();
+/** 造一份空的运行期状态。 */
+function createGitRuntimeState(): GitRuntimeState {
+	return {
+		environmentCache: new Map(),
+		runningOperations: new Map(),
+		idleListeners: new Set(),
+		callSample: 0,
+		callTimestamps: new Map(),
+		lastWarnAt: new Map(),
+		resultCache: new Map(),
+		inFlightGit: new Map(),
+		readGate: createLimiter(8),
+		writeListeners: new Set(),
+	};
+}
+
+/** 操作类别中哪些属于只读；只读操作不参与 idle 判定，可自由并发。 */
+const READ_ONLY_KINDS = new Set<GitOperationKind>(['status', 'log', 'refs', 'config', 'diff', 'other']);
 
 /**
  * 登记一条操作开始。
  *
+ * @param state - 运行期状态。
  * @param repo - 规范化后的仓库路径。
  * @param kind - 操作类别。
  * @returns 该操作的句柄，用于结束登记。
  */
-function startOperation(repo: string, kind: GitOperationKind): GitOperation {
+function startOperation(state: GitRuntimeState, repo: string, kind: GitOperationKind): GitOperation {
 	const operation: GitOperation = { kind, readOnly: READ_ONLY_KINDS.has(kind), repo };
-	let set = runningOperations.get(repo);
-	if (set === undefined) { set = new Set(); runningOperations.set(repo, set); }
+	let set = state.runningOperations.get(repo);
+	if (set === undefined) { set = new Set(); state.runningOperations.set(repo, set); }
 	set.add(operation);
 	return operation;
 }
@@ -239,14 +256,15 @@ function startOperation(repo: string, kind: GitOperationKind): GitOperation {
  *
  * @param repo - 规范化后的仓库路径。
  * @param operation - 操作句柄。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-function endOperation(repo: string, operation: GitOperation): void {
-	const set = runningOperations.get(repo);
+function endOperation(state: GitRuntimeState, repo: string, operation: GitOperation): void {
+	const set = state.runningOperations.get(repo);
 	if (set === undefined) return;
 	set.delete(operation);
-	if (set.size === 0) runningOperations.delete(repo);
-	for (const notify of idleListeners) notify();
+	if (set.size === 0) state.runningOperations.delete(repo);
+	for (const notify of state.idleListeners) notify();
 }
 
 /**
@@ -259,8 +277,8 @@ function endOperation(repo: string, operation: GitOperation): void {
  * @param matches - 该写操作是否算作阻塞。
  * @returns 没有匹配合适的写操作在跑时为 true。
  */
-function noOperationMatches(repo: string | undefined, matches: (operation: GitOperation) => boolean): boolean {
-	for (const [key, set] of runningOperations) {
+function noOperationMatches(state: GitRuntimeState, repo: string | undefined, matches: (operation: GitOperation) => boolean): boolean {
+	for (const [key, set] of state.runningOperations) {
 		if (repo !== undefined && key !== normalizeRepo(repo)) continue;
 		for (const operation of set) {
 			if (!operation.readOnly && matches(operation)) return false;
@@ -272,11 +290,12 @@ function noOperationMatches(repo: string | undefined, matches: (operation: GitOp
 /**
  * 读取在跑操作的快照。
  *
+ * @param state - 运行期状态。
  * @returns 每条在跑操作的类别、只读标记与仓库。
  */
-export function runningOperationInfos(): DebugOperation[] {
+function runningOperationInfosIn(state: GitRuntimeState): DebugOperation[] {
 	const out: DebugOperation[] = [];
-	for (const [repo, set] of runningOperations) {
+	for (const [repo, set] of state.runningOperations) {
 		for (const operation of set) out.push({ kind: operation.kind, readOnly: operation.readOnly, repo });
 	}
 	return out;
@@ -288,30 +307,32 @@ export function runningOperationInfos(): DebugOperation[] {
  * 只读操作（status / log / diff / refs / config）不算忙：它们之间互不冲突，
  * 让它们参与判定会让刷新在只读查询期间一直等待。
  *
- * 读取视图不用它 —— 见 {@link isLocalSettled}：联网命令不改写本地状态，等它们会让两个分区
+ * 读取视图不用它 —— 见 {@link isLocalSettledIn}：联网命令不改写本地状态，等它们会让两个分区
  * 在一次推送的整段时间里空白。
  *
  * @param repo - 限定仓库；省略时检查所有仓库。
+ * @param state - 运行期状态。
  * @returns 没有写操作在跑时为 true。
  */
-export function isGitIdle(repo?: string): boolean {
-	return noOperationMatches(repo, () => true);
+function isGitIdleIn(state: GitRuntimeState, repo?: string): boolean {
+	return noOperationMatches(state, repo, () => true);
 }
 
 /**
  * 是否没有会改写本地状态的操作在跑。
  *
- * 本地状态指工作区、索引与引用。与 {@link isGitIdle} 的区别是联网命令不算阻塞：推送与抓取期间
+ * 本地状态指工作区、索引与引用。与 {@link isGitIdleIn} 的区别是联网命令不算阻塞：推送与抓取期间
  * 本地对象库与工作区都不被改写，引用由 git 逐个原子更新（写中间文件后重命名），读到的要么是
  * 命令前、要么是命令后的一致状态。一次推送可能挂几十秒到几分钟，等它会让变更列表与提交图整段空白。
  *
  * 写操作（提交、合并、检出、重置等）仍要等：它们会连续改写多个引用与索引，中途读到的组合不一致。
  *
  * @param repo - 限定仓库；省略时检查所有仓库。
+ * @param state - 运行期状态。
  * @returns 没有会改写本地状态的操作在跑时为 true。
  */
-export function isLocalSettled(repo?: string): boolean {
-	return noOperationMatches(repo, (operation) => operation.kind !== 'network');
+function isLocalSettledIn(state: GitRuntimeState, repo?: string): boolean {
+	return noOperationMatches(state, repo, (operation) => operation.kind !== 'network');
 }
 
 /**
@@ -319,14 +340,15 @@ export function isLocalSettled(repo?: string): boolean {
  *
  * @param ready - 条件判据。
  * @param signal - 取消信号；已取消时立即返回。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-async function waitUntil(ready: () => boolean, signal?: AbortSignal): Promise<void> {
+async function waitUntil(state: GitRuntimeState, ready: () => boolean, signal?: AbortSignal): Promise<void> {
 	while (!ready()) {
 		if (signal?.aborted === true) return;
 		await new Promise<void>((resolve) => {
-			const notify = (): void => { idleListeners.delete(notify); resolve(); };
-			idleListeners.add(notify);
+			const notify = (): void => { state.idleListeners.delete(notify); resolve(); };
+			state.idleListeners.add(notify);
 		});
 	}
 }
@@ -338,10 +360,11 @@ async function waitUntil(ready: () => boolean, signal?: AbortSignal): Promise<vo
  *
  * @param repo - 限定仓库；省略时等待所有仓库。
  * @param signal - 取消信号。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-export async function whenGitIdle(repo?: string, signal?: AbortSignal): Promise<void> {
-	await waitUntil(() => isGitIdle(repo), signal);
+async function whenGitIdleIn(state: GitRuntimeState, repo?: string, signal?: AbortSignal): Promise<void> {
+	await waitUntil(state, () => isGitIdleIn(state, repo), signal);
 }
 
 /**
@@ -352,10 +375,11 @@ export async function whenGitIdle(repo?: string, signal?: AbortSignal): Promise<
  *
  * @param repo - 限定仓库；省略时等待所有仓库。
  * @param signal - 取消信号。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-export async function whenLocalSettled(repo?: string, signal?: AbortSignal): Promise<void> {
-	await waitUntil(() => isLocalSettled(repo), signal);
+async function whenLocalSettledIn(state: GitRuntimeState, repo?: string, signal?: AbortSignal): Promise<void> {
+	await waitUntil(state, () => isLocalSettledIn(state, repo), signal);
 }
 
 /**
@@ -389,12 +413,6 @@ const CALL_WARN_COOLDOWN_MS = 10000;
 /** 调用率诊断的采样间隔：每这么多次 git 调用才取一次调用栈。 */
 const CALL_SAMPLE_EVERY = 20;
 
-/** 已观察到的 git 调用数；采样判据按它取模。 */
-let callSample = 0;
-
-const callTimestamps = new Map<string, number[]>();
-const lastWarnAt = new Map<string, number>();
-
 /**
  * 记一次调用；超阈值时按调用点输出一条告警。
  *
@@ -402,28 +420,26 @@ const lastWarnAt = new Map<string, number>();
  * 会成为可观的开销。因此每 {@link CALL_SAMPLE_EVERY} 次才真正采样一次，计数按采样次数换算。
  *
  * @param args - 完整参数数组。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-function checkCallRate(args: readonly string[]): void {
-	callSample += 1;
-	if (callSample % CALL_SAMPLE_EVERY !== 0) return;
+function checkCallRate(state: GitRuntimeState, args: readonly string[]): void {
+	state.callSample += 1;
+	if (state.callSample % CALL_SAMPLE_EVERY !== 0) return;
 	const caller = new Error().stack?.split('\n')[3]?.trim() ?? 'unknown';
 	const now = Date.now();
-	const recent = (callTimestamps.get(caller) ?? []).filter((at) => now - at < CALL_WINDOW_MS);
+	const recent = (state.callTimestamps.get(caller) ?? []).filter((at) => now - at < CALL_WINDOW_MS);
 	recent.push(now);
 	// 调用点数有界（按源码里的调用点计），但长会话里仍可能积累到上百条：超限时整表重置。
-	if (callTimestamps.size > 64 && !callTimestamps.has(caller)) callTimestamps.clear();
-	callTimestamps.set(caller, recent);
+	if (state.callTimestamps.size > 64 && !state.callTimestamps.has(caller)) state.callTimestamps.clear();
+	state.callTimestamps.set(caller, recent);
 	// 阈值按采样次数折算回真实调用数：采样间隔为 N 时，M 个样本对应 M×N 次调用。
 	if (recent.length * CALL_SAMPLE_EVERY < CALL_WARN_THRESHOLD) return;
-	const warnedAt = lastWarnAt.get(caller) ?? 0;
+	const warnedAt = state.lastWarnAt.get(caller) ?? 0;
 	if (now - warnedAt < CALL_WARN_COOLDOWN_MS) return;
-	lastWarnAt.set(caller, now);
+	state.lastWarnAt.set(caller, now);
 	logWarn('git', `git 调用过于频繁（1 秒内约 ${String(recent.length * CALL_SAMPLE_EVERY)} 次），调用点 ${caller}：git ${describeGitArgs(args)}`);
 }
-
-/** 只读子命令的结果缓存：键为仓库与参数，值为结果与过期时间。 */
-const resultCache = new Map<string, { result: GitResult; expiresAt: number }>();
 
 /**
  * 结果缓存的条数上限。
@@ -458,20 +474,21 @@ const WORKTREE_DEPENDENT_SUBCOMMANDS: ReadonlySet<string> = new Set(['status', '
  *
  * @param key - 缓存键。
  * @param result - 结果。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-function setCachedResult(key: string, result: GitResult): void {
+function setCachedResult(state: GitRuntimeState, key: string, result: GitResult): void {
 	const now = Date.now();
-	resultCache.set(key, { result, expiresAt: now + CACHE_TTL_MS });
-	if (resultCache.size <= MAX_CACHE_ENTRIES) return;
-	for (const [existing, entry] of resultCache) {
-		if (resultCache.size <= MAX_CACHE_ENTRIES) break;
-		if (entry.expiresAt <= now) resultCache.delete(existing);
+	state.resultCache.set(key, { result, expiresAt: now + CACHE_TTL_MS });
+	if (state.resultCache.size <= MAX_CACHE_ENTRIES) return;
+	for (const [existing, entry] of state.resultCache) {
+		if (state.resultCache.size <= MAX_CACHE_ENTRIES) break;
+		if (entry.expiresAt <= now) state.resultCache.delete(existing);
 	}
-	while (resultCache.size > MAX_CACHE_ENTRIES) {
-		const oldest = resultCache.keys().next();
+	while (state.resultCache.size > MAX_CACHE_ENTRIES) {
+		const oldest = state.resultCache.keys().next();
 		if (oldest.done === true) break;
-		resultCache.delete(oldest.value);
+		state.resultCache.delete(oldest.value);
 	}
 }
 
@@ -555,22 +572,20 @@ function dependsOnWorktree(args: readonly string[]): boolean {
  * 链接工作树与主仓库共用 git 公共目录，两者的状态互为镜像，同样由前缀关系覆盖。
  *
  * @param repo - 规范化后的仓库路径。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-function invalidateRepo(repo: string): void {
-	for (const key of resultCache.keys()) {
+function invalidateRepo(state: GitRuntimeState, repo: string): void {
+	for (const key of state.resultCache.keys()) {
 		// 键形如 `<仓库>\0<参数>`：取仓库部分与各祖先前缀比对。
 		const separator = key.indexOf('\u0000');
 		if (separator === -1) continue;
 		const cached = key.slice(0, separator);
 		if (cached === repo || repo.startsWith(`${cached}/`) || cached.startsWith(`${repo}/`)) {
-			resultCache.delete(key);
+			state.resultCache.delete(key);
 		}
 	}
 }
-
-/** 进行中的调用：键为仓库与参数的组合，值共享同一个子进程。 */
-const inFlightGit = new Map<string, Promise<GitResult>>();
 
 /**
  * 只读命令的全局并发上限。
@@ -580,16 +595,14 @@ const inFlightGit = new Map<string, Promise<GitResult>>();
  */
 const READ_CONCURRENCY = 8;
 
-/** 只读命令的全局闸门。 */
-const readGate = createLimiter(READ_CONCURRENCY);
-
 /**
  * 只读命令闸门的当前占用与上限。
  *
+ * @param state - 运行期状态。
  * @returns 上限、已占额度与排队数。
  */
-export function readGateStats(): LimiterStats & { readonly limit: number } {
-	return { ...readGate.stats(), limit: READ_CONCURRENCY };
+function readGateStatsIn(state: GitRuntimeState): LimiterStats & { readonly limit: number } {
+	return { ...state.readGate.stats(), limit: READ_CONCURRENCY };
 }
 
 /**
@@ -599,10 +612,11 @@ export function readGateStats(): LimiterStats & { readonly limit: number } {
  * 但插件之外的写（别的进程、编辑器、外部命令）不经过执行层，只有显式调用才能让这一层跟上。
  *
  * @param repo - 仓库路径。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-export function invalidateReadCache(repo: string): void {
-	invalidateRepo(normalizeRepo(repo));
+function invalidateReadCacheIn(state: GitRuntimeState, repo: string): void {
+	invalidateRepo(state, normalizeRepo(repo));
 }
 
 /**
@@ -614,8 +628,6 @@ export function invalidateReadCache(repo: string): void {
  * 判据是「写命令跑完了」，不是「退出码为 0」：冲突合并、拣选冲突与变基停下都以非零退出，
  * 但仓库已被改动（建立了待合并状态与未解决条目），此时仍必须通知。
  */
-const writeListeners = new Set<(repo: string, surface: WriteSurface) => void>();
-
 /**
  * 一次写操作的影响面。
  *
@@ -641,11 +653,12 @@ function writeSurfaceOf(args: readonly string[]): WriteSurface {
  * 订阅仓库写操作。
  *
  * @param listener - 写命令结束后调用，参数为仓库路径与影响面。
+ * @param state - 运行期状态。
  * @returns 取消订阅。
  */
-export function onRepositoryWrite(listener: (repo: string, surface: WriteSurface) => void): () => void {
-	writeListeners.add(listener);
-	return () => { writeListeners.delete(listener); };
+function onRepositoryWriteIn(state: GitRuntimeState, listener: (repo: string, surface: WriteSurface) => void): () => void {
+	state.writeListeners.add(listener);
+	return () => { state.writeListeners.delete(listener); };
 }
 
 /**
@@ -653,10 +666,11 @@ export function onRepositoryWrite(listener: (repo: string, surface: WriteSurface
  *
  * @param cwd - 工作目录，调用方给出的原样写法。
  * @param surface - 影响面。
+ * @param state - 运行期状态。
  * @returns 无。
  */
-function notifyWrite(cwd: string, surface: WriteSurface): void {
-	for (const listener of writeListeners) {
+function notifyWrite(state: GitRuntimeState, cwd: string, surface: WriteSurface): void {
+	for (const listener of state.writeListeners) {
 		try {
 			listener(cwd, surface);
 		} catch {
@@ -674,8 +688,8 @@ function notifyWrite(cwd: string, surface: WriteSurface): void {
  * @param repo - 仓库路径。
  * @returns 无。
  */
-export function notifyRepositoryWrite(repo: string): void {
-	notifyWrite(repo, 'history');
+function notifyRepositoryWriteIn(state: GitRuntimeState, repo: string): void {
+	notifyWrite(state, repo, 'history');
 }
 
 /**
@@ -706,7 +720,7 @@ function noteUnsafeFrom(stderr: string, cwd: string): void {
  * @param options - 见 {@link GitOptions}；省略时只读命令走缓存。
  * @returns 退出码与输出。
  */
-export async function runGit(args: readonly string[], cwd: string, options: GitOptions = {}): Promise<GitResult> {
+async function runGitIn(state: GitRuntimeState, args: readonly string[], cwd: string, options: GitOptions = {}): Promise<GitResult> {
 	const readOnly = isReadOnly(args);
 	const repo = normalizeRepo(cwd);
 	/*
@@ -721,7 +735,7 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	const cacheable = readOnly && !dependsOnWorktree(args) && options.noCache !== true && options.input === undefined;
 
 	if (cacheable) {
-		const cached = resultCache.get(key);
+		const cached = state.resultCache.get(key);
 		if (cached !== undefined && cached.expiresAt > Date.now()) return cached.result;
 	}
 	/*
@@ -730,13 +744,13 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	 * 快照并发时因此只跑一次 git。写命令一律独立执行。
 	 */
 	if (readOnly && options.input === undefined) {
-		const pending = inFlightGit.get(key);
+		const pending = state.inFlightGit.get(key);
 		if (pending !== undefined) return pending;
 	}
 
 	// 只记录不阻断的调用率诊断：采样，见 checkCallRate。
-	checkCallRate(args);
-	const operation = startOperation(repo, kindOf(args));
+	checkCallRate(state, args);
+	const operation = startOperation(state, repo, kindOf(args));
 	/*
 	 * 只读命令的首次执行过全局闸门：发现、补齐与同步三处扇出会同时压上数百个 `stat` 与几十个
 	 * git，而 libuv 线程池只有 4 个线程。在途复用命中时直接返回，不占额度。写命令不入队：
@@ -744,18 +758,18 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 	 */
 	const run = async (): Promise<GitResult> => {
 		try {
-			return await spawnGit(args, cwd, options.cancelKey, options.input);
+			return await spawnGit(state, args, cwd, options.cancelKey, options.input);
 		} finally {
-			endOperation(repo, operation);
+			endOperation(state, repo, operation);
 		}
 	};
-	const task = readOnly ? readGate(run) : run();
+	const task = readOnly ? state.readGate(run) : run();
 
 	// 写操作先失效该仓库的只读缓存：否则「写 → 立刻读」的序列会命中写前缓存。
 	// 所有 git 调用都经这里，因此无需在二十余处写操作里各自挂失效。
-	if (!readOnly) invalidateRepo(repo);
+	if (!readOnly) invalidateRepo(state, repo);
 
-	if (readOnly && options.input === undefined) inFlightGit.set(key, task);
+	if (readOnly && options.input === undefined) state.inFlightGit.set(key, task);
 	try {
 		const result = await task;
 		/*
@@ -776,13 +790,13 @@ export async function runGit(args: readonly string[], cwd: string, options: GitO
 		}
 		// 只有成功且只读才缓存：失败结果缓存会让瞬时错误固化 200ms。
 		// 跳过缓存的调用不写入，也不取用：它读的是当前值，入缓存会把该值再固化 200ms。
-		if (cacheable && result.code === 0) setCachedResult(key, result);
+		if (cacheable && result.code === 0) setCachedResult(state, key, result);
 		// 写命令跑完即通知：非零退出也可能是冲突合并这类已改动仓库的情形。
 		// 负退出码表示子进程未能启动，仓库没有被改动，不通知。
-		if (!readOnly && result.code >= 0 && options.quietWrite !== true) notifyWrite(cwd, writeSurfaceOf(args));
+		if (!readOnly && result.code >= 0 && options.quietWrite !== true) notifyWrite(state, cwd, writeSurfaceOf(args));
 		return result;
 	} finally {
-		if (readOnly && options.input === undefined) inFlightGit.delete(key);
+		if (readOnly && options.input === undefined) state.inFlightGit.delete(key);
 	}
 }
 
@@ -839,9 +853,9 @@ export function describeGitArgs(args: readonly string[]): string {
  * @param repo - 仓库路径。
  * @returns 失败原因；成功为 null。
  */
-export async function runGitAttempt(args: readonly string[], repo: string): Promise<string | null> {
+async function runGitAttemptIn(state: GitRuntimeState, args: readonly string[], repo: string): Promise<string | null> {
 	try {
-		await gitOrThrow(args, repo);
+		await gitOrThrowIn(state, args, repo);
 		return null;
 	} catch (error) {
 		return errorText(error);
@@ -883,12 +897,12 @@ export function isProbeCommand(args: readonly string[]): boolean {
  * @param input - 送进标准输入的内容。
  * @returns 子进程结果。
  */
-function spawnGit(args: readonly string[], cwd: string, cancelKey?: string, input?: string): Promise<GitResult> {
+function spawnGit(state: GitRuntimeState, args: readonly string[], cwd: string, cancelKey?: string, input?: string): Promise<GitResult> {
 	const signal = currentAbortSignal();
 	if (signal?.aborted === true) return Promise.resolve({ code: -1, stdout: '', stderr: '请求已中止' });
 	countSpawnInScope();
 	return runCollect({
-		command: 'git', args, cwd, env: gitEnvironment(isReadOnly(args)),
+		command: 'git', args, cwd, env: gitEnvironmentIn(state, isReadOnly(args)),
 		...(cancelKey === undefined ? {} : { cancelKey }),
 		...(input === undefined ? {} : { input }),
 		...(signal === undefined ? {} : { abortSignal: signal }),
@@ -902,8 +916,8 @@ function spawnGit(args: readonly string[], cwd: string, cancelKey?: string, inpu
  * @param cwd - 工作目录。
  * @returns 标准输出。
  */
-export async function gitOrThrow(args: readonly string[], cwd: string): Promise<string> {
-	const result = await runGit(args, cwd);
+async function gitOrThrowIn(state: GitRuntimeState, args: readonly string[], cwd: string): Promise<string> {
+	const result = await runGitIn(state, args, cwd);
 	if (result.code !== 0) {
 		/*
 		 * 损坏的子模块登记会让整条 status / diff 失败，但仓库本身仍然可用：按忽略子模块
@@ -911,7 +925,7 @@ export async function gitOrThrow(args: readonly string[], cwd: string): Promise<
 		 * 取数口径不变。
 		 */
 		if (isBrokenSubmoduleFailure(result.stderr)) {
-			const retried = await runGit(withIgnoredSubmoduleDirt(args), cwd);
+			const retried = await runGitIn(state, withIgnoredSubmoduleDirt(args), cwd);
 			if (retried.code === 0) {
 				logWarn('git', `子模块的模块目录不可用，已按忽略其内部改动重跑：git ${describeGitArgs(args)}，仓库 ${normalizeRepo(cwd)}`);
 				return retried.stdout;
@@ -964,12 +978,144 @@ export function pathBatches(paths: readonly string[]): string[][] {
  * @param paths - 要传给 git 的路径。
  * @returns 各批标准输出拼接。
  */
-export async function gitInPathBatches(
+async function gitInPathBatchesIn(
+	state: GitRuntimeState,
 	repo: string,
 	argsOf: (batch: readonly string[]) => string[],
 	paths: readonly string[],
 ): Promise<string> {
 	let output = '';
-	for (const batch of pathBatches(paths)) output += await gitOrThrow(argsOf(batch), repo);
+	for (const batch of pathBatches(paths)) output += await gitOrThrowIn(state, argsOf(batch), repo);
 	return output;
+}
+
+/** git 执行层对外能力面：一份运行期状态绑定出的全部操作。 */
+export interface GitRuntime {
+	readonly runGit: (args: readonly string[], cwd: string, options?: GitOptions) => Promise<GitResult>;
+	readonly gitOrThrow: (args: readonly string[], cwd: string) => Promise<string>;
+	readonly runGitAttempt: (args: readonly string[], repo: string) => Promise<string | null>;
+	readonly gitInPathBatches: (repo: string, argsOf: (batch: readonly string[]) => string[], paths: readonly string[]) => Promise<string>;
+	readonly whenGitIdle: (repo?: string, signal?: AbortSignal) => Promise<void>;
+	readonly whenLocalSettled: (repo?: string, signal?: AbortSignal) => Promise<void>;
+	readonly isGitIdle: (repo?: string) => boolean;
+	readonly isLocalSettled: (repo?: string) => boolean;
+	readonly onRepositoryWrite: (listener: (repo: string, surface: WriteSurface) => void) => () => void;
+	readonly notifyRepositoryWrite: (repo: string) => void;
+	readonly invalidateReadCache: (repo: string) => void;
+	readonly runningOperationInfos: () => DebugOperation[];
+	readonly readGateStats: () => LimiterStats & { readonly limit: number };
+}
+
+/** 造一份独立的 git 执行层运行期；每个插件实例一份。 */
+export function createGitRuntime(): GitRuntime {
+	const state = createGitRuntimeState();
+	return {
+		runGit: (args, cwd, options) => runGitIn(state, args, cwd, options),
+		gitOrThrow: (args, cwd) => gitOrThrowIn(state, args, cwd),
+		runGitAttempt: (args, repo) => runGitAttemptIn(state, args, repo),
+		gitInPathBatches: (repo, argsOf, paths) => gitInPathBatchesIn(state, repo, argsOf, paths),
+		whenGitIdle: (repo, signal) => whenGitIdleIn(state, repo, signal),
+		whenLocalSettled: (repo, signal) => whenLocalSettledIn(state, repo, signal),
+		isGitIdle: (repo) => isGitIdleIn(state, repo),
+		isLocalSettled: (repo) => isLocalSettledIn(state, repo),
+		onRepositoryWrite: (listener) => onRepositoryWriteIn(state, listener),
+		notifyRepositoryWrite: (repo) => { notifyRepositoryWriteIn(state, repo); },
+		invalidateReadCache: (repo) => { invalidateReadCacheIn(state, repo); },
+		runningOperationInfos: () => runningOperationInfosIn(state),
+		readGateStats: () => readGateStatsIn(state),
+	};
+}
+
+/** 进程内默认的 git 运行期；由插件入口在装载时替换为实例自己的那一份。 */
+let defaultGitRuntime: GitRuntime | undefined;
+
+/** 取当前默认的 git 运行期；未显式设置时懒建一份。 */
+export function defaultGit(): GitRuntime {
+	if (defaultGitRuntime === undefined) defaultGitRuntime = createGitRuntime();
+	return defaultGitRuntime;
+}
+
+/**
+ * 替换默认的 git 运行期。
+ *
+ * @param runtime - 新的运行期；传 undefined 归还懒建的那一份。
+ */
+export function setDefaultGitRuntime(runtime: GitRuntime | undefined): void {
+	defaultGitRuntime = runtime;
+}
+
+/** 运行一次 git。 */
+export function runGit(args: readonly string[], cwd: string, options?: GitOptions): Promise<GitResult> {
+	return defaultGit().runGit(args, cwd, options);
+}
+
+/** 运行一次 git，失败时抛出携带 stderr 的错误。 */
+export function gitOrThrow(args: readonly string[], cwd: string): Promise<string> {
+	return defaultGit().gitOrThrow(args, cwd);
+}
+
+/** 执行一条 git 命令，把失败折成可读文本而不抛错。 */
+export function runGitAttempt(args: readonly string[], repo: string): Promise<string | null> {
+	return defaultGit().runGitAttempt(args, repo);
+}
+
+/** 分批执行一条带路径参数的 git 命令，逐批串行。 */
+export function gitInPathBatches(repo: string, argsOf: (batch: readonly string[]) => string[], paths: readonly string[]): Promise<string> {
+	return defaultGit().gitInPathBatches(repo, argsOf, paths);
+}
+
+/** 等到没有写操作在跑。 */
+export function whenGitIdle(repo?: string, signal?: AbortSignal): Promise<void> {
+	return defaultGit().whenGitIdle(repo, signal);
+}
+
+/** 等到没有会改写本地状态的操作在跑。 */
+export function whenLocalSettled(repo?: string, signal?: AbortSignal): Promise<void> {
+	return defaultGit().whenLocalSettled(repo, signal);
+}
+
+/** 是否没有写操作在跑。 */
+export function isGitIdle(repo?: string): boolean {
+	return defaultGit().isGitIdle(repo);
+}
+
+/** 是否没有会改写本地状态的操作在跑。 */
+export function isLocalSettled(repo?: string): boolean {
+	return defaultGit().isLocalSettled(repo);
+}
+
+/** 订阅仓库写操作。 */
+export function onRepositoryWrite(listener: (repo: string, surface: WriteSurface) => void): () => void {
+	return defaultGit().onRepositoryWrite(listener);
+}
+
+/** 通知一次仓库写入事件。 */
+export function notifyRepositoryWrite(repo: string): void {
+	defaultGit().notifyRepositoryWrite(repo);
+}
+
+/** 作废一个仓库的只读结果缓存。 */
+export function invalidateReadCache(repo: string): void {
+	defaultGit().invalidateReadCache(repo);
+}
+
+/** 读取在跑操作的快照。 */
+export function runningOperationInfos(): DebugOperation[] {
+	return defaultGit().runningOperationInfos();
+}
+
+/** 只读命令闸门的当前占用与上限。 */
+export function readGateStats(): LimiterStats & { readonly limit: number } {
+	return defaultGit().readGateStats();
+}
+
+/** 子进程环境；默认运行期的那一份。 */
+export function gitEnvironment(readOnly = false): NodeJS.ProcessEnv {
+	return gitEnvironmentIn(createDefaultGitState(), readOnly);
+}
+
+let sharedGitState: GitRuntimeState | undefined;
+function createDefaultGitState(): GitRuntimeState {
+	if (sharedGitState === undefined) sharedGitState = createGitRuntimeState();
+	return sharedGitState;
 }

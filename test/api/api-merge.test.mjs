@@ -5,54 +5,43 @@
  * `pretest` 会先重建宿主与客户端产物。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
-function makeRepo() {
-	const repo = tempPath('gg-api-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'api@example.com');
-	git('config', 'user.name', 'Api');
-
-	write('a.txt', 'one\ntwo\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'first commit');
-	git('tag', '-a', 'v1', '-m', 'release one');
-	git('tag', 'light');
-
-	write('a.txt', 'one\ntwo\nthree\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'second commit\n\nbody text here');
-
-	git('branch', 'feature');
-	git('mv', 'a.txt', 'renamed.txt');
-	git('commit', '-q', '-m', 'rename a to renamed');
-
-	write('renamed.txt', 'one\ntwo\nthree\nfour\n');
-	write('untracked.txt', 'new file');
-	git('stash', 'push', '-u', '-m', 'work in progress');
-
-	write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
-	return { repo, git, write };
+function makeMergeRepo() {
+	return makeRepo({
+		prefix: 'gg-api-', email: 'api@example.com', name: 'Api',
+		setup({ git, write }) {
+			write('a.txt', 'one\ntwo\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'first commit');
+			git('tag', '-a', 'v1', '-m', 'release one');
+			git('tag', 'light');
+			write('a.txt', 'one\ntwo\nthree\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'second commit\n\nbody text here');
+			git('branch', 'feature');
+			git('mv', 'a.txt', 'renamed.txt');
+			git('commit', '-q', '-m', 'rename a to renamed');
+			write('renamed.txt', 'one\ntwo\nthree\nfour\n');
+			write('untracked.txt', 'new file');
+			git('stash', 'push', '-u', '-m', 'work in progress');
+			write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
+		},
+	});
 }
 
 /** 建一个模板仓库，各用例从它复制独立副本，省去重复的建仓子进程。 */
-const repoTemplate = makeRepo().repo;
+const repoTemplate = makeMergeRepo().repo;
 test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
 /** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
@@ -63,19 +52,6 @@ function freshRepo() {
 	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 	const write = (name, content) => writeFileSync(join(repo, name), content);
 	return { repo, git, write };
-}
-
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发送命令并解析响应的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
 }
 
 test('合并到选中分支：检出、待合并、初始提交信息', async () => {
@@ -91,7 +67,7 @@ test('合并到选中分支：检出、待合并、初始提交信息', async ()
 		}
 		const targetTip = git('rev-parse', 'target-branch').trim();
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const result = await call({ command: 'mergeIntoBranch', branchName: 'target-branch', commitHash: targetTip, message: '', mode: 'no-ff' });
 		assert.equal(result.error, null);
 		assert.equal(result.branchName, 'target-branch');
@@ -123,7 +99,7 @@ test('合并到选中分支：默认方式允许快进，不留待合并状态',
 		git('commit', '-q', '-m', 'work w1');
 		const targetTip = git('rev-parse', 'target-branch').trim();
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const result = await call({ command: 'mergeIntoBranch', branchName: 'target-branch', commitHash: targetTip, message: '', mode: 'default' });
 		assert.equal(result.error, null);
 		// 快进不留 MERGE_HEAD，也没有合并提交信息。
@@ -148,7 +124,7 @@ test('合并到选中分支：压缩方式只进暂存区，不建立合并关�
 		const targetTip = git('rev-parse', 'target-branch').trim();
 		const workTip = git('rev-parse', 'work-branch').trim();
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const result = await call({ command: 'mergeIntoBranch', branchName: 'target-branch', commitHash: targetTip, message: '', mode: 'squash' });
 		assert.equal(result.error, null);
 		assert.equal(result.conflicted, false);
@@ -183,7 +159,7 @@ test('合并到选中分支：冲突仍保持待合并并给出信息', async ()
 		git('checkout', '-q', 'work-branch');
 		const targetTip = git('rev-parse', 'target-branch').trim();
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const result = await call({ command: 'mergeIntoBranch', branchName: 'target-branch', commitHash: targetTip, message: '' });
 		// 冲突不是失败：检出与待合并状态都已建立。
 		assert.equal(result.error, null);
@@ -210,7 +186,7 @@ test('合并到选中分支：非尖端与不存在的分支被拒绝且不检�
 		const notTip = git('rev-parse', 'HEAD').trim();
 		assert.notEqual(notTip, targetTip);
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const mismatch = await call({ command: 'mergeIntoBranch', branchName: 'target-branch', commitHash: notTip, message: '' });
 		assert.equal(mismatch.code, 'not-tip', '尖端不符按稳定原因码拒绝');
 		assert.equal(git('branch', '--show-current').trim(), 'work-branch', '校验失败不得检出');
@@ -248,7 +224,7 @@ test('合并到选中分支：空合并可用空提交信息结束，沿用 git 
 		git('checkout', '-q', 'work-branch');
 		const targetTip = git('rev-parse', 'target-branch').trim();
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const merged = await call({ command: 'mergeIntoBranch', branchName: 'target-branch', commitHash: targetTip, message: '' });
 		assert.equal(merged.error, null);
 		assert.equal(merged.conflicted, false);

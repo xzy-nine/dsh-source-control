@@ -22,7 +22,6 @@ import { badRequestPayload, coalesceKeyOf } from './api/http.js';
 import type { AiCommitFrame, AiCommitGenerateRequest, AiModelsResult } from '../remote-types.js';
 import { COALESCE_TIMEOUT_MS, waitCoalesced } from './api/coalesce.js';
 import { broadcastRepositoryTree, broadcastRepositoryWrite, closeEventStreams, handleEvents, setEventStreamPolicy } from './api/events.js';
-import { setDiscoverMaxDepth } from './api/defaults.js';
 import type { AiCommitDeps } from './ai-deps.js';
 import type { ApiContext } from './api/context.js';
 import { handleWorkspaceCommand } from './api/workspace.js';
@@ -48,18 +47,30 @@ const REPO_FREE_COMMANDS: ReadonlySet<string> = new Set(['debugInfo', 'feedbackI
 /** 可以合并的只读命令。 */
 const COALESCABLE_COMMANDS: ReadonlySet<string> = new Set(['loadCommits', 'loadWorkingTreeSnapshot', 'loadRepoInfo']);
 
-/** 在飞的合并项：键为命令 + 仓库 + 参数，值为最终回投的载荷。 */
-const inFlightPayloads = new Map<string, Promise<Record<string, unknown>>>();
-
-/** 仓库判定结果的缓存有效期（毫秒）。
+/**
+ * 路由层的运行期状态：每个路由实例一份。
  *
- * 判定要逐级向上找 `.git`，每次刷新对同一路径反复判会重复读盘。仓库被创建或删除属于结构变化，
- * 由仓库监视经 `invalidateCache` 之外的事件流通知，因此短有效期足够。由插件配置写入。
+ * 并发合并的在飞表、仓库判定缓存的 TTL 与判定表都挂在实例上；
+ * {@link registerGgRoutes} 为每次注册造一份新状态并设为当前实例。
  */
-let repoPathTtlMs = 5000;
+interface RoutesState {
+	readonly inFlightPayloads: Map<string, Promise<Record<string, unknown>>>;
+	repoPathTtlMs: number;
+	readonly repoPathChecks: Map<string, { value: boolean; expiresAt: number }>;
+	discoverMaxDepth: number;
+}
 
-/** 仓库判定缓存：规范化路径 → 结果与过期时刻。 */
-const repoPathChecks = new Map<string, { value: boolean; expiresAt: number }>();
+/** 造一份路由运行期状态。 */
+function createRoutesState(): RoutesState {
+	return { inFlightPayloads: new Map(), repoPathTtlMs: 5000, repoPathChecks: new Map(), discoverMaxDepth: 3 };
+}
+
+/** 当前路由运行期状态；未注册时懒建一份。 */
+let activeRoutesState: RoutesState | undefined;
+function currentRoutesState(): RoutesState {
+	if (activeRoutesState === undefined) activeRoutesState = createRoutesState();
+	return activeRoutesState;
+}
 
 /** 仓库判定缓存的条目上限；超限时先清过期项，仍超限则整表重置。 */
 const REPO_PATH_CACHE_LIMIT = 256;
@@ -117,8 +128,9 @@ async function handleApiInScope(command: string, payload: unknown, aiDeps: AiCom
 	 * 完整响应，只是背后只取了一次数。
 	 */
 	const coalesceKey = COALESCABLE_COMMANDS.has(command) ? coalesceKeyOf(command, repo, msg) : null;
+	const routes = currentRoutesState();
 	if (coalesceKey !== null) {
-		const inFlight = inFlightPayloads.get(coalesceKey);
+		const inFlight = routes.inFlightPayloads.get(coalesceKey);
 		if (inFlight !== undefined) {
 			const shared = await waitCoalesced(inFlight);
 			/*
@@ -137,15 +149,15 @@ async function handleApiInScope(command: string, payload: unknown, aiDeps: AiCom
 	if (coalesceKey !== null) {
 		let resolveShared: (payload: Record<string, unknown>) => void = () => { /* 先占位，随后覆盖 */ };
 		const shared = new Promise<Record<string, unknown>>((resolve) => { resolveShared = resolve; });
-		inFlightPayloads.set(coalesceKey, shared);
+		routes.inFlightPayloads.set(coalesceKey, shared);
 		const timer = setTimeout(() => {
-			inFlightPayloads.delete(coalesceKey);
+			routes.inFlightPayloads.delete(coalesceKey);
 			resolveShared({ command, error: '并发合并超时' });
 		}, COALESCE_TIMEOUT_MS);
 		if (typeof timer.unref === 'function') timer.unref();
 		settleShared = (payload) => {
 			clearTimeout(timer);
-			inFlightPayloads.delete(coalesceKey);
+			routes.inFlightPayloads.delete(coalesceKey);
 			resolveShared(payload);
 		};
 	}
@@ -171,18 +183,18 @@ async function handleApiInScope(command: string, payload: unknown, aiDeps: AiCom
 	const isRepoPath = async (target: string): Promise<boolean> => {
 		if (target === '') return false;
 		const key = target.replace(/[\\/]+$/, '').toLowerCase();
-		const cached = repoPathChecks.get(key);
+		const cached = routes.repoPathChecks.get(key);
 		if (cached !== undefined && cached.expiresAt > Date.now()) return cached.value;
 		const value = await isRepoRoot(target);
 		// 长会话里工作区路径会不断换：超限时先清掉过期项，仍超限则整表重置。
-		if (repoPathChecks.size >= REPO_PATH_CACHE_LIMIT) {
+		if (routes.repoPathChecks.size >= REPO_PATH_CACHE_LIMIT) {
 			const now = Date.now();
-			for (const [existing, entry] of repoPathChecks) {
-				if (entry.expiresAt <= now) repoPathChecks.delete(existing);
+			for (const [existing, entry] of routes.repoPathChecks) {
+				if (entry.expiresAt <= now) routes.repoPathChecks.delete(existing);
 			}
-			if (repoPathChecks.size >= REPO_PATH_CACHE_LIMIT) repoPathChecks.clear();
+			if (routes.repoPathChecks.size >= REPO_PATH_CACHE_LIMIT) routes.repoPathChecks.clear();
 		}
-		repoPathChecks.set(key, { value, expiresAt: Date.now() + repoPathTtlMs });
+		routes.repoPathChecks.set(key, { value, expiresAt: Date.now() + routes.repoPathTtlMs });
 		return value;
 	};
 
@@ -224,7 +236,7 @@ async function handleApiInScope(command: string, payload: unknown, aiDeps: AiCom
 
 	/** 各命令域；按声明顺序依次尝试，命中即结束。 */
 	const ctx: ApiContext = {
-		msg, repo, command, aiDeps,
+		msg, repo, command, aiDeps, discoverMaxDepth: routes.discoverMaxDepth,
 		str, strOrNull, bool, num, arr, isRepoPath,
 		respond, respondResultSync, respondError, respondResult,
 		sendBadRequest: (message: string) => { respond(badRequestPayload(message)); },
@@ -477,10 +489,12 @@ export function asToolEvents(ctx: unknown): ToolEventsLike {
  */
 export function registerGgRoutes(connection: GgRouteContext, ctx?: ToolEventsLike, policy?: RoutePolicy): Array<() => void> {
 	const disposers: Array<() => void> = [];
+	const routes = createRoutesState();
+	activeRoutesState = routes;
 	if (policy !== undefined) {
 		setEventStreamPolicy({ maxStreams: policy.maxEventStreams, heartbeatMs: policy.eventStreamHeartbeatMs });
-		repoPathTtlMs = policy.repoPathTtlMs;
-		setDiscoverMaxDepth(policy.discoverMaxDepth);
+		routes.repoPathTtlMs = policy.repoPathTtlMs;
+		routes.discoverMaxDepth = policy.discoverMaxDepth;
 	}
 
 	/**

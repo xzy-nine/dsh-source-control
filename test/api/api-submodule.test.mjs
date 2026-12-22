@@ -5,65 +5,40 @@
  * `pretest` 会先重建宿主与客户端产物。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
-function makeRepo() {
-	const repo = tempPath('gg-api-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'api@example.com');
-	git('config', 'user.name', 'Api');
-
-	write('a.txt', 'one\ntwo\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'first commit');
-	git('tag', '-a', 'v1', '-m', 'release one');
-	git('tag', 'light');
-
-	write('a.txt', 'one\ntwo\nthree\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'second commit\n\nbody text here');
-
-	git('branch', 'feature');
-	git('mv', 'a.txt', 'renamed.txt');
-	git('commit', '-q', '-m', 'rename a to renamed');
-
-	write('renamed.txt', 'one\ntwo\nthree\nfour\n');
-	write('untracked.txt', 'new file');
-	git('stash', 'push', '-u', '-m', 'work in progress');
-
-	write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
-	return { repo, git, write };
+function makeApiRepo() {
+	return makeRepo({
+		prefix: 'gg-api-', email: 'api@example.com', name: 'Api',
+		setup({ git, write }) {
+			write('a.txt', 'one\ntwo\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'first commit');
+			git('tag', '-a', 'v1', '-m', 'release one');
+			git('tag', 'light');
+			write('a.txt', 'one\ntwo\nthree\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'second commit\n\nbody text here');
+			git('branch', 'feature');
+			git('mv', 'a.txt', 'renamed.txt');
+			git('commit', '-q', '-m', 'rename a to renamed');
+			write('renamed.txt', 'one\ntwo\nthree\nfour\n');
+			write('untracked.txt', 'new file');
+			git('stash', 'push', '-u', '-m', 'work in progress');
+			write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
+		},
+	});
 }
-
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发送命令并解析响应的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
-}
-
 test('初始化未检出的子模块：路径可给相对仓库根，也可给绝对路径', async () => {
 	const parent = tempPath('gg-api-sub-');
 	const source = tempPath('gg-api-subsrc-');
@@ -90,13 +65,13 @@ test('初始化未检出的子模块：路径可给相对仓库根，也可给�
 		// 模拟未检出的子模块：删掉工作区目录，登记项仍在索引里。
 		rmSync(join(parent, 'lib', 'dep'), { recursive: true, force: true });
 
-		const call = await makeCaller(parent);
+		const call = await makeRouteCaller(parent);
 		assert.equal((await call({ command: 'initSubmodule', submodulePath: 'lib/dep' })).error, null);
 		assert.ok(existsSync(join(parent, 'lib', 'dep', 'dep.txt')), '相对路径初始化出工作区');
 
 		// 再删一次，按绝对路径初始化：宿主向上找到声明它的父仓库。
 		rmSync(join(parent, 'lib', 'dep'), { recursive: true, force: true });
-		const absolute = await makeCaller(join(parent, 'lib', 'dep'));
+		const absolute = await makeRouteCaller(join(parent, 'lib', 'dep'));
 		assert.equal((await absolute({ command: 'initSubmodule', submodulePath: join(parent, 'lib', 'dep') })).error, null);
 		assert.ok(existsSync(join(parent, 'lib', 'dep', 'dep.txt')), '绝对路径初始化出工作区');
 	} finally {
@@ -134,7 +109,7 @@ test('丢弃子模块条目：只移动其指向的提交，不清理内部改�
 
 		const sub = join(parent, 'lib', 'dep');
 		const subHead = () => gitIn(sub, 'rev-parse', 'HEAD').trim();
-		const call = await makeCaller(parent);
+		const call = await makeRouteCaller(parent);
 		const discard = (paths) => call({ command: 'discardPaths', paths, untracked: false });
 
 		// 1. 子模块 HEAD 被移动到别的提交：丢弃后应回到索引记录的提交。

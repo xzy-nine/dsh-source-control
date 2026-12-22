@@ -3,7 +3,6 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 const { TYPERT } = await import('../../lib/typert.host.js');
 
@@ -49,15 +48,6 @@ test('writeWorkspace：接受可选 selectedRepo 与 expandedRepos', () => {
 	const payload = { repo: '/tmp/example', cwd: '/tmp/example', selectedRepo: null, expandedRepos: ['/tmp/example'] };
 	assert.equal(schema.safeParse({ request: payload }).success, true);
 	assert.equal(schema.safeParse({ request: { ...payload, command: 'writeWorkspace' } }).success, false);
-});
-
-test('readState：结果类型声明四个非空快照字段', () => {
-	const decl = readFileSync(new URL('../../lib/src/remote-types.d.ts', import.meta.url), 'utf8');
-	const match = /interface ReadStateResult \{([\s\S]*?)\n\}/.exec(decl);
-	assert.ok(match !== null, '应生成 ReadStateResult 声明');
-	for (const field of ['settings', 'layout', 'refFilters', 'workspaces']) {
-		assert.match(match[1], new RegExp('\\b' + field + '\\??:'), '结果类型应声明 ' + field);
-	}
 });
 
 test('readState：四字段齐全的成功快照经 wire 解码不丢字段', async () => {

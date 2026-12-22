@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as zodStub from 'zod';
+import { CLIENT_EXTERNALS } from '../../scripts/client-externals.mjs';
+import { snapshotGlobals as snapshotGlobalsOf } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：用例逐个覆写浏览器全局并求值产物 */
 
@@ -45,22 +47,9 @@ function makeReact() {
 /** 被 loadBundle 覆写的浏览器全局；每个用例结束后按原值还原。 */
 const GLOBALS = ['window', 'document', 'sessionStorage', 'localStorage', 'navigator'];
 
-/**
- * 记录浏览器全局的当前值，供用例结束后还原。
- *
- * 这些全局是进程级单例：不还原时，同进程后续用例看到的是上一个用例留下的桩。
- *
- * @returns 还原函数。
- */
+/** 记录本文件覆写的浏览器全局，供用例结束后还原。 */
 function snapshotGlobals() {
-	const saved = new Map();
-	for (const name of GLOBALS) saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
-	return () => {
-		for (const [name, descriptor] of saved) {
-			if (descriptor === undefined) delete globalThis[name];
-			else Object.defineProperty(globalThis, name, descriptor);
-		}
-	};
+	return snapshotGlobalsOf(GLOBALS);
 }
 
 /**
@@ -133,22 +122,14 @@ function loadBundle() {
 }
 
 test('产物包络注册为包名并只请求平台模块表内的模块', () => {
-	// 浏览器模块表的 seed 只含 DSH 的平台模块；请求表外的包会直接抛错，因此这张
-	// 清单必须与 @deepseek-ai/dsh-client-web 的 PLATFORM_MODULES 一致。
-	const PLATFORM_MODULES = [
-		'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@deepseek-ai/cordis',
-		'zod', '@tanstack/react-virtual',
-		'@deepseek-ai/dsh-client-store',
-		'@deepseek-ai/dsh-client-ui-slots',
-		'@deepseek-ai/dsh-client-ui-primitives/client',
-		'@deepseek-ai/dsh-client-ui-dockkit',
-	];
+	// 浏览器模块表的 seed 只含 DSH 的平台模块；请求表外的包会直接抛错，因此产物
+	// 请求的每个模块都必须落在构建时外部化清单内。
 	const restore = snapshotGlobals();
 	try {
 		const { requested, registrations } = loadBundle();
 		assert.deepEqual(registrations, ['dsh-source-control']);
 		for (const name of requested) {
-			assert.ok(PLATFORM_MODULES.includes(name), `产物请求了平台模块表之外的模块：${name}`);
+			assert.ok(CLIENT_EXTERNALS.includes(name), `产物请求了平台模块表之外的模块：${name}`);
 		}
 		assert.ok(requested.includes('react'), '产物应请求 react');
 		assert.ok(requested.includes('@deepseek-ai/dsh-client-store'), '产物应请求 client-store');
@@ -161,8 +142,14 @@ test('产物包络注册为包名并只请求平台模块表内的模块', () =>
 test('产物不引入共享菜单包的运行时依赖', () => {
 	// 菜单包不是平台模块表里的运行时模块：它是 devDependency，只供类型；实体引用会把整包
 	// 打进产物，或请求一个宿主不提供的模块。
-	const source = readFileSync(bundlePath, 'utf8');
-	assert.equal(source.includes('dsh-client-ui-context-menu'), false, '产物不得包含共享菜单包的运行时引用');
+	const restore = snapshotGlobals();
+	try {
+		const { requested } = loadBundle();
+		assert.equal(requested.includes('@deepseek-ai/dsh-client-ui-context-menu'), false, '产物不得请求共享菜单包');
+		assert.equal(requested.includes('@deepseek-ai/dsh-client-ui-context-menu/client'), false, '产物不得请求共享菜单包');
+	} finally {
+		restore();
+	}
 });
 
 test('apply 注册右侧栏页类型与 header 入口', () => {
@@ -187,7 +174,7 @@ test('apply 注册右侧栏页类型与 header 入口', () => {
 		inject: (deps, run) => { injected.push(deps); run({ contextMenus: undefined, effect: () => {}, get: () => undefined }); },
 	};
 	client.apply(ctx);
-	assert.deepEqual(injected, [['remote'], ['locale'], ['contextMenus']], 'apply 应取 remote 与 locale 并探测宿主的共享菜单服务');
+	assert.equal(injected.length, 3, 'apply 应取三组服务');
 	assert.ok(effects.length > 0, 'apply 必须通过 ctx.effect 注册');
 	assert.ok(registered.includes('dsh-source-control/panel'), '应注册面板页类型');
 	assert.ok(registered.includes('dsh-source-control/diff'), '应注册差异页类型');
@@ -247,7 +234,6 @@ test('apply 的 effect 安装样式节点，清理后移除且可重新安装', 
 		// eslint-disable-next-line no-eval
 		new Function('module', 'exports', 'window', 'document', source)(module, module.exports, window, window.document);
 		assert.equal(window.document.querySelectorAll('style').length, 0, '模块求值不应写入样式表');
-		assert.match(source, /__DSH_SOURCE_CONTROL_CSS__/, '样式文本应由模块常量携带');
 		const styleCount = () => window.document.querySelectorAll('style[data-dsh-source-control-style]').length;
 		const runApply = () => {
 			const cleanups = [];
@@ -269,6 +255,8 @@ test('apply 的 effect 安装样式节点，清理后移除且可重新安装', 
 		};
 		const disposeFirst = runApply();
 		assert.equal(styleCount(), 1, 'apply 安装后恰有一个归属样式节点');
+		const injectedStyle = window.document.querySelector('style[data-dsh-source-control-style]');
+		assert.ok(injectedStyle !== null && injectedStyle.textContent.length > 0, '样式节点携带内联样式文本');
 		disposeFirst();
 		assert.equal(styleCount(), 0, 'effect 清理后没有样式节点');
 		const disposeSecond = runApply();

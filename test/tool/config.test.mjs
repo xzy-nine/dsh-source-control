@@ -7,6 +7,9 @@ import { pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeConnection } from '../command-client.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync } from 'node:fs';
+import { tempPath } from '../harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const lib = (rel) => pathToFileURL(join(root, 'lib', 'src', 'source-control', rel)).href;
@@ -27,8 +30,7 @@ test('Config 校验非法值并保留合法覆盖', async () => {
 });
 
 test('注册策略把配置送达事件流、仓库判定 TTL 与发现深度', async () => {
-	const { registerGgRoutes } = await import(lib('routes.js'));
-	const { getDiscoverMaxDepth } = await import(lib('api/defaults.js'));
+	const { registerGgRoutes, handleApi } = await import(lib('routes.js'));
 	const events = await import(lib('api/events.js'));
 	const fake = fakeConnection();
 	const disposers = registerGgRoutes(fake.connection, undefined, {
@@ -37,8 +39,16 @@ test('注册策略把配置送达事件流、仓库判定 TTL 与发现深度', 
 		repoPathTtlMs: 777,
 		discoverMaxDepth: 5,
 	});
+	// 在第 4 层放一个真实仓库：默认深度 3 找不到它，策略给的 5 才找得到。
+	const rootDir = tempPath('gg-config-depth-');
+	const deep = join(rootDir, 'a', 'b', 'c', 'd', 'repo');
+	mkdirSync(deep, { recursive: true });
+	execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: deep, encoding: 'utf8' });
 	try {
-		assert.equal(getDiscoverMaxDepth(), 5, '发现深度应取配置值');
+		const discover = await handleApi('discoverRepositories', { repo: rootDir }, new AbortController().signal);
+		assert.equal(discover.error ?? null, null, '发现命令应成功');
+		const found = discover.nodes.some((node) => node.kind === 'repo' && node.path === deep);
+		assert.equal(found, true, '发现深度应取策略配置的 5');
 		// 事件流上限取配置值：第 4 条连接被拒。
 		const responses = [];
 		for (let index = 0; index < 4; index += 1) {
@@ -48,6 +58,7 @@ test('注册策略把配置送达事件流、仓库判定 TTL 与发现深度', 
 		assert.equal(responses[3].status, 503, '超过配置的上限后拒绝新连接');
 	} finally {
 		for (const dispose of disposers) dispose();
+		rmSync(rootDir, { recursive: true, force: true });
 	}
 });
 

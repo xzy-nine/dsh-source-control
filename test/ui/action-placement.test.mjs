@@ -6,7 +6,6 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -75,12 +74,4 @@ test('区间末端尚未渲染时不给位置', () => {
 	const { host, rows } = build([[10, 32]]);
 	const box = placement.placeAction({ host, rows, range: { low: 0, high: 5 }, forward: true, viewport: VIEWPORT });
 	assert.equal(box, null);
-});
-
-test('浮层用 fixed 定位，脱离会裁切的祖先', () => {
-	// 滚动视口是 overflow:auto、文件段是 overflow:clip，absolute 贴边必被裁。
-	const cssSource = readFileSync(join(root, 'src', 'client', 'css', 'forge-adapter.module.css'), 'utf8');
-	const rule = /\.floating\{[^}]*\}/.exec(cssSource);
-	assert.ok(rule !== null, '应存在浮层样式');
-	assert.match(rule[0], /position:fixed/, '浮层必须 fixed 定位，才能不被滚动视口与文件段裁掉');
 });

@@ -50,9 +50,6 @@ const SESSION_WORK_IDLE_MS = 30_000;
 /** 两次完整扫描的最小间隔（毫秒）。 */
 const FULL_SCAN_INTERVAL_MS = 600_000;
 
-/** 单个仓库内容变化通知的合并窗口（毫秒）：一次写操作会连续标记同一仓库多次。 */
-let repoCoalesceMs = 250;
-
 /** 定时器句柄。 */
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -74,30 +71,6 @@ export interface ToolScanOutcome {
 	readonly notified: boolean;
 }
 
-/** 仓库内容变化订阅者：参数为仓库路径。 */
-const worktreeListeners = createListenerSet<(repo: string) => void>();
-
-/** 结构变化订阅者：仓库树里可能多出或少掉节点。 */
-const treeListeners = createListenerSet<(repo: string) => void>();
-
-/** 工作区标识 -> 上次扫描到的顶层仓库路径。 */
-const workspaceSnapshots = new Map<string, string[]>();
-
-/** 仓库标识 -> 上次核对到的子节点结构指纹。 */
-const repoStructures = new Map<string, string>();
-
-/** 仓库标识 -> 合并中的内容变化通知。 */
-const repoPending = new Map<string, Timer>();
-
-/** 上一轮扫描已通知过的仓库标识；会话空闲据此只通知扫描看不到的条目。 */
-const lastScanned = new Set<string>();
-
-/** 仓库标识 -> 尚未被结算扫描消费的写入标记。 */
-const touchedRepos = new Map<string, TouchMark>();
-
-/** 写入标记的当前批次；结算补扫把它推进一格。 */
-let touchEpoch = 0;
-
 /**
  * 一个仓库的写入标记。
  *
@@ -111,56 +84,123 @@ interface TouchMark {
 	settled: boolean;
 }
 
-/** 工具调用扫描的当前间隔（毫秒）；连续无实际更新时按倍率增长。 */
-let toolScanDelayMs = TOOL_SCAN_THROTTLE_MS;
+/** 仓库监视的运行期状态：每个监视实例一份。 */
+export interface WatcherState {
+	readonly worktreeListeners: ReturnType<typeof createListenerSet<(repo: string) => void>>;
+	readonly treeListeners: ReturnType<typeof createListenerSet<(repo: string) => void>>;
+	readonly workspaceSnapshots: Map<string, string[]>;
+	readonly repoStructures: Map<string, string>;
+	readonly repoPending: Map<string, Timer>;
+	readonly lastScanned: Set<string>;
+	readonly touchedRepos: Map<string, TouchMark>;
+	touchEpoch: number;
+	toolScanDelayMs: number;
+	toolScanThrottleMs: number;
+	sessionIdleDelayMs: number;
+	sessionWorkIdleMs: number;
+	scannerOverride: WorkspaceScanner | null;
+	toolScanTimer: Timer | null;
+	toolScanPending: boolean;
+	idleTimer: Timer | null;
+	idleDeadline: number | null;
+	turnIdleDeadline: number | null;
+	workIdleDeadline: number | null;
+	activeScan: Promise<ToolScanOutcome> | null;
+	scanAgain: boolean;
+	lastFullScanAt: number;
+	immediateScanTimer: Timer | null;
+	repoCoalesceMs: number;
+}
 
-/** 工具调用扫描的节流窗口（毫秒）。 */
-let toolScanThrottleMs = TOOL_SCAN_THROTTLE_MS;
+/** 造一份新的仓库监视状态。 */
+export function createWatcherState(): WatcherState {
+	return {
+		worktreeListeners: createListenerSet<(repo: string) => void>(),
+		treeListeners: createListenerSet<(repo: string) => void>(),
+		workspaceSnapshots: new Map(),
+		repoStructures: new Map(),
+		repoPending: new Map(),
+		lastScanned: new Set(),
+		touchedRepos: new Map(),
+		touchEpoch: 0,
+		toolScanDelayMs: TOOL_SCAN_THROTTLE_MS,
+		toolScanThrottleMs: TOOL_SCAN_THROTTLE_MS,
+		sessionIdleDelayMs: SESSION_IDLE_DELAY_MS,
+		sessionWorkIdleMs: SESSION_WORK_IDLE_MS,
+		scannerOverride: null,
+		toolScanTimer: null,
+		toolScanPending: false,
+		idleTimer: null,
+		idleDeadline: null,
+		turnIdleDeadline: null,
+		workIdleDeadline: null,
+		activeScan: null,
+		scanAgain: false,
+		lastFullScanAt: 0,
+		immediateScanTimer: null,
+		repoCoalesceMs: 250,
+	};
+}
 
-/** 会话空闲判定的静默时长（毫秒）。 */
-let sessionIdleDelayMs = SESSION_IDLE_DELAY_MS;
+/** 进程内默认的仓库监视状态；由插件入口在装载时替换为实例自己的那一份。 */
+let defaultWatcherState: WatcherState | undefined;
 
-/** 持续工作时的全局刷新保底间隔（毫秒）。 */
-let sessionWorkIdleMs = SESSION_WORK_IDLE_MS;
+/** 取当前默认的仓库监视状态；未显式设置时懒建一份。 */
+export function defaultWatcher(): WatcherState {
+	if (defaultWatcherState === undefined) defaultWatcherState = createWatcherState();
+	return defaultWatcherState;
+}
 
-/** 扫描实现的替换值；null 表示尚未注入。 */
-let scannerOverride: WorkspaceScanner | null = null;
-
-/** 工具调用扫描的节流定时器。 */
-let toolScanTimer: Timer | null = null;
-
-/** 节流窗口内是否收到过工具调用结算。 */
-let toolScanPending = false;
-
-/** 单个空闲定时器：指向两个截止时刻里较早的那一个。 */
-let idleTimer: Timer | null = null;
-
-/** 单个空闲定时器指向的截止时刻；用于判断是否需要重排。 */
-let idleDeadline: number | null = null;
-
-/** 回合结束给出的空闲截止时刻；重复回合结束会重置它。 */
-let turnIdleDeadline: number | null = null;
-
-/** 持续工作给出的保底截止时刻；一个工作区间内只设定一次。 */
-let workIdleDeadline: number | null = null;
-
-/** 正在跑的扫描；期间收到的触发共享它的结果。 */
-let activeScan: Promise<ToolScanOutcome> | null = null;
-
-/** 扫描期间又收到的触发：结束后补跑一次。 */
-let scanAgain = false;
-
-/** 上次完整扫描的结束时刻。 */
-let lastFullScanAt = 0;
-
+/** 替换默认的仓库监视状态；传 undefined 归还懒建的那一份。 */
+export function setDefaultWatcher(state: WatcherState | undefined): void {
+	defaultWatcherState = state;
+}
+/** 订阅仓库内容或引用的变化。 */
+export function onRepositoryWorktreeChange(listener: (repo: string) => void): () => void { return onRepositoryWorktreeChangeIn(defaultWatcher(), listener); }
+/** 订阅仓库结构变化。 */
+export function onRepositoryTreeChange(listener: (repo: string) => void): () => void { return onRepositoryTreeChangeIn(defaultWatcher(), listener); }
+/** 立即扫描全部已登记工作区。 */
+export function scanRepositoriesNow(noCache = false): Promise<ToolScanOutcome> { return scanRepositoriesNowIn(defaultWatcher(), noCache); }
+/** 记一次工具调用结算。 */
+export function noteToolActivity(): void { noteToolActivityIn(defaultWatcher()); }
+/** 把工具调用扫描的间隔复位到初值。 */
+export function resetToolScanBackoff(): void { resetToolScanBackoffIn(defaultWatcher()); }
+/** 记一次文件写入。 */
+export function noteFileWrite(path: string): void { noteFileWriteIn(defaultWatcher(), path); }
+/** 工具结算后补一轮立即扫描。 */
+export function noteToolSettled(): void { noteToolSettledIn(defaultWatcher()); }
+/** 排一次会话空闲判定。 */
+export function noteSessionIdleSoon(): void { noteSessionIdleSoonIn(defaultWatcher()); }
+/** 执行一次全局刷新。 */
+export async function noteSessionIdle(): Promise<void> { await noteSessionIdleIn(defaultWatcher()); }
+/** 按已解析的目标路径标记一个仓库内容已变。 */
+export function noteContextTouch(path: string): void { noteContextTouchIn(defaultWatcher(), path); }
+/** 读取当前被监视的工作区。 */
+export function workspaceRuntimeInfo(): DebugWorkspace[] { return workspaceRuntimeInfoIn(defaultWatcher()); }
+/** 清空全部登记、快照与定时器，并注销订阅者。 */
+export function closeRepositoryWatchers(): void { closeRepositoryWatchersIn(defaultWatcher()); }
+/** 注入工作区扫描的实现。 */
+export function setRepositoryScan(scan: WorkspaceScanner | null): void { setRepositoryScanIn(defaultWatcher(), scan); }
+/** 设置工具调用扫描的初时间隔。 */
+export function setToolScanThrottleForTest(ms: number): void { setToolScanThrottleForTestIn(defaultWatcher(), ms); }
+/** 设置仓库内容变化的合并窗口。 */
+export function setRepoCoalesceForTest(ms: number): void { setRepoCoalesceForTestIn(defaultWatcher(), ms); }
+/** 设置会话空闲判定的静默时长。 */
+export function setSessionIdleDelayForTest(ms: number): void { setSessionIdleDelayForTestIn(defaultWatcher(), ms); }
+/** 设置持续工作时的全局刷新保底间隔。 */
+export function setSessionWorkIdleForTest(ms: number): void { setSessionWorkIdleForTestIn(defaultWatcher(), ms); }
+/** 当前工具调用扫描的间隔。 */
+export function toolScanDelayForTest(): number { return toolScanDelayForTestIn(defaultWatcher()); }
+/** 替换工作区扫描的实现。 */
+export function setRepositoryScanForTest(scan: WorkspaceScanner | null): void { setRepositoryScanForTestIn(defaultWatcher(), scan); }
 /**
  * 订阅仓库内容或引用的变化。
  *
  * @param listener - 变化时调用，参数为仓库路径。
  * @returns 取消订阅。
  */
-export function onRepositoryWorktreeChange(listener: (repo: string) => void): () => void {
-	return subscribeIn(worktreeListeners, listener);
+function onRepositoryWorktreeChangeIn(state: WatcherState, listener: (repo: string) => void): () => void {
+	return subscribeIn(state.worktreeListeners, listener);
 }
 
 /**
@@ -169,8 +209,8 @@ export function onRepositoryWorktreeChange(listener: (repo: string) => void): ()
  * @param listener - 变化时调用，参数为仓库路径。
  * @returns 取消订阅。
  */
-export function onRepositoryTreeChange(listener: (repo: string) => void): () => void {
-	return subscribeIn(treeListeners, listener);
+function onRepositoryTreeChangeIn(state: WatcherState, listener: (repo: string) => void): () => void {
+	return subscribeIn(state.treeListeners, listener);
 }
 
 /**
@@ -181,7 +221,7 @@ export function onRepositoryTreeChange(listener: (repo: string) => void): () => 
  * @param run - 到期动作。
  * @returns 新的定时器。
  */
-function rearm(current: Timer | null, delayMs: number, run: () => void): Timer {
+function rearm(state: WatcherState, current: Timer | null, delayMs: number, run: () => void): Timer {
 	if (current !== null) clearTimeout(current);
 	const timer = setTimeout(run, delayMs);
 	if (typeof timer.unref === 'function') timer.unref();
@@ -194,7 +234,7 @@ function rearm(current: Timer | null, delayMs: number, run: () => void): Timer {
  * @param timer - 当前定时器；为 null 时没有要撤销的。
  * @returns null，供调用方直接写回字段。
  */
-function cancel(timer: Timer | null): null {
+function cancel(state: WatcherState, timer: Timer | null): null {
 	if (timer !== null) clearTimeout(timer);
 	return null;
 }
@@ -208,7 +248,7 @@ function cancel(timer: Timer | null): null {
  * @param repo - 仓库或工作区路径。
  * @returns 无。
  */
-function dispatch(listeners: { snapshot(): Array<(repo: string) => void> }, repo: string): void {
+function dispatch(state: WatcherState, listeners: { snapshot(): Array<(repo: string) => void> }, repo: string): void {
 	for (const listener of listeners.snapshot()) {
 		try {
 			listener(repo);
@@ -224,11 +264,11 @@ function dispatch(listeners: { snapshot(): Array<(repo: string) => void> }, repo
  * @param key - 仓库标识。
  * @returns 无。
  */
-function clearRepoPending(key: string): void {
-	const timer = repoPending.get(key);
+function clearRepoPending(state: WatcherState, key: string): void {
+	const timer = state.repoPending.get(key);
 	if (timer === undefined) return;
 	clearTimeout(timer);
-	repoPending.delete(key);
+	state.repoPending.delete(key);
 }
 
 /**
@@ -238,7 +278,7 @@ function clearRepoPending(key: string): void {
  * @param use - 找到时调用，参数为仓库路径。
  * @returns 无。
  */
-function repoOwningOrNull(path: string, use: (repo: string) => void): void {
+function repoOwningOrNull(state: WatcherState, path: string, use: (repo: string) => void): void {
 	const repo = repositoryOwningPath(path);
 	if (repo !== null) use(repo);
 }
@@ -250,10 +290,10 @@ function repoOwningOrNull(path: string, use: (repo: string) => void): void {
  * @param repo - 仓库路径。
  * @returns 无。
  */
-function scheduleRepo(key: string, repo: string): void {
-	repoPending.set(key, rearm(repoPending.get(key) ?? null, repoCoalesceMs, () => {
-		repoPending.delete(key);
-		dispatch(worktreeListeners, repo);
+function scheduleRepo(state: WatcherState, key: string, repo: string): void {
+	state.repoPending.set(key, rearm(state, state.repoPending.get(key) ?? null, state.repoCoalesceMs, () => {
+		state.repoPending.delete(key);
+		dispatch(state, state.worktreeListeners, repo);
 	}));
 }
 
@@ -274,14 +314,14 @@ function scheduleRepo(key: string, repo: string): void {
  * @param fullScan - 本轮枚举目录而不是只核对已知位置。
  * @returns 扫描结果；失败时为 null。
  */
-async function scanWorkspace(
+async function scanWorkspace(state: WatcherState, 
 	key: string,
 	root: string,
 	fullScan: boolean,
 ): Promise<{ readonly repos: string[]; readonly changed: string[]; readonly announced: boolean } | null> {
-	const previous = workspaceSnapshots.get(key);
+	const previous = state.workspaceSnapshots.get(key);
 	const known = previous === undefined || previous.length === 0 ? undefined : previous;
-	const scan = scannerOverride;
+	const scan = state.scannerOverride;
 	if (scan === null) return null;
 	let repos: string[];
 	try {
@@ -293,10 +333,10 @@ async function scanWorkspace(
 		logDebug('watcher', `扫描工作区失败，跳过该工作区：${root}：${errorText(error)}`);
 		return null;
 	}
-	workspaceSnapshots.set(key, repos);
+	state.workspaceSnapshots.set(key, repos);
 	if (previous === undefined) {
 		const announced = repos.some((path) => repositoryOwningPath(path) !== path);
-		if (announced) dispatch(treeListeners, root);
+		if (announced) dispatch(state, state.treeListeners, root);
 		return { repos, changed: [], announced };
 	}
 	const before = new Set(previous.map((path) => nodeId(path)));
@@ -305,7 +345,7 @@ async function scanWorkspace(
 		...repos.filter((path) => !before.has(nodeId(path))),
 		...previous.filter((path) => !after.has(nodeId(path))),
 	];
-	if (changed.length > 0) dispatch(treeListeners, root);
+	if (changed.length > 0) dispatch(state, state.treeListeners, root);
 	return { repos, changed, announced: changed.length > 0 };
 }
 
@@ -318,12 +358,12 @@ async function scanWorkspace(
  * @param repo - 仓库路径。
  * @returns 指纹；公共目录不可解析时为空串。
  */
-async function structureStampOf(repo: string): Promise<string> {
+async function structureStampOf(state: WatcherState, repo: string): Promise<string> {
 	const commonDir = (await repoLayout(repo))?.commonDir ?? null;
 	if (commonDir === null) return '';
 	const [worktrees, gitmodules] = await Promise.all([
-		worktreeStampOf(join(commonDir, 'worktrees')),
-		stampOf(join(repo, '.gitmodules')),
+		worktreeStampOf(state, join(commonDir, 'worktrees')),
+		stampOf(state, join(repo, '.gitmodules')),
 	]);
 	return `${worktrees}|${gitmodules}`;
 }
@@ -334,7 +374,7 @@ async function structureStampOf(repo: string): Promise<string> {
  * @param directory - 公共目录下的 `worktrees` 目录。
  * @returns 目录项名排序后的拼接；目录不存在或不可读时为 `absent`。
  */
-async function worktreeStampOf(directory: string): Promise<string> {
+async function worktreeStampOf(state: WatcherState, directory: string): Promise<string> {
 	try {
 		const entries = await listDirAt(directory);
 		return entries.map((entry) => entry.name).sort().join(',');
@@ -352,7 +392,7 @@ async function worktreeStampOf(directory: string): Promise<string> {
  * @param path - 绝对路径。
  * @returns 类型与令牌；不存在时为 `absent`。
  */
-async function stampOf(path: string): Promise<string> {
+async function stampOf(state: WatcherState, path: string): Promise<string> {
 	const info = await statAt(path);
 	if (info === undefined) return 'absent';
 	const token = info.version === undefined ? `size:${String(info.size ?? '')}` : JSON.stringify(info.version);
@@ -367,12 +407,12 @@ async function stampOf(path: string): Promise<string> {
  * @param repo - 仓库路径。
  * @returns 结构变了时为 true。
  */
-async function structureChanged(repo: string): Promise<boolean> {
+async function structureChanged(state: WatcherState, repo: string): Promise<boolean> {
 	const key = nodeId(repo);
-	const stamp = await structureStampOf(repo);
+	const stamp = await structureStampOf(state, repo);
 	if (stamp === '') return false;
-	const previous = repoStructures.get(key);
-	repoStructures.set(key, stamp);
+	const previous = state.repoStructures.get(key);
+	state.repoStructures.set(key, stamp);
 	return previous !== undefined && previous !== stamp;
 }
 
@@ -389,16 +429,16 @@ async function structureChanged(repo: string): Promise<boolean> {
  * @param noCache - 强制完整扫描。
  * @returns 本轮扫描的仓库集合变化与是否发过通知。
  */
-async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
-	const fullScan = noCache || Date.now() - lastFullScanAt >= FULL_SCAN_INTERVAL_MS;
-	if (fullScan) lastFullScanAt = Date.now();
+async function scanWorkspaces(state: WatcherState, noCache: boolean): Promise<ToolScanOutcome> {
+	const fullScan = noCache || Date.now() - state.lastFullScanAt >= FULL_SCAN_INTERVAL_MS;
+	if (fullScan) state.lastFullScanAt = Date.now();
 	const changed: string[] = [];
 	let notified = false;
 	// 扫描开始时已有的标记；扫描期间新到的批次更晚，不在此列。
-	const startEpoch = touchEpoch;
+	const startEpoch = state.touchEpoch;
 	const seen = new Set<string>();
 	let scanFailed = false;
-	lastScanned.clear();
+	state.lastScanned.clear();
 	// 快照只对已登记的工作区有意义：登记表按上限淘汰最早的条目，这里同步跟上。
 	const live = new Set<string>();
 	for (const [key, root] of registeredWorkspaces()) {
@@ -410,7 +450,7 @@ async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
 		 */
 		live.add(key);
 		if (!isWorkspaceActive(root)) continue;
-		const result = await scanWorkspace(key, root, fullScan);
+		const result = await scanWorkspace(state, key, root, fullScan);
 		if (result === null) {
 			scanFailed = true;
 			continue;
@@ -421,25 +461,25 @@ async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
 		for (const repo of result.repos) {
 			const id = nodeId(repo);
 			seen.add(id);
-			lastScanned.add(id);
+			state.lastScanned.add(id);
 			if (changedIds.has(id)) continue;
-			if (await structureChanged(repo)) {
+			if (await structureChanged(state, repo)) {
 				notified = true;
-				dispatch(treeListeners, root);
+				dispatch(state, state.treeListeners, root);
 				continue;
 			}
 			// 浅层扫描看不到工作区内容：只有收到过写入标记的仓库才可能真的变了。
-			if (notifyIfMarked(id, repo, startEpoch)) notified = true;
+			if (notifyIfMarked(state, id, repo, startEpoch)) notified = true;
 		}
 	}
 	// 已登记但不是顶层仓库的条目（工作树、子模块）同样要按标记通知。有工作区扫描失败时整轮跳过：
 	// 那时看不出某个标记属于「非顶层条目」还是「扫描失败的工作区」，标记要留给重试。
 	for (const [id, repo] of scanFailed ? [] : registeredRepositories()) {
 		if (seen.has(id)) continue;
-		if (notifyIfMarked(id, repo, startEpoch)) notified = true;
+		if (notifyIfMarked(state, id, repo, startEpoch)) notified = true;
 	}
-	for (const key of [...workspaceSnapshots.keys()]) {
-		if (!live.has(key)) workspaceSnapshots.delete(key);
+	for (const key of [...state.workspaceSnapshots.keys()]) {
+		if (!live.has(key)) state.workspaceSnapshots.delete(key);
 	}
 	return { changed, notified };
 }
@@ -452,10 +492,10 @@ async function scanWorkspaces(noCache: boolean): Promise<ToolScanOutcome> {
  * @param startEpoch - 扫描开始时的批次。
  * @returns 发过通知时为 true。
  */
-function notifyIfMarked(id: string, repo: string, startEpoch: number): boolean {
-	if (!markedSince(id, startEpoch)) return false;
-	dispatch(worktreeListeners, repo);
-	settleMark(id, startEpoch);
+function notifyIfMarked(state: WatcherState, id: string, repo: string, startEpoch: number): boolean {
+	if (!markedSince(state, id, startEpoch)) return false;
+	dispatch(state, state.worktreeListeners, repo);
+	settleMark(state, id, startEpoch);
 	return true;
 }
 
@@ -466,8 +506,8 @@ function notifyIfMarked(id: string, repo: string, startEpoch: number): boolean {
  * @param startEpoch - 扫描开始时的批次。
  * @returns 有标记时为 true。
  */
-function markedSince(id: string, startEpoch: number): boolean {
-	const mark = touchedRepos.get(id);
+function markedSince(state: WatcherState, id: string, startEpoch: number): boolean {
+	const mark = state.touchedRepos.get(id);
 	return mark !== undefined && mark.epoch <= startEpoch && !mark.settled;
 }
 
@@ -478,8 +518,8 @@ function markedSince(id: string, startEpoch: number): boolean {
  * @param startEpoch - 扫描开始时的批次。
  * @returns 无。
  */
-function settleMark(id: string, startEpoch: number): void {
-	const mark = touchedRepos.get(id);
+function settleMark(state: WatcherState, id: string, startEpoch: number): void {
+	const mark = state.touchedRepos.get(id);
 	if (mark === undefined || mark.epoch > startEpoch) return;
 	mark.settled = true;
 }
@@ -492,19 +532,19 @@ function settleMark(id: string, startEpoch: number): void {
  * @param noCache - 强制完整扫描，跳过已知仓库位置与发现缓存。
  * @returns 本轮扫描的仓库集合变化与是否发过通知。
  */
-export function scanRepositoriesNow(noCache = false): Promise<ToolScanOutcome> {
-	if (activeScan !== null) {
-		scanAgain = true;
-		return activeScan;
+function scanRepositoriesNowIn(state: WatcherState, noCache = false): Promise<ToolScanOutcome> {
+	if (state.activeScan !== null) {
+		state.scanAgain = true;
+		return state.activeScan;
 	}
-	const run = scanWorkspaces(noCache);
-	activeScan = run;
+	const run = scanWorkspaces(state, noCache);
+	state.activeScan = run;
 	/** 收尾：放开在跑标记，并把扫描期间收到的触发补跑一次。 */
 	const settle = (): void => {
-		if (activeScan === run) activeScan = null;
-		if (!scanAgain) return;
-		scanAgain = false;
-		void scanRepositoriesNow();
+		if (state.activeScan === run) state.activeScan = null;
+		if (!state.scanAgain) return;
+		state.scanAgain = false;
+		void scanRepositoriesNowIn(state);
 	};
 	void run.then(settle, settle);
 	return run;
@@ -517,7 +557,7 @@ export function scanRepositoriesNow(noCache = false): Promise<ToolScanOutcome> {
  * @param b - 第二个截止时刻；null 表示不存在。
  * @returns 较早的截止时刻；两者都不存在时为 null。
  */
-function earliest(a: number | null, b: number | null): number | null {
+function earliest(state: WatcherState, a: number | null, b: number | null): number | null {
 	if (a === null) return b;
 	if (b === null) return a;
 	return Math.min(a, b);
@@ -530,13 +570,13 @@ function earliest(a: number | null, b: number | null): number | null {
  *
  * @returns 无。
  */
-function syncIdleTimer(): void {
-	const next = earliest(turnIdleDeadline, workIdleDeadline);
-	if (next === idleDeadline) return;
-	idleDeadline = next;
-	idleTimer = cancel(idleTimer);
+function syncIdleTimer(state: WatcherState): void {
+	const next = earliest(state, state.turnIdleDeadline, state.workIdleDeadline);
+	if (next === state.idleDeadline) return;
+	state.idleDeadline = next;
+	state.idleTimer = cancel(state, state.idleTimer);
 	if (next === null) return;
-	idleTimer = rearm(null, Math.max(0, next - Date.now()), onIdleDue);
+	state.idleTimer = rearm(state, null, Math.max(0, next - Date.now()), () => { onIdleDue(state); });
 }
 
 /**
@@ -551,12 +591,12 @@ function syncIdleTimer(): void {
  *
  * @returns 无。
  */
-export function noteToolActivity(): void {
-	toolScanPending = true;
-	if (workIdleDeadline === null) workIdleDeadline = Date.now() + sessionWorkIdleMs;
-	syncIdleTimer();
-	if (toolScanTimer !== null) return;
-	scheduleToolScan();
+function noteToolActivityIn(state: WatcherState): void {
+	state.toolScanPending = true;
+	if (state.workIdleDeadline === null) state.workIdleDeadline = Date.now() + state.sessionWorkIdleMs;
+	syncIdleTimer(state);
+	if (state.toolScanTimer !== null) return;
+	scheduleToolScan(state);
 }
 
 /**
@@ -564,13 +604,13 @@ export function noteToolActivity(): void {
  *
  * @returns 无。
  */
-function scheduleToolScan(): void {
-	toolScanTimer = rearm(null, toolScanDelayMs, () => {
-		toolScanTimer = null;
-		if (!toolScanPending) return;
-		toolScanPending = false;
-		void scanRepositoriesNow().then((outcome) => {
-			toolScanDelayMs = nextToolScanDelay(toolScanDelayMs, outcome.notified, toolScanThrottleMs);
+function scheduleToolScan(state: WatcherState): void {
+	state.toolScanTimer = rearm(state, null, state.toolScanDelayMs, () => {
+		state.toolScanTimer = null;
+		if (!state.toolScanPending) return;
+		state.toolScanPending = false;
+		void scanRepositoriesNowIn(state).then((outcome) => {
+			state.toolScanDelayMs = nextToolScanDelay(state.toolScanDelayMs, outcome.notified, state.toolScanThrottleMs);
 		}, () => { /* 扫描失败按无更新处理，下一轮仍按当前间隔 */ });
 	});
 }
@@ -597,12 +637,12 @@ export function nextToolScanDelay(current: number, notified: boolean, initial: n
  *
  * @returns 无。
  */
-export function resetToolScanBackoff(): void {
-	toolScanDelayMs = toolScanThrottleMs;
+function resetToolScanBackoffIn(state: WatcherState): void {
+	state.toolScanDelayMs = state.toolScanThrottleMs;
 	// 已排定的扫描按旧间隔在等：有待处理结算时按新间隔重排，没有时不新增扫描。
-	if (toolScanTimer === null || !toolScanPending) return;
-	toolScanTimer = cancel(toolScanTimer);
-	scheduleToolScan();
+	if (state.toolScanTimer === null || !state.toolScanPending) return;
+	state.toolScanTimer = cancel(state, state.toolScanTimer);
+	scheduleToolScan(state);
 }
 
 /**
@@ -614,19 +654,16 @@ export function resetToolScanBackoff(): void {
  * @param path - 被写入、编辑或删除的路径。
  * @returns 无。
  */
-export function noteFileWrite(path: string): void {
-	repoOwningOrNull(path, (repo) => {
+function noteFileWriteIn(state: WatcherState, path: string): void {
+	repoOwningOrNull(state, path, (repo) => {
 		// 每次写入推进批次：扫描期间新到的标记因此晚于那一轮的起点，留给下一轮。
-		touchEpoch += 1;
-		touchedRepos.set(nodeId(repo), { epoch: touchEpoch, settled: false });
-		toolScanDelayMs = toolScanThrottleMs;
-		toolScanTimer = cancel(toolScanTimer);
-		scheduleImmediateScan();
+		state.touchEpoch += 1;
+		state.touchedRepos.set(nodeId(repo), { epoch: state.touchEpoch, settled: false });
+		state.toolScanDelayMs = state.toolScanThrottleMs;
+		state.toolScanTimer = cancel(state, state.toolScanTimer);
+		scheduleImmediateScan(state);
 	});
 }
-
-/** 立即扫描的合并定时器：一次多文件写入只排一轮。 */
-let immediateScanTimer: Timer | null = null;
 
 /**
  * 工具结算后补一轮立即扫描。
@@ -636,11 +673,11 @@ let immediateScanTimer: Timer | null = null;
  *
  * @returns 无。
  */
-export function noteToolSettled(): void {
-	touchEpoch += 1;
-	if (touchedRepos.size === 0) return;
-	scheduleImmediateScan();
-	scheduleSettleMarks();
+function noteToolSettledIn(state: WatcherState): void {
+	state.touchEpoch += 1;
+	if (state.touchedRepos.size === 0) return;
+	scheduleImmediateScan(state);
+	scheduleSettleMarks(state);
 }
 
 /**
@@ -650,10 +687,10 @@ export function noteToolSettled(): void {
  *
  * @returns 无。
  */
-function scheduleSettleMarks(): void {
-	rearm(null, repoCoalesceMs * 2, () => {
-		for (const [id, mark] of touchedRepos) {
-			if (mark.settled && mark.epoch < touchEpoch) touchedRepos.delete(id);
+function scheduleSettleMarks(state: WatcherState): void {
+	rearm(state, null, state.repoCoalesceMs * 2, () => {
+		for (const [id, mark] of state.touchedRepos) {
+			if (mark.settled && mark.epoch < state.touchEpoch) state.touchedRepos.delete(id);
 		}
 	});
 }
@@ -663,11 +700,11 @@ function scheduleSettleMarks(): void {
  *
  * @returns 无。
  */
-function scheduleImmediateScan(): void {
-	if (immediateScanTimer !== null) return;
-	immediateScanTimer = rearm(null, repoCoalesceMs, () => {
-		immediateScanTimer = null;
-		void scanRepositoriesNow();
+function scheduleImmediateScan(state: WatcherState): void {
+	if (state.immediateScanTimer !== null) return;
+	state.immediateScanTimer = rearm(state, null, state.repoCoalesceMs, () => {
+		state.immediateScanTimer = null;
+		void scanRepositoriesNowIn(state);
 	});
 }
 
@@ -678,9 +715,9 @@ function scheduleImmediateScan(): void {
  *
  * @returns 无。
  */
-export function noteSessionIdleSoon(): void {
-	turnIdleDeadline = Date.now() + sessionIdleDelayMs;
-	syncIdleTimer();
+function noteSessionIdleSoonIn(state: WatcherState): void {
+	state.turnIdleDeadline = Date.now() + state.sessionIdleDelayMs;
+	syncIdleTimer(state);
 }
 
 /**
@@ -690,12 +727,16 @@ export function noteSessionIdleSoon(): void {
  *
  * @returns 无。
  */
-function onIdleDue(): void {
-	idleTimer = null;
-	idleDeadline = null;
-	turnIdleDeadline = null;
-	workIdleDeadline = null;
-	void noteSessionIdle();
+function resetIdleDeadlines(state: WatcherState): void {
+	state.idleTimer = null;
+	state.idleDeadline = null;
+	state.turnIdleDeadline = null;
+	state.workIdleDeadline = null;
+}
+
+function onIdleDue(state: WatcherState): void {
+	resetIdleDeadlines(state);
+	void noteSessionIdleIn(state);
 }
 
 /**
@@ -707,9 +748,9 @@ function onIdleDue(): void {
  *
  * @returns 刷新完成后的 Promise。
  */
-export async function noteSessionIdle(): Promise<void> {
-	await scanRepositoriesNow();
-	for (const [, repo] of registeredRepositories()) dispatch(worktreeListeners, repo);
+async function noteSessionIdleIn(state: WatcherState): Promise<void> {
+	await scanRepositoriesNowIn(state);
+	for (const [, repo] of registeredRepositories()) dispatch(state, state.worktreeListeners, repo);
 }
 
 /**
@@ -720,8 +761,8 @@ export async function noteSessionIdle(): Promise<void> {
  * @param path - 被写入或删除的路径。
  * @returns 无。
  */
-export function noteContextTouch(path: string): void {
-	repoOwningOrNull(path, (repo) => { scheduleRepo(nodeId(repo), repo); });
+function noteContextTouchIn(state: WatcherState, path: string): void {
+	repoOwningOrNull(state, path, (repo) => { scheduleRepo(state, nodeId(repo), repo); });
 }
 
 
@@ -730,10 +771,10 @@ export function noteContextTouch(path: string): void {
  *
  * @returns 每个工作区根的活跃状态与上次扫描到的仓库。
  */
-export function workspaceRuntimeInfo(): DebugWorkspace[] {
+function workspaceRuntimeInfoIn(state: WatcherState): DebugWorkspace[] {
 	const out: DebugWorkspace[] = [];
 	for (const [key, root] of registeredWorkspaces()) {
-		out.push({ root, active: isWorkspaceActive(root), repos: workspaceSnapshots.get(key) ?? [] });
+		out.push({ root, active: isWorkspaceActive(root), repos: state.workspaceSnapshots.get(key) ?? [] });
 	}
 	return out;
 }
@@ -743,26 +784,23 @@ export function workspaceRuntimeInfo(): DebugWorkspace[] {
  *
  * @returns 无。
  */
-export function closeRepositoryWatchers(): void {
+function closeRepositoryWatchersIn(state: WatcherState): void {
 	logInfo('watcher', `关闭全部仓库监视登记：${String(repositoryCount())} 个仓库、${String(workspaceCount())} 个工作区`);
 	clearRegistry();
-	workspaceSnapshots.clear();
-	repoStructures.clear();
-	for (const key of [...repoPending.keys()]) clearRepoPending(key);
-	toolScanTimer = cancel(toolScanTimer);
-	idleTimer = cancel(idleTimer);
-	immediateScanTimer = cancel(immediateScanTimer);
-	touchedRepos.clear();
-	toolScanDelayMs = toolScanThrottleMs;
-	touchEpoch = 0;
-	idleTimer = null;
-	idleDeadline = null;
-	turnIdleDeadline = null;
-	workIdleDeadline = null;
-	toolScanPending = false;
-	scanAgain = false;
-	worktreeListeners.clear();
-	treeListeners.clear();
+	state.workspaceSnapshots.clear();
+	state.repoStructures.clear();
+	for (const key of [...state.repoPending.keys()]) clearRepoPending(state, key);
+	state.toolScanTimer = cancel(state, state.toolScanTimer);
+	state.idleTimer = cancel(state, state.idleTimer);
+	state.immediateScanTimer = cancel(state, state.immediateScanTimer);
+	state.touchedRepos.clear();
+	state.toolScanDelayMs = state.toolScanThrottleMs;
+	state.touchEpoch = 0;
+	resetIdleDeadlines(state);
+	state.toolScanPending = false;
+	state.scanAgain = false;
+	state.worktreeListeners.clear();
+	state.treeListeners.clear();
 }
 
 /**
@@ -773,8 +811,8 @@ export function closeRepositoryWatchers(): void {
  * @param scan - 扫描函数；传 null 关闭扫描。
  * @returns 无。
  */
-export function setRepositoryScan(scan: WorkspaceScanner | null): void {
-	scannerOverride = scan;
+function setRepositoryScanIn(state: WatcherState, scan: WorkspaceScanner | null): void {
+	state.scannerOverride = scan;
 }
 
 /**
@@ -783,9 +821,9 @@ export function setRepositoryScan(scan: WorkspaceScanner | null): void {
  * @param ms - 初时间隔毫秒数。
  * @returns 无。
  */
-export function setToolScanThrottleForTest(ms: number): void {
-	toolScanThrottleMs = ms;
-	toolScanDelayMs = ms;
+function setToolScanThrottleForTestIn(state: WatcherState, ms: number): void {
+	state.toolScanThrottleMs = ms;
+	state.toolScanDelayMs = ms;
 }
 
 /**
@@ -794,8 +832,8 @@ export function setToolScanThrottleForTest(ms: number): void {
  * @param ms - 合并窗口毫秒数。
  * @returns 无。
  */
-export function setRepoCoalesceForTest(ms: number): void {
-	repoCoalesceMs = ms;
+function setRepoCoalesceForTestIn(state: WatcherState, ms: number): void {
+	state.repoCoalesceMs = ms;
 }
 
 /**
@@ -804,8 +842,8 @@ export function setRepoCoalesceForTest(ms: number): void {
  * @param ms - 静默时长毫秒数。
  * @returns 无。
  */
-export function setSessionIdleDelayForTest(ms: number): void {
-	sessionIdleDelayMs = ms;
+function setSessionIdleDelayForTestIn(state: WatcherState, ms: number): void {
+	state.sessionIdleDelayMs = ms;
 }
 
 /**
@@ -814,8 +852,8 @@ export function setSessionIdleDelayForTest(ms: number): void {
  * @param ms - 保底间隔毫秒数。
  * @returns 无。
  */
-export function setSessionWorkIdleForTest(ms: number): void {
-	sessionWorkIdleMs = ms;
+function setSessionWorkIdleForTestIn(state: WatcherState, ms: number): void {
+	state.sessionWorkIdleMs = ms;
 }
 
 /**
@@ -823,8 +861,8 @@ export function setSessionWorkIdleForTest(ms: number): void {
  *
  * @returns 间隔毫秒数。
  */
-export function toolScanDelayForTest(): number {
-	return toolScanDelayMs;
+function toolScanDelayForTestIn(state: WatcherState): number {
+	return state.toolScanDelayMs;
 }
 
 /**
@@ -833,6 +871,6 @@ export function toolScanDelayForTest(): number {
  * @param scan - 扫描函数；传 null 关闭扫描。
  * @returns 无。
  */
-export function setRepositoryScanForTest(scan: WorkspaceScanner | null): void {
-	setRepositoryScan(scan);
+function setRepositoryScanForTestIn(state: WatcherState, scan: WorkspaceScanner | null): void {
+	setRepositoryScanIn(state, scan);
 }

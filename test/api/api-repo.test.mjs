@@ -5,54 +5,42 @@
  * `pretest` 会先重建宿主与客户端产物。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
-
 /** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
-function makeRepo() {
-	const repo = tempPath('gg-api-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'api@example.com');
-	git('config', 'user.name', 'Api');
-
-	write('a.txt', 'one\ntwo\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'first commit');
-	git('tag', '-a', 'v1', '-m', 'release one');
-	git('tag', 'light');
-
-	write('a.txt', 'one\ntwo\nthree\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'second commit\n\nbody text here');
-
-	git('branch', 'feature');
-	git('mv', 'a.txt', 'renamed.txt');
-	git('commit', '-q', '-m', 'rename a to renamed');
-
-	write('renamed.txt', 'one\ntwo\nthree\nfour\n');
-	write('untracked.txt', 'new file');
-	git('stash', 'push', '-u', '-m', 'work in progress');
-
-	write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
-	return { repo, git, write };
+function makeApiRepo() {
+	return makeRepo({
+		prefix: 'gg-api-', email: 'api@example.com', name: 'Api',
+		setup({ git, write }) {
+			write('a.txt', 'one\ntwo\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'first commit');
+			git('tag', '-a', 'v1', '-m', 'release one');
+			git('tag', 'light');
+			write('a.txt', 'one\ntwo\nthree\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'second commit\n\nbody text here');
+			git('branch', 'feature');
+			git('mv', 'a.txt', 'renamed.txt');
+			git('commit', '-q', '-m', 'rename a to renamed');
+			write('renamed.txt', 'one\ntwo\nthree\nfour\n');
+			write('untracked.txt', 'new file');
+			git('stash', 'push', '-u', '-m', 'work in progress');
+			write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
+		},
+	});
 }
-
 /** 建一个模板仓库，各用例从它复制独立副本，省去重复的建仓子进程。 */
-const repoTemplate = makeRepo().repo;
+const repoTemplate = makeApiRepo().repo;
 test.after(() => rmSync(repoTemplate, { recursive: true, force: true }));
 
 /** 复制模板到新的隔离目录，返回与 makeRepo 同形的仓库句柄。 */
@@ -65,23 +53,10 @@ function freshRepo() {
 	return { repo, git, write };
 }
 
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发送命令并解析响应的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
-}
-
 test('用户身份读写与文件差异内容', async () => {
 	const { repo } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		assert.deepEqual((await call({ command: 'editUserDetails', name: 'Api2', email: 'api2@example.com', location: 'local', deleteLocalName: false, deleteLocalEmail: false })).errors, []);
 		assert.equal((await call({ command: 'loadConfig', remotes: [] })).config.user.name.local, 'Api2');
 		assert.deepEqual((await call({ command: 'deleteUserDetails', name: true, email: true, location: 'local' })).errors, []);
@@ -109,7 +84,7 @@ test('远程分支标注与 hideRemotes', async () => {
 		git('remote', 'add', 'origin', 'https://github.com/o/r.git');
 		git('remote', 'add', 'upstream', 'https://github.com/u/r.git');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: false, hideRemotes: [] });
 		assert.ok(info.branches.includes('origin/main') && info.branches.includes('upstream/main'));
 		assert.ok(!info.branches.some((name) => name.endsWith('/HEAD')), '远程 HEAD 符号引用不应出现');
@@ -139,7 +114,7 @@ test('远程分支标注与 hideRemotes', async () => {
 test('重置三种模式与丢弃全部', async () => {
 	const { repo, git } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const head = git('rev-parse', 'HEAD').trim();
 		const reset = async (mode) => {
 			const result = await call({ command: 'resetToCommit', commit: head, resetMode: mode });
@@ -192,7 +167,7 @@ test('贮藏改动与推送上游', async () => {
 	const { repo, git } = freshRepo();
 	const remote = tempPath('gg-remote-');
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		writeFileSync(join(repo, 'renamed.txt'), 'changed');
 		writeFileSync(join(repo, 'fresh.txt'), 'fresh');
 
@@ -227,7 +202,7 @@ test('贮藏改动与推送上游', async () => {
 test('提交对比与两提交文件差异', async () => {
 	const { repo, git, write } = freshRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const first = git('rev-parse', 'HEAD~1').trim();
 		const head = git('rev-parse', 'HEAD').trim();
 
@@ -269,7 +244,7 @@ test('被别的工作树检出的分支照常出现在提交图上，并回投�
 		git('branch', 'linked');
 		git('worktree', 'add', '-q', worktreePath, 'linked');
 
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const info = await call({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: false, hideRemotes: [] });
 		const commits = await call({
 			command: 'loadCommits', branches: null, maxCommits: 50, showTags: true, showRemoteBranches: true,
@@ -294,12 +269,12 @@ test('未知命令被拒绝且非仓库路径不抛错', async () => {
 	const { repo } = freshRepo();
 	const absent = tempPath('gg-absent-');
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const unknown = await call({ command: 'no-such-command' });
 		assert.equal(unknown.code, 'unknown-command', '未知命令按稳定原因码拒绝');
 		assert.ok(typeof unknown.error === 'string' && unknown.error.includes('no-such-command'), '错误文本给出被拒绝的命令');
 
-		const outside = await makeCaller(absent);
+		const outside = await makeRouteCaller(absent);
 		const info = await outside({ command: 'loadRepoInfo', showRemoteBranches: true, showStashes: true, hideRemotes: [] });
 		assert.equal(info.isRepo, false);
 	} finally {

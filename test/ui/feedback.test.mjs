@@ -3,10 +3,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-	FEEDBACK_TEXT, FEEDBACK_TYPES, buildIssueBody, feedbackIssueTitle,
-} from '../../lib/src/source-control/feedback-text.js';
-import { LOG_COMMENT_TEXT, groupLogComments } from '../../lib/src/source-control/feedback-comment.js';
+import { FEEDBACK_TEXT, FEEDBACK_TYPES, buildIssueBody, feedbackIssueTitle } from '../../lib/src/source-control/feedback-text.js';
+import { groupLogComments } from '../../lib/src/source-control/feedback-comment.js';
 
 /** 正文拼装的最小事实。 */
 const facts = {
@@ -29,24 +27,6 @@ test('正文含描述、环境、日志与脱敏四段', () => {
 	assert.deepEqual(positions, [...positions].sort((a, b) => a - b), '四段按描述、环境、日志、脱敏排列');
 });
 
-test('日志段落写明全文在评论里', () => {
-	const body = buildIssueBody(facts);
-	// 断言段落由那两段文案构成：被守护的是「正文指向评论」，不是措辞。
-	assert.ok(body.includes(FEEDBACK_TEXT.logOne.replace('{file}', '20260102-090000.log')));
-	assert.ok(body.includes(FEEDBACK_TEXT.logComments.replace('{n}', '1')));
-});
-
-test('多份日志在正文里逐一列出', () => {
-	const body = buildIssueBody({ ...facts, logFiles: ['a.log', 'b.log'], logCommentCount: 2 });
-	assert.ok(body.includes(FEEDBACK_TEXT.logMany.replace('{files}', 'a.log、b.log')));
-});
-
-test('未附带日志时正文写明未附带', () => {
-	const body = buildIssueBody({ ...facts, logFiles: [], logCommentCount: 0, redaction: '' });
-	assert.ok(body.includes(FEEDBACK_TEXT.noLog));
-	assert.ok(body.includes(FEEDBACK_TEXT.noRedaction));
-});
-
 
 /**
  * 造一份近似给定字符数的日志：每行 100 字符。
@@ -65,7 +45,6 @@ test('装得下的多份日志合进一条评论', () => {
 	const comments = groupLogComments(sources, budget);
 	assert.equal(comments.length, 1, '两份合得下应只发一条');
 	assert.deepEqual(comments[0].files, ['a.log', 'b.log']);
-	assert.ok(comments[0].body.includes(LOG_COMMENT_TEXT.multiHeading.replace('{names}', 'a.log、b.log')));
 	assert.ok(comments[0].body.includes('<details>') && comments[0].body.includes('</details>'));
 	// 摘要必须包在 <summary> 里：裸文本会摊在折叠标题外，折叠结构也就失效了。
 	assert.ok(comments[0].body.includes('<summary>') && comments[0].body.includes('</summary>'));

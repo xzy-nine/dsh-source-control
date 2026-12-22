@@ -4,49 +4,26 @@
  * 被测模块有内部 `.js` 相对导入，无法由 `src/` 直连 `.ts`，因此从 `lib/` 产物导入。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 const hostRuntimePath = join(root, 'lib', 'src', 'source-control', 'host-runtime.js');
 
 /* 本文件替换宿主能力面（进程级单例）并依赖 setup.mjs 装好的那套，用例串行执行 */
 
-/**
- * 建一个隔离仓库。
- *
- * @returns 仓库路径。
- */
-function makeRepo() {
-	const repo = mkdtempSync(join(tmpdir(), 'gg-debug-'));
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'debug@example.com');
-	git('config', 'user.name', 'Debug');
-	return repo;
-}
-
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 请求体里的仓库路径；空串表示没有选中仓库。
- * @returns 发送命令并解析响应的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
+/** 建一个隔离仓库；本文件只用它的路径。 */
+function makeDebugRepo() {
+	return makeRepo({ prefix: 'gg-debug-', email: 'debug@example.com', name: 'Debug' }).repo;
 }
 
 test('未选中仓库时也能读，且不要求 repo 参数', async () => {
-	const call = await makeCaller('');
+	const call = await makeRouteCaller('');
 	const payload = await call({ command: 'debugInfo' });
 	assert.equal(payload.command, 'debugInfo');
 	assert.equal(payload.error ?? null, null);
@@ -58,9 +35,9 @@ test('未选中仓库时也能读，且不要求 repo 参数', async () => {
 });
 
 test('子进程、闸门与缓存字段形状固定', async () => {
-	const repo = makeRepo();
+	const repo = makeDebugRepo();
 	try {
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const payload = await call({ command: 'debugInfo' });
 		assert.equal(typeof payload.children.total, 'number');
 		assert.ok(Array.isArray(payload.children.groups));
@@ -97,8 +74,8 @@ test('取数不产生 git 子进程：连读两次，累计启动次数不变', 
 	};
 	installHostCapabilities(fixture.nodeBackedFs(), counting);
 	// 夹具初始化放在计数区间之外：建仓库自己会起 git，那不算诊断的开销。
-	const repo = makeRepo();
-	const call = await makeCaller(repo);
+	const repo = makeDebugRepo();
+	const call = await makeRouteCaller(repo);
 	try {
 		const before = spawns;
 		const first = await call({ command: 'debugInfo' });

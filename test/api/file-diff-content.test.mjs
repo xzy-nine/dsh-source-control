@@ -5,20 +5,16 @@
  * `fatal:` 写进日志。这里用真实路由与真实仓库验证旧侧为空、差异仍给出 hunk。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import cp, { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { tempPath } from '../harness.mjs';
+import { join } from 'node:path';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库 */
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
 /** 隔离仓库登记表。 */
 const temps = [];
@@ -39,31 +35,19 @@ test.after(() => {
 });
 
 /** 建一个隔离仓库。 */
-function makeRepo(prefix) {
-	const repo = tempPath(prefix);
-	temps.push(repo);
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'diff@example.com');
-	git('config', 'user.name', 'Diff');
-	return { repo, git };
-}
-
-/** 经真实路由发一条命令。 */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
+function makeDiffRepo(prefix) {
+	const handle = makeRepo({ prefix, email: 'diff@example.com', name: 'Diff' });
+	temps.push(handle.repo);
+	return handle;
 }
 
 test('根提交的差异：旧侧为空，且仍给出逐块内容', async () => {
-	const { repo, git } = makeRepo('gg-diff-root-');
+	const { repo, git } = makeDiffRepo('gg-diff-root-');
 	writeFileSync(join(repo, 'a.txt'), 'one\ntwo\n');
 	git('add', '-A');
 	git('commit', '-q', '-m', 'root');
 	const head = git('rev-parse', 'HEAD').trim();
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 
 	spawned.length = 0;
 	const result = await call({ command: 'fileDiffContent', commitHash: head, filePath: 'a.txt', staged: false, baseHash: '' });
@@ -79,7 +63,7 @@ test('根提交的差异：旧侧为空，且仍给出逐块内容', async () =>
 });
 
 test('父提交里没有该路径时旧侧为空，不产生失败', async () => {
-	const { repo, git } = makeRepo('gg-diff-added-');
+	const { repo, git } = makeDiffRepo('gg-diff-added-');
 	writeFileSync(join(repo, 'a.txt'), 'one\n');
 	git('add', '-A');
 	git('commit', '-q', '-m', 'base');
@@ -87,7 +71,7 @@ test('父提交里没有该路径时旧侧为空，不产生失败', async () =>
 	git('add', '-A');
 	git('commit', '-q', '-m', 'add b');
 	const head = git('rev-parse', 'HEAD').trim();
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 
 	spawned.length = 0;
 	const result = await call({ command: 'fileDiffContent', commitHash: head, filePath: 'b.txt', staged: false, baseHash: '' });
@@ -98,7 +82,7 @@ test('父提交里没有该路径时旧侧为空，不产生失败', async () =>
 });
 
 	test('两提交对比不受父提交判定影响', async () => {
-		const { repo, git } = makeRepo('gg-diff-compare-');
+		const { repo, git } = makeDiffRepo('gg-diff-compare-');
 		writeFileSync(join(repo, 'a.txt'), 'one\n');
 		git('add', '-A');
 		git('commit', '-q', '-m', 'base');
@@ -107,7 +91,7 @@ test('父提交里没有该路径时旧侧为空，不产生失败', async () =>
 		git('add', '-A');
 		git('commit', '-q', '-m', 'next');
 		const head = git('rev-parse', 'HEAD').trim();
-		const call = await makeCaller(repo);
+		const call = await makeRouteCaller(repo);
 		const result = await call({ command: 'fileDiffContent', commitHash: head, filePath: 'a.txt', staged: false, baseHash: base });
 		assert.equal(result.error ?? null, null);
 		assert.equal(result.oldText, 'one\n', '旧侧取 baseHash');
