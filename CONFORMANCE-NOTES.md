@@ -37,13 +37,10 @@
 
 | 文件 | 内容 | 评价 |
 |---|---|---|
-| [working-tree.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/working-tree.ts>) | 十来个 `export` 全是从 `git-exec`、`status-parse`、`worktree-ops` 等再导出 | 注释明说"调用方与测试的导入路径因此保持不变"，是兼容壳；但仓库内已有十余处导入方，应一次性改到真实模块并删除，而不是长期保留 |
-| [panel/sections.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/panel/sections.ts>) | 纯再导出 | 仅有 [panel/index.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/panel/index.ts>) 一处调用，可直接导入 `sections/` 下三个组件 |
-| [sections/section-kit.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/panel/sections/section-kit.ts>) | 聚合再导出数个符号 | 仅为让三个分区文件"导入清单只写一处"，是纯粹的语法便利封装，增加了间接层且没有行为内聚 |
+| [working-tree.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/working-tree.ts>) | 十来个 `export` 全是从 `git-exec`、`status-parse`、`worktree-ops` 等再导出 | 注释明说"调用方与测试的导入路径因此保持不变"。**是否保留待定**：[代码结构.md](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/Docs/实现/代码结构.md>) 把它登记为"git 执行层与工作区写的对外出口（只做再导出）"，即有意设计的接缝；本文档此前的"应删除"建议与该登记冲突，需先定取舍再动，涉及 12 个导入方 |
 
 **一行的转发函数**
 
-- [client/api/http.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/http.ts>) 的 `stringsOf(value)` 仅返回 `stringListOf(value)`，纯改名。
 - [client/api/tags.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/tags.ts>)、[branches.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/branches.ts>) 等每个函数都是 `callApiRaw` + `commandError`/`firstError` 两行转发。作为类型化 RPC 门面有可读性价值，但各命令域文件里大量同形函数可表驱动或由类型生成，当前手工维护成本高、且与第 1 节的错误约定分裂叠加。
 - [remote-service.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/remote-service.ts>) 的方法属于**必要的协议适配边界**（`@Remote` 装饰器需要静态方法名和类型），不是无意义封装；但每个方法都手写同样的 JSDoc + 转发，属于可生成的样板，建议由命令表生成或收窄注释模板。
 
@@ -100,7 +97,7 @@
    [tsconfig.client.json](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/tsconfig.client.json>) `strict: false`、`noImplicitAny: false`，`.oxlintrc.json` 又对 `src/client/**` 关闭 `no-unsafe-*`。客户端大量界面代码依赖宽松类型，收紧需要先补齐界面层的类型标注。
 
 3. **测试夹具仍缺统一归属**  
-   `makeRepo` 与 `makeCaller` 已提取到 `test/helpers/repo-maker.mjs` 与 `test/helpers/route-caller.mjs`，多数真实路由测试改用共享夹具；其余带文件专属初始内容的测试仍各自保留 `makeRepo`。客户端模块替身 `platformModules()` / `loadClientModule()` 仍在多个文件各写一遍（[forge-adapter.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/diff/forge-adapter.test.mjs>)、[selection-drag.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/selection-drag.test.mjs>)、[sticky-structure.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/sticky-structure.test.mjs>)、[client-bundle.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/client-bundle.test.mjs>)），应提取为 `test/helpers/client-module.mjs` 共享。
+   `makeRepo` 与 `makeRouteCaller` 已提取到 [test/helpers/repo-maker.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/helpers/repo-maker.mjs>) 与 [test/helpers/route-caller.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/helpers/route-caller.mjs>)，多数真实路由测试改用共享夹具；其余带文件专属初始内容的测试仍各自保留 `makeRepo`。客户端模块替身 `platformModules()` / `loadClientModule()` 仍在三个文件各写一遍（[forge-adapter.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/diff/forge-adapter.test.mjs>)、[selection-drag.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/selection-drag.test.mjs>)、[sticky-structure.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/sticky-structure.test.mjs>)），应提取为 `test/helpers/client-module.mjs` 共享。
 
 ---
 
@@ -111,6 +108,6 @@
 | 测试 | 位置 | 问题 |
 |---|---|---|
 | [sticky-structure.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/sticky-structure.test.mjs>) | 用 `new Function` 求值整包后按 `changesStyles` 的类名查询 DOM | 依赖组件内部类名与结构；样式或类名改名即碎。等待已改为 `act`，类名耦合仍在 |
-| 客户端模块替身 | [forge-adapter.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/diff/forge-adapter.test.mjs>) 等 | `platformModules()`/`loadClientModule()` 各写一遍，替身面随平台模块增减要逐处同步 |
+| 客户端模块替身 | [forge-adapter.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/diff/forge-adapter.test.mjs>)、[selection-drag.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/selection-drag.test.mjs>)、[sticky-structure.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/sticky-structure.test.mjs>) | `platformModules()`/`loadClientModule()` 三个文件各写一遍，替身面随平台模块增减要逐处同步 |
 | [repo-watcher.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/refresh/repo-watcher.test.mjs>)、[repo-preload.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/repo/repo-preload.test.mjs>) | 用例数多、体量大 | 覆盖退避、取消、在途去重、重试上限等真实并发契约，**不是过度测试**；体量大的根因是生产模块分支多，应继续重构生产模块而不是删测试 |
 | [line-range.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/line-range.test.mjs>)、[hunk-chunking.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/diff/hunk-chunking.test.mjs>) | 纯函数边界测试 | 属于合理投入，无需改动 |

@@ -16,7 +16,14 @@ import type { BusyFlags, Commit, CommitCacheMaps, CommitFile, PanelPhase, RefInf
 import { iconButton } from './icon-button.ts';
 import { stopThen } from '../../ui/stop-then.ts';
 import { t } from '../../i18n.ts';
-import { WorkspaceEmpty, refreshButton, SectionHead, CollapseRegion, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
+import { WorkspaceEmpty } from './empty-state.ts';
+import type { SectionEmptyFields } from './empty-state.ts';
+import { refreshButton } from './refresh-button.ts';
+import { SectionHead } from './section-head.ts';
+import { CollapseRegion } from '../../ui/motion.ts';
+import css from '../../css/sections.module.css';
+import shared from '../../css/shared.module.css';
+import { cx } from '../../css/cx.ts';
 /** 进入提交对比用的修饰键名，按平台显示：macOS 用 ⌘、其余用 Ctrl。 */
 const COMPARE_MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent)
 	? '⌘'

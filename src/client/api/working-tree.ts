@@ -2,8 +2,8 @@
  * 暂存提交、工作树移除、贮藏与清理操作；读取变更列表由 `loadWorkingTreeSnapshot` 一处给出。
  */
 import type { DiscardReport, SubmoduleDiscardReport, SubmoduleDiscardStatus } from '../shared/types.ts';
-import { callApi, callApiRaw, commandError, stringsOf } from './http.ts';
-import { recordListOf } from '../../shared/record-list.ts';
+import { callApi, callApiRaw, commandError } from './http.ts';
+import { recordListOf, stringListOf } from '../../shared/record-list.ts';
 
 /**
  * 暂存路径。
@@ -38,7 +38,7 @@ const SUBMODULE_STATUSES: ReadonlySet<string> = new Set(['moved', 'unchanged', '
  * @returns 丢弃结局。
  */
 function readDiscardReport(payload: Record<string, unknown>, paths: readonly string[]): DiscardReport {
-	const discarded = Array.isArray(payload.discarded) ? stringsOf(payload.discarded) : [...paths];
+	const discarded = Array.isArray(payload.discarded) ? stringListOf(payload.discarded) : [...paths];
 	const submodules: SubmoduleDiscardReport[] = [];
 	for (const record of recordListOf(payload.submodules)) {
 		if (typeof record.path !== 'string') continue;
@@ -52,7 +52,7 @@ function readDiscardReport(payload: Record<string, unknown>, paths: readonly str
 			dirty: record.dirty === true,
 		});
 	}
-	const skippedRepositories = stringsOf(payload.skippedRepositories);
+	const skippedRepositories = stringListOf(payload.skippedRepositories);
 	return { discarded, submodules, skippedRepositories };
 }
 

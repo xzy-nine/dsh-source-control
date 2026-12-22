@@ -21,7 +21,13 @@ import { indexGroupOf } from '../conflicts.ts';
 import { absolutePathOf } from '../change-tree.ts';
 import { useStuckFolders } from '../../shared/use-stuck-folders.ts';
 import type { ChangeMenuDeps } from '../change-menu.ts';
-import { WorkspaceEmpty, refreshButton, SectionHead, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
+import { WorkspaceEmpty } from './empty-state.ts';
+import type { SectionEmptyFields } from './empty-state.ts';
+import { refreshButton } from './refresh-button.ts';
+import { SectionHead } from './section-head.ts';
+import css from '../../css/sections.module.css';
+import shared from '../../css/shared.module.css';
+import { cx } from '../../css/cx.ts';
 
 
 export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {

@@ -17,7 +17,9 @@ import { REPO_OPERATION_TEXT } from '../../shared/repo-operation.ts';
 import { unresolvedConflictCountOf } from './conflicts.ts';
 import { showCheckbox, showError, showMessageWithLinks, showText } from '../ui/dialog.ts';
 import { RefFilterDialog } from './ref-filter-dialog.ts';
-import { ChangesSection, GraphSection, RepoSection } from './sections.ts';
+import { ChangesSection } from './sections/changes.ts';
+import { GraphSection } from './sections/graph.ts';
+import { RepoSection } from './sections/repo.ts';
 import { reportError } from './errors.ts';
 import { showToast, type ToastTone } from './toast.ts';
 import {

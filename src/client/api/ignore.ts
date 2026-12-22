@@ -1,7 +1,8 @@
 /**
  * 忽略规则写入与本地排除文件状态。
  */
-import { callApi, stringsOf } from './http.ts';
+import { callApi } from './http.ts';
+import { stringListOf } from '../../shared/record-list.ts';
 import type { IgnoreWriteResult, LocalExcludeState } from '../../shared/ignore-types.ts';
 
 export type { IgnoreWriteResult, LocalExcludeState } from '../../shared/ignore-types.ts';
@@ -55,6 +56,6 @@ export async function localExcludeState(cwd: string): Promise<LocalExcludeState>
  */
 function localExcludeStateOf(payload: Record<string, unknown>): LocalExcludeState {
 	const state = (payload.state ?? {}) as Record<string, unknown>;
-	const entries = stringsOf(state.entries);
+	const entries = stringListOf(state.entries);
 	return { path: typeof state.path === 'string' ? state.path : '', entries };
 }

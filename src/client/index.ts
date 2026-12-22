@@ -10,6 +10,7 @@
  */
 import React from 'react';
 import { errorText } from '../shared/error-text.ts';
+import { stringListOf } from '../shared/record-list.ts';
 import {
 	FileTypeIcon, IconChevronDownOutlineRegular, IconChevronsUpDownOutlineRegular, IconChevronUpOutlineRegular, IconInspectOutlineRegular,
 	IconNowrapFillRegular, IconWrapFillRegular, Menu, PathLabel, Tooltip,
@@ -29,7 +30,7 @@ import { useSharedContextMenu } from './ui/context-menu.ts';
 import type { ContextMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client';
 import {
 	applyHunk as applyHunkCommand, applyMergeChoices, fileDiffContent, installClientLog, installClientRemote,
-	loadMergeContents, logClient, resolveConflict, setActiveWorkspaces, stringsOf,
+	loadMergeContents, logClient, resolveConflict, setActiveWorkspaces,
 	type ClientRemoteService, type FileDiffContent, type FileHunk, type MergeContentsPayload, type SourceControlRemoteNamespace,
 } from './api/index.ts';
 import { MergeView } from './diff/merge-view.ts';
@@ -193,7 +194,7 @@ function GitGraphTab(props) {
 				? { kind: 'worktree', staged }
 				: { kind: 'commit', hash };
 		const address = gitDiffAddress(sessionId, scope);
-		const files = stringsOf(diff.files);
+		const files = stringListOf(diff.files);
 		try {
 			tabActions.openResource(address, { params: { path, files, repoRoot } });
 		} catch (error) {
@@ -283,7 +284,7 @@ function GitDiffTab(props) {
 	 */
 	const [followed, setFollowed] = React.useState<{ path: string; side: boolean } | null>(null);
 	const files = React.useMemo<readonly string[]>(
-		() => stringsOf(navParams?.files),
+		() => stringListOf(navParams?.files),
 		[navParams],
 	);
 	const currentPath = typeof navParams?.path === 'string' && navParams.path !== ''

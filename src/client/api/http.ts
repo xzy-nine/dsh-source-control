@@ -25,16 +25,6 @@ export function setApiFailureReporter(reporter: ApiFailureReporter | undefined):
 }
 
 /**
- * 把未知值读成字符串数组。
- *
- * @param value - 待读的载荷字段。
- * @returns 非数组为空数组，元素逐个按字符串筛掉其余类型。
- */
-export function stringsOf(value: unknown): string[] {
-	return stringListOf(value);
-}
-
-/**
  * 取一条精确 Fetch 路由的文档相对地址。
  *
  * @param path - 相对路径，例如 `api/source-control/events`。
@@ -157,7 +147,7 @@ export function commandError(payload: Record<string, unknown>): string | null {
  * @returns 其中的字符串项；字段缺失或类型不符时为空数组。
  */
 export function errorList(payload: Record<string, unknown>): string[] {
-	return stringsOf(payload.errors);
+	return stringListOf(payload.errors);
 }
 
 /**

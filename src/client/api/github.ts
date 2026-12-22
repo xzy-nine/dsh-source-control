@@ -1,7 +1,8 @@
 /**
  * GitHub 集成与 SSH 状态：账号、属主、新建仓库、创建 Pull Request。
  */
-import { callApi, stringsOf } from './http.ts';
+import { callApi } from './http.ts';
+import { stringListOf } from '../../shared/record-list.ts';
 import { textOf } from '../shared/text.ts';
 import type { SshStatus } from '../../shared/ssh-status.ts';
 
@@ -47,8 +48,8 @@ export async function ghAccount(cwd: string): Promise<GhAccountInfo> {
 	return {
 		loggedIn: account.loggedIn === true,
 		user: typeof account.user === 'string' ? account.user : null,
-		owners: stringsOf(account.owners),
-		scopes: stringsOf(account.scopes),
+		owners: stringListOf(account.owners),
+		scopes: stringListOf(account.scopes),
 		unavailable,
 	};
 }
@@ -83,7 +84,7 @@ export async function ghRepoInfo(cwd: string): Promise<GhRepoInfoResult> {
 	const info = (payload.info ?? {}) as Record<string, unknown>;
 	return {
 		defaultBranch: typeof info.defaultBranch === 'string' ? info.defaultBranch : null,
-		branches: stringsOf(info.branches),
+		branches: stringListOf(info.branches),
 	};
 }
 
@@ -104,7 +105,7 @@ export type SshStatusInfo = SshStatus;
 export async function sshStatus(cwd: string, host = 'github.com', refresh = false, sshUrl = ''): Promise<SshStatusInfo> {
 	const payload = await callApi(cwd, { command: 'sshStatus', host, refresh, sshUrl });
 	const status = (payload.status ?? {}) as Record<string, unknown>;
-	const keys = stringsOf(status.keys);
+	const keys = stringListOf(status.keys);
 	return {
 		installed: status.installed === true,
 		version: typeof status.version === 'string' ? status.version : null,
