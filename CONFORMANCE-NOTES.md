@@ -1,6 +1,6 @@
 # dsh-source-control 逻辑与测试架构审查
 
-**总体判断**：分层骨架是清楚的——纯解析层（[git-parse.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/git-parse.ts>)）、纯计算模块、[shared/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/>) 共享层、[invalidate.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/invalidate.ts>) 单一缓存作废入口都设计得不错。循环依赖与反向依赖已全部消除，并由依赖方向门禁约束（`pnpm run check:dependencies`，基线为零）；宿主侧的模块级单例已改为按插件实例持有的运行期。实现层仍存在若干薄封装；客户端仍有若干单页面服务接入点以模块级变量持有。测试数量大、真实 git 契约测试质量高，主要剩余债务是客户端模块测试替身仍需在多个文件各写一遍。
+**总体判断**：分层骨架是清楚的——纯解析层（[git-parse.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/git-parse.ts>)）、纯计算模块、[shared/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/>) 共享层、[invalidate.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/invalidate.ts>) 单一缓存作废入口都设计得不错。循环依赖与反向依赖已全部消除，并由依赖方向门禁约束（`pnpm run check:dependencies`，基线为零）；宿主侧的模块级单例已改为按插件实例持有的运行期。实现层仍存在若干薄封装；客户端仍有若干单页面服务接入点以模块级变量持有。测试数量大、真实 git 契约测试质量高。
 
 ---
 
@@ -71,7 +71,7 @@
    [tsconfig.client.json](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/tsconfig.client.json>) `strict: false`、`noImplicitAny: false`，`.oxlintrc.json` 又对 `src/client/**` 关闭 `no-unsafe-*`。客户端大量界面代码依赖宽松类型，收紧需要先补齐界面层的类型标注。
 
 3. **测试夹具仍缺统一归属**  
-   `makeRepo` 与 `makeRouteCaller` 已提取到 [test/helpers/repo-maker.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/helpers/repo-maker.mjs>) 与 [test/helpers/route-caller.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/helpers/route-caller.mjs>)，多数真实路由测试改用共享夹具；其余带文件专属初始内容的测试仍各自保留 `makeRepo`。客户端模块替身 `platformModules()` / `loadClientModule()` 仍在三个文件各写一遍（[forge-adapter.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/diff/forge-adapter.test.mjs>)、[selection-drag.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/selection-drag.test.mjs>)、[sticky-structure.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/sticky-structure.test.mjs>)），应提取为 `test/helpers/client-module.mjs` 共享。
+   `makeRepo` 与 `makeRouteCaller` 已提取到 [test/helpers/repo-maker.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/helpers/repo-maker.mjs>) 与 [test/helpers/route-caller.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/helpers/route-caller.mjs>)，多数真实路由测试改用共享夹具；其余带文件专属初始内容的测试仍各自保留 `makeRepo`。
 
 ---
 
@@ -82,6 +82,5 @@
 | 测试 | 位置 | 问题 |
 |---|---|---|
 | [sticky-structure.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/sticky-structure.test.mjs>) | 用 `new Function` 求值整包后按 `changesStyles` 的类名查询 DOM | 依赖组件内部类名与结构；样式或类名改名即碎。等待已改为 `act`，类名耦合仍在 |
-| 客户端模块替身 | [forge-adapter.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/diff/forge-adapter.test.mjs>)、[selection-drag.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/selection-drag.test.mjs>)、[sticky-structure.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/sticky-structure.test.mjs>) | `platformModules()`/`loadClientModule()` 三个文件各写一遍，替身面随平台模块增减要逐处同步 |
 | [repo-watcher.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/refresh/repo-watcher.test.mjs>)、[repo-preload.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/repo/repo-preload.test.mjs>) | 用例数多、体量大 | 覆盖退避、取消、在途去重、重试上限等真实并发契约，**不是过度测试**；体量大的根因是生产模块分支多，应继续重构生产模块而不是删测试 |
 | [line-range.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/ui/line-range.test.mjs>)、[hunk-chunking.test.mjs](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/test/diff/hunk-chunking.test.mjs>) | 纯函数边界测试 | 属于合理投入，无需改动 |

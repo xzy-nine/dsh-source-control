@@ -7,9 +7,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadClientModule } from '../helpers/client-module.mjs';
 
 /* 本文件的渲染用例各开一个 jsdom 窗口并覆写浏览器全局，因此整文件串行。 */
 
@@ -43,88 +43,6 @@ async function waitFor(predicate, what, timeoutMs = 8000) {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 	throw new Error(`等待超时：${what}`);
-}
-
-/**
- * 平台模块的测试替身。
- *
- * ui-primitives 的产物会 `import` CSS 文件，Node 无法直接加载；而本文件要断言的是
- * 适配层自己的映射与渲染，不依赖这些控件的外观。因此这里给它一份够用的替身：
- * 每个导出都是一个能渲染的占位组件或纯函数。
- *
- * @returns 平台模块表。
- */
-async function platformModules() {
-	const React = await import(pathToFileURL(join(root, 'node_modules', 'react', 'index.js')).href);
-	const { createRoot } = await import(pathToFileURL(join(root, 'node_modules', 'react-dom', 'client.js')).href);
-	const reactDom = await import(pathToFileURL(join(root, 'node_modules', 'react-dom', 'index.js')).href);
-	const jsxRuntime = await import(pathToFileURL(join(root, 'node_modules', 'react', 'jsx-runtime.js')).href);
-	/** 一个渲染成 div 的占位控件，接受任意 props。 */
-	const Stub = (props) => React.createElement('div', null, props?.children ?? null);
-	/** 任何图标名都渲染成空的 span。 */
-	const icon = () => React.createElement('span', null);
-	const primitives = new Proxy({
-		Button: Stub,
-		Tag: Stub,
-		Tooltip: Stub,
-		Menu: Stub,
-		MenuItemButton: Stub,
-		PathLabel: Stub,
-		FileTypeIcon: Stub,
-		FoldToggle: Stub,
-		CodeToolbar: Stub,
-		useCodeHighlighter: () => () => undefined,
-		languageForPath: () => undefined,
-		relativeTime: () => '',
-		writeClipboard: async () => true,
-	}, {
-		get(target, key) {
-			if (key in target) return target[key];
-			if (typeof key === 'string' && /^Icon/.test(key)) return icon;
-			return Stub;
-		},
-	});
-	const store = { defineStore: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }), createSnapshotStore: (v) => ({ getSnapshot: () => v, set: () => {}, subscribe: () => () => {} }) };
-	return {
-		react: React,
-		'react/jsx-runtime': jsxRuntime,
-		'react-dom': reactDom,
-		'react-dom/client': { createRoot },
-		'@deepseek-ai/dsh-client-ui-primitives/client': primitives,
-		'@deepseek-ai/dsh-client-store': store,
-		zod: (await import(pathToFileURL(join(root, 'node_modules', 'zod', 'index.js')).href)),
-	};
-}
-
-/**
- * 从构建产物里取出本插件的模块工厂。
- *
- * `lib/client.js` 是 ModuleLoader 包络：它把工厂交给 `window.__ModuleLoader__.load`。
- * 这里用一个最小的假装载器接住工厂，再喂平台模块替身，即可在 Node 里实例化同一个
- * 模块体——与浏览器里跑的是同一份代码。
- *
- * @returns 模块导出的对象。
- */
-async function loadClientModule() {
-	const bundle = readFileSync(join(root, 'lib', 'client.js'), 'utf8');
-	const registrations = [];
-	globalThis.window = { __ModuleLoader__: { load: (registration) => { registrations.push(registration); } } };
-	try {
-		// 包络只做注册，不执行模块体；顶层的样式注入在无 document 时自行返回。
-		new Function(bundle)();
-	} finally {
-		delete globalThis.window;
-	}
-	const registration = registrations.find((item) => item.id === 'dsh-source-control');
-	assert.ok(registration !== undefined, 'lib/client.js 必须注册本插件的模块');
-	const platform = await platformModules();
-	const require = (spec) => {
-		if (!(spec in platform)) throw new Error(`测试的平台模块表缺少 ${spec}`);
-		return platform[spec];
-	};
-	require.async = async (spec) => require(spec);
-	require.asset = (reference) => reference;
-	return registration.factory(require);
 }
 
 const clientModule = await loadClientModule();

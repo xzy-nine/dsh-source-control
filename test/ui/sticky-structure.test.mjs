@@ -7,9 +7,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadClientModule } from '../helpers/client-module.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
@@ -17,44 +17,6 @@ const { JSDOM } = await import('jsdom');
 const React = (await import(pathToFileURL(join(root, 'node_modules', 'react', 'index.js')).href));
 const { createRoot } = (await import(pathToFileURL(join(root, 'node_modules', 'react-dom', 'client.js')).href));
 const { act } = React;
-
-/** 平台模块的测试替身。 */
-async function platformModules() {
-	const reactDom = await import(pathToFileURL(join(root, 'node_modules', 'react-dom', 'index.js')).href);
-	const jsxRuntime = await import(pathToFileURL(join(root, 'node_modules', 'react', 'jsx-runtime.js')).href);
-	const Stub = (props) => React.createElement('div', null, props?.children ?? null);
-	const icon = () => React.createElement('span', null);
-	const primitives = new Proxy({
-		Button: (p) => React.createElement('button', { onClick: p.onClick, disabled: p.disabled }, p.children),
-		Tooltip: (p) => React.createElement('span', null, p.children),
-		PathLabel: Stub, FileTypeIcon: Stub, writeClipboard: async () => true, Menu: Stub, Checkbox: Stub,
-	}, { get: (t, k) => (k in t ? t[k] : typeof k === 'string' && /^Icon/.test(k) ? icon : Stub) });
-	return {
-		react: React, 'react/jsx-runtime': jsxRuntime, 'react-dom': reactDom,
-		'react-dom/client': { createRoot },
-		'@deepseek-ai/dsh-client-ui-primitives/client': primitives,
-		'@deepseek-ai/dsh-client-store': { defineStore: () => ({}), createSnapshotStore: (v) => ({ getSnapshot: () => v, set: () => {}, subscribe: () => () => {} }) },
-		zod: await import(pathToFileURL(join(root, 'node_modules', 'zod', 'index.js')).href),
-	};
-}
-
-/** 从构建产物实例化本插件的浏览器半边。 */
-async function loadClientModule() {
-	const bundle = readFileSync(join(root, 'lib', 'client.js'), 'utf8');
-	const regs = [];
-	globalThis.window = { __ModuleLoader__: { load: (r) => { regs.push(r); } } };
-	try { new Function(bundle)(); } finally { delete globalThis.window; }
-	const registration = regs.find((r) => r.id === 'dsh-source-control');
-	assert.ok(registration !== undefined, 'lib/client.js 必须注册本插件');
-	const platform = await platformModules();
-	const require = (spec) => {
-		if (!(spec in platform)) throw new Error(`测试的平台模块表缺少 ${spec}`);
-		return platform[spec];
-	};
-	require.async = async (s) => require(s);
-	require.asset = (reference) => reference;
-	return registration.factory(require);
-}
 
 const clientModule = await loadClientModule();
 const changesStyles = clientModule.changesStyles;
