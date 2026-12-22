@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { importHostModule } from '../lib-import.mjs';
 import { parallel } from '../harness.mjs';
 
-const { isProbeCommand, describeGitArgs } = await importHostModule('source-control/working-tree.js');
+const { isProbeCommand, describeGitArgs } = await importHostModule('source-control/git-exec.js');
 
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */

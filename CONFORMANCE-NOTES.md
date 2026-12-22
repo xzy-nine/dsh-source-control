@@ -33,12 +33,6 @@
 
 ## 2. 是否存在不必要的薄封装
 
-**纯转发桶文件（再导出层）**
-
-| 文件 | 内容 | 评价 |
-|---|---|---|
-| [working-tree.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/working-tree.ts>) | 十来个 `export` 全是从 `git-exec`、`status-parse`、`worktree-ops` 等再导出 | 注释明说"调用方与测试的导入路径因此保持不变"。**是否保留待定**：[代码结构.md](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/Docs/实现/代码结构.md>) 把它登记为"git 执行层与工作区写的对外出口（只做再导出）"，即有意设计的接缝；本文档此前的"应删除"建议与该登记冲突，需先定取舍再动，涉及 12 个导入方 |
-
 **一行的转发函数**
 
 - [client/api/tags.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/tags.ts>)、[branches.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/branches.ts>) 等每个函数都是 `callApiRaw` + `commandError`/`firstError` 两行转发。作为类型化 RPC 门面有可读性价值，但各命令域文件里大量同形函数可表驱动或由类型生成，当前手工维护成本高、且与第 1 节的错误约定分裂叠加。

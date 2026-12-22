@@ -7,9 +7,9 @@
 import fs from 'node:fs/promises';
 import nodePath from 'node:path';
 import type { ConfigLocation, ErrorInfo, PushMode, ResetMode } from './git-types.js';
-import type { GitResult } from './working-tree.js';
+import type { GitResult } from './git-exec.js';
 import { upstreamShortName } from './git-parse.js';
-import { runGit } from './working-tree.js';
+import { runGit } from './git-exec.js';
 import { isShallowClone } from './worktree-branches.js';
 import { errorText } from '../shared/error-text.js';
 import type { RepoOperation } from '../shared/repo-operation.js';

@@ -3,7 +3,7 @@
  */
 import { discoveryLimitsOf, nodeId } from './repo-node.js';
 import type { DiscoveryOptions, DiscoveryResult } from './repo-node.js';
-import { onRepositoryWrite } from './working-tree.js';
+import { onRepositoryWrite } from './git-exec.js';
 
 /** 发现结果缓存的存活毫秒数。 */
 const DISCOVERY_CACHE_TTL_MS = 60_000;

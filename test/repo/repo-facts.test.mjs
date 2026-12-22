@@ -27,7 +27,7 @@ fs.stat = (...args) => { statPaths.push(String(args[0])); return originalStat(..
 syncBuiltinESMExports();
 
 const facts = await importHostModule('source-control/repo-facts.js');
-const { runGit } = await importHostModule('source-control/working-tree.js');
+const { runGit } = await importHostModule('source-control/git-exec.js');
 
 /** 隔离目录登记表；文件级 after 统一删除并还原 fs 桩。 */
 const temps = [];

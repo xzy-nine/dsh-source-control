@@ -2,12 +2,14 @@
  * 宿主侧 git 查询层：读取仓库信息、提交图、提交详情、标签详情与工作区状态。
  *
  * 只读仓库，不修改引用与文件；git 的失败一律写进返回值的 `error` 字段，不向调用方抛错。
- * 命令输出交给 `git-parse.ts` 的纯解析函数，执行与错误处理复用 `working-tree.ts`。
+ * 命令输出交给 `git-parse.ts` 的纯解析函数，执行与错误处理复用 `git-exec.ts`。
  */
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { STATUS_LIMIT, forEachStatusRecord, gitOrThrow, parseStatusSnapshot, pickByDepth, runGit } from './working-tree.js';
-import type { WorkingTreeEntry, WorkingTreeSnapshot } from './working-tree.js';
+import { gitOrThrow, runGit } from './git-exec.js';
+import { STATUS_LIMIT, forEachStatusRecord, parseStatusSnapshot } from './status-parse.js';
+import type { WorkingTreeEntry, WorkingTreeSnapshot } from './status-parse.js';
+import { pickByDepth } from './depth-limit.js';
 import { conflictKindOfPair } from '../shared/conflict-kind.js';
 import { errorText } from '../shared/error-text.js';
 import { readHeadRef } from './worktree-branches.js';

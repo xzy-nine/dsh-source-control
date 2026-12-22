@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs/promises';
 import nodePath from 'node:path';
-import { gitOrThrow } from './working-tree.js';
+import { gitOrThrow } from './git-exec.js';
 import { repoLayout } from './repo-facts.js';
 
 /** 单文件 diff 长度上限（字符）。 */

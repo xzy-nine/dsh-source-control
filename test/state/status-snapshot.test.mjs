@@ -1,7 +1,7 @@
 /**
  * 工作区快照解析：用真实 git 输出校验 `--porcelain=v2 --branch -z` 的条目与分支字段。
  *
- * `working-tree.ts` 有内部 `.js` 相对导入，无法由 `src/` 直连 `.ts`，因此从 `lib/` 产物导入；
+ * `status-parse.ts` 有内部 `.js` 相对导入，无法由 `src/` 直连 `.ts`，因此从 `lib/` 产物导入；
  * `pretest` 会先重建产物。
  */
 import test from 'node:test';
@@ -15,7 +15,7 @@ import { tempPath } from '../harness.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const { parseStatusSnapshot } = await importHostModule('source-control/working-tree.js');
+const { parseStatusSnapshot } = await importHostModule('source-control/status-parse.js');
 
 /**
  * 建一个隔离仓库。

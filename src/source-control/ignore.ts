@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs/promises';
 import nodePath from 'node:path';
-import { gitOrThrow, runGit } from './working-tree.js';
+import { gitOrThrow, runGit } from './git-exec.js';
 import { appendIgnoreRule, hasIgnoreRule, ignoreEntriesOf, ignoreRuleOf, isIgnorableTarget, normalizeIgnoreTarget } from './ignore-rules.js';
 import type { IgnoreWriteResult, LocalExcludeState } from '../shared/ignore-types.js';
 

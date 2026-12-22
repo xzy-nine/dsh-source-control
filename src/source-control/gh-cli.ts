@@ -1,7 +1,7 @@
 /**
  * GitHub 集成：调用 `gh` CLI 完成发布仓库与创建 Pull Request。
  *
- * 子进程一律用数组参数直接 spawn、不经 shell，与 `working-tree.ts` 的 git 执行方式一致。
+ * 子进程一律用数组参数直接 spawn、不经 shell，与 `git-exec.ts` 的 git 执行方式一致。
  * 需要凭据的操作在没有 `gh` 或未登录时返回可读错误，由前端提示。
  */
 import { describeMaskedArgs } from './git-exec.js';

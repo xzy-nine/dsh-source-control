@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path';
 import { getCached, noteRepoCommonDir, putCached } from './host-cache.js';
 import type { CacheEntry } from './host-cache.js';
 import { LruMap, TRIM_RATIO } from '../shared/lru-map.js';
-import { onRepositoryWrite } from './working-tree.js';
+import { onRepositoryWrite } from './git-exec.js';
 import { gitCommonDirOf, gitDirAt, readHeadFile, readLooseRef } from './worktree-branches.js';
 import type { HeadRef } from './worktree-branches.js';
 

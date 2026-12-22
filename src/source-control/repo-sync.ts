@@ -5,7 +5,7 @@ import { BRANCH_SYNC_FORMAT, parseBranchSync } from './git-parse.js';
 import { errorText } from '../shared/error-text.js';
 import { createLimiter } from './limiter.js';
 import { logDebug } from './logger.js';
-import { runGit } from './working-tree.js';
+import { runGit } from './git-exec.js';
 import { isRepoRoot } from './worktree-branches.js';
 
 /** 一个仓库相对其上游的同步状态。 */

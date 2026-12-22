@@ -21,7 +21,7 @@ Status: proposed
 
 ### 一、冲突条目分组与解决（已交付）
 
-现状：`src/source-control/working-tree.ts:686` 的 `parseStatusSnapshot` 把 v2 的 `u`（未合并）记录写入 `entries`，`index` / `worktree` 取 XY 两列（如 `UU`、`AA`、`DU`）。`src/client/panel/changes.ts:35` 的 `changeOf`：`staged = index !== ' ' && index !== '?' && index !== ''`，`UU` 因此判为已暂存。`src/client/panel/sections.ts:307-309` 与 `changes.ts:307-309` 两个分组的 filter 分别是 `index !== ' ' && index !== '?'` 与 `worktree !== ' '`，`UU` 两条都成立。实测确认：`git restore` 对未合并路径直接失败（`error: path 'f.txt' is unmerged`，退出码 1），因此现有「丢弃」对冲突条目必然报错；`git checkout --ours/--theirs` 才是可用入口。
+现状：`src/source-control/status-parse.ts` 的 `parseStatusSnapshot` 把 v2 的 `u`（未合并）记录写入 `entries`，`index` / `worktree` 取 XY 两列（如 `UU`、`AA`、`DU`）。`src/client/panel/changes.ts:35` 的 `changeOf`：`staged = index !== ' ' && index !== '?' && index !== ''`，`UU` 因此判为已暂存。`src/client/panel/sections.ts:307-309` 与 `changes.ts:307-309` 两个分组的 filter 分别是 `index !== ' ' && index !== '?'` 与 `worktree !== ' '`，`UU` 两条都成立。实测确认：`git restore` 对未合并路径直接失败（`error: path 'f.txt' is unmerged`，退出码 1），因此现有「丢弃」对冲突条目必然报错；`git checkout --ours/--theirs` 才是可用入口。
 
 结论：冲突文件当前会同时列在两组里，且「丢弃」按钮对它们一定失败。
 
@@ -41,7 +41,7 @@ Status: proposed
 
 改动：
 
-- `src/source-control/working-tree.ts` 的 `commitStaged` 增加可选参数 `{ signoff, signCommit, allowEmpty }`，按序追加 `--signoff` / `-S` / `--no-gpg-sign` / `--allow-empty`。
+- `src/source-control/worktree-ops.ts` 的 `commitStaged` 增加可选参数 `{ signoff, signCommit, allowEmpty }`，按序追加 `--signoff` / `-S` / `--no-gpg-sign` / `--allow-empty`。
 - 路由 `commitStaged` case 透传三个布尔。
 - `src/client/api/working-tree.ts` 的 `commitStaged` 同步扩参。
 - `src/client/panel/index.ts` 的 `submit`：从设置读取新选项并传入；`runHooks` 语义不变。
@@ -74,7 +74,7 @@ Status: proposed
 
 ### 五、链接工作树创建
 
-现状：插件能发现、枚举与移除工作树（`repo-discovery.ts`、`working-tree.ts:1070`），但不能创建。VS Code 有完整流程（`commands.ts:3538` 起：选起点 → 命名 → 选路径 → `worktree add`）。
+现状：插件能发现、枚举与移除工作树（`repo-discovery.ts`、`worktree-remove.ts`），但不能创建。VS Code 有完整流程（`commands.ts:3538` 起：选起点 → 命名 → 选路径 → `worktree add`）。
 
 改动：
 

@@ -12,8 +12,8 @@
  * - 仓库信息：分支、远程、贮藏，变化频率低。
  * - 工作区快照：一次 `git status`，是三者中最慢的一条，有效期最短。
  */
-import { onRepositoryWrite, type WriteSurface } from './working-tree.js';
-import type { WorkingTreeSnapshot } from './working-tree.js';
+import { onRepositoryWrite, type WriteSurface } from './git-exec.js';
+import type { WorkingTreeSnapshot } from './status-parse.js';
 import type { CommitNode, RepoInfo } from './git-types.js';
 import { LruMap, TRIM_RATIO } from '../shared/lru-map.js';
 import { logDebug } from './logger.js';
