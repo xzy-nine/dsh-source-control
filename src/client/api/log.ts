@@ -4,7 +4,7 @@
  * 浏览器没有文件系统，日志经 `logEvent` 命令交给宿主。上报是尽力而为：
  * 队列有上限，发送失败把条目放回队首，且不上报自身失败（见 http.ts）。
  */
-import { callApi, setApiFailureReporter } from './http.ts';
+import { callApi, defaultTransport, type ApiTransport } from './http.ts';
 import { createCoalesceTimer } from '../../shared/coalesce-timer.ts';
 
 /** 客户端日志级别。 */
@@ -70,12 +70,13 @@ export async function flushClientLog(): Promise<void> {
 /**
  * 安装命令失败的转报钩子：宿主命令失败自动进日志，无需各处手写。
  *
+ * @param transport - 转报钩子所在的传输实例；省略时用默认传输。
  * @returns 卸载函数：撤掉转报钩子并取消排队的发送。
  */
-export function installClientLog(): () => void {
-	setApiFailureReporter((level, tag, message) => { logClient(level, tag, message); });
+export function installClientLog(transport: ApiTransport = defaultTransport()): () => void {
+	transport.setApiFailureReporter((level, tag, message) => { logClient(level, tag, message); });
 	return () => {
-		setApiFailureReporter(undefined);
+		transport.setApiFailureReporter(undefined);
 		flushTimer.cancel();
 		queue = [];
 	};

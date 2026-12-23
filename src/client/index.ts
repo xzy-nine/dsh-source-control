@@ -16,12 +16,12 @@ import { FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { GitGraphPanel } from './panel/index.ts';
 import { diffFileAddress, gitDiffAddress, gitDiffTitle, parseGitDiffAddress, type GitDiffScope } from './diff/resource-path.ts';
 import { installOverlay } from './ui/overlay-host.ts';
-import { useSharedContextMenu } from './ui/context-menu.ts';
 import type { ContextMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client';
 import {
-	installClientLog, installClientRemote, logClient, setActiveWorkspaces,
+	installClientLog, logClient, setActiveWorkspaces,
 	type ClientRemoteService, type SourceControlRemoteNamespace,
 } from './api/index.ts';
+import { activateClientRuntime, createClientRuntime, releaseClientRuntime } from './runtime.ts';
 import { subscribeShownSide, titleScopeOf } from './diff/shown-side.ts';
 import { runInTerminal as runInTerminalCommand } from './git/terminal-run.ts';
 import { PluginLogoIcon } from './ui/plugin-icon.ts';
@@ -391,9 +391,21 @@ function startWorkspacePreload(ctx) {
  * @returns 无。
  */
 export function apply(ctx) {
+	// 每个插件实例持有自己的 Remote 贡献、失败转报钩子与共享菜单服务；卸载时归还默认引用。
+	const runtime = createClientRuntime();
+	activateClientRuntime(runtime);
 	// 浏览器半边的日志走宿主：转报钩子与合并定时器跟随插件生命周期清理。
-	if (typeof ctx.effect === 'function') ctx.effect(() => installClientLog());
-	else installClientLog();
+	if (typeof ctx.effect === 'function') {
+		ctx.effect(() => {
+			const disposeLog = installClientLog(runtime.api);
+			return () => {
+				disposeLog();
+				releaseClientRuntime(runtime);
+			};
+		});
+	} else {
+		installClientLog(runtime.api);
+	}
 	// 样式节点由 apply 拥有：卸载时移除，HMR 重装时由新实例重建。
 	if (typeof document !== 'undefined' && typeof __DSH_SOURCE_CONTROL_CSS__ === 'string' && typeof ctx.effect === 'function') {
 		ctx.effect(() => {
@@ -411,7 +423,7 @@ export function apply(ctx) {
 		ctx.inject(['remote'], (scope) => {
 			const remote = scope.get('remote') as ClientRemoteService | undefined;
 			if (remote === undefined || typeof remote.$mount !== 'function') return;
-			scope.effect(() => installClientRemote(remote, () => {
+			scope.effect(() => runtime.remote.install(remote, () => {
 				const namespaced = (scope.get as (name: string) => unknown)('remote.sourceControl') as SourceControlRemoteNamespace | undefined;
 				return namespaced ?? remote.sourceControl;
 			}));
@@ -444,9 +456,9 @@ export function apply(ctx) {
 		ctx.inject(['contextMenus'], (scope: { contextMenus?: ContextMenus; effect?: (run: () => () => void) => void }) => {
 			const menus = scope.contextMenus;
 			if (menus === undefined) return;
-			useSharedContextMenu(menus);
+			runtime.menu.use(menus);
 			// 作用域销毁时清空：服务没了就不能再弹菜单，不能留着失效引用。
-			scope.effect?.(() => () => { useSharedContextMenu(null); });
+			scope.effect?.(() => () => { runtime.menu.use(null); });
 		});
 	}
 

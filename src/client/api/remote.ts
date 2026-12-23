@@ -131,8 +131,112 @@ interface InstalledRemote {
 	dispose(): void;
 }
 
-/** 当前安装的 Remote 贡献。 */
-let installed: InstalledRemote | undefined;
+/** Client Remote 接入实例：每个插件实例一份。 */
+export interface ClientRemoteRuntime {
+	/**
+	 * 安装本包的 Remote 贡献。
+	 *
+	 * @param service - 页面 `remote` 服务。
+	 * @param namespaceOf - 取已挂载的 `remote.sourceControl` 子服务。
+	 * @returns 卸载函数。
+	 */
+	install(service: ClientRemoteService, namespaceOf: () => SourceControlRemoteNamespace | undefined): () => void;
+	/**
+	 * 取当前 Remote namespace；贡献尚未挂载时等到挂载完成。
+	 *
+	 * @returns sourceControl namespace。
+	 */
+	sourceControlRemote(): Promise<SourceControlRemoteNamespace>;
+}
+
+/**
+ * 造一份独立的 Client Remote 接入实例。
+ *
+ * 挂载中的贡献与等待挂载完成的 Promise 都由实例持有。
+ *
+ * @returns Remote 接入实例。
+ */
+export function createClientRemote(): ClientRemoteRuntime {
+	/** 当前安装的 Remote 贡献。 */
+	let installed: InstalledRemote | undefined;
+	return {
+		install(service, namespaceOf) {
+			let closed = false;
+			let disposeMount: (() => void | Promise<void>) | undefined;
+			const ready = service.$mount(contribution).then(async (dispose) => {
+				if (closed) {
+					await dispose();
+					throw new Error(t("Remote 贡献已卸载"));
+				}
+				disposeMount = dispose;
+				let namespace: SourceControlRemoteNamespace | undefined;
+				try {
+					namespace = namespaceOf() ?? service.sourceControl;
+				} catch {
+					namespace = undefined;
+				}
+				if (namespace === undefined) {
+					await dispose();
+					throw new Error(t("未挂载 remote.sourceControl 命名空间"));
+				}
+				return namespace;
+			});
+			ready.catch((error: unknown) => {
+				if (!closed) console.error(t("[dsh-source-control] Remote 贡献挂载失败"), error);
+			});
+			const handle: InstalledRemote = {
+				ready,
+				dispose() {
+					closed = true;
+					void ready.then(() => disposeMount?.()).catch(() => {});
+				},
+			};
+			installed = handle;
+			return () => {
+				if (installed === handle) installed = undefined;
+				handle.dispose();
+			};
+		},
+		async sourceControlRemote() {
+			if (installed === undefined) throw new Error(t("客户端没有可用的 Remote 服务"));
+			const current = installed;
+			const namespace = await current.ready;
+			if (installed !== current) throw new Error(t("Remote 贡献已卸载"));
+			return namespace;
+		},
+	};
+}
+
+/** 进程内默认的 Client Remote 接入实例；由插件入口在装载时设为实例自己的那一份。 */
+let defaultClientRemoteRuntime: ClientRemoteRuntime | undefined;
+
+/**
+ * 取当前默认的 Client Remote 接入实例；未显式设置时懒建一份。
+ *
+ * @returns Remote 接入实例。
+ */
+export function defaultClientRemote(): ClientRemoteRuntime {
+	if (defaultClientRemoteRuntime === undefined) defaultClientRemoteRuntime = createClientRemote();
+	return defaultClientRemoteRuntime;
+}
+
+/**
+ * 读当前默认的 Client Remote 接入实例，不懒建。
+ *
+ * @returns 已设置的接入实例；未设置时为 undefined。
+ */
+export function currentClientRemote(): ClientRemoteRuntime | undefined {
+	return defaultClientRemoteRuntime;
+}
+
+/**
+ * 设置默认的 Client Remote 接入实例。
+ *
+ * @param runtime - 新的接入实例；传 undefined 归还懒建的那一份。
+ */
+export function setDefaultClientRemote(runtime: ClientRemoteRuntime | undefined): void {
+	defaultClientRemoteRuntime = runtime;
+}
 
 /**
  * 安装本包的 Remote 贡献。
@@ -145,41 +249,7 @@ export function installClientRemote(
 	service: ClientRemoteService,
 	namespaceOf: () => SourceControlRemoteNamespace | undefined,
 ): () => void {
-	let closed = false;
-	let disposeMount: (() => void | Promise<void>) | undefined;
-	const ready = service.$mount(contribution).then(async (dispose) => {
-		if (closed) {
-			await dispose();
-			throw new Error(t("Remote 贡献已卸载"));
-		}
-		disposeMount = dispose;
-		let namespace: SourceControlRemoteNamespace | undefined;
-		try {
-			namespace = namespaceOf() ?? service.sourceControl;
-		} catch {
-			namespace = undefined;
-		}
-		if (namespace === undefined) {
-			await dispose();
-			throw new Error(t("未挂载 remote.sourceControl 命名空间"));
-		}
-		return namespace;
-	});
-	ready.catch((error: unknown) => {
-		if (!closed) console.error(t("[dsh-source-control] Remote 贡献挂载失败"), error);
-	});
-	const handle: InstalledRemote = {
-		ready,
-		dispose() {
-			closed = true;
-			void ready.then(() => disposeMount?.()).catch(() => {});
-		},
-	};
-	installed = handle;
-	return () => {
-		if (installed === handle) installed = undefined;
-		handle.dispose();
-	};
+	return defaultClientRemote().install(service, namespaceOf);
 }
 
 /**
@@ -198,9 +268,5 @@ export function isRemoteFailure<T>(result: RemoteCallResult<T>): result is { rea
  * @returns sourceControl namespace。
  */
 export async function sourceControlRemote(): Promise<SourceControlRemoteNamespace> {
-	if (installed === undefined) throw new Error(t("客户端没有可用的 Remote 服务"));
-	const current = installed;
-	const namespace = await current.ready;
-	if (installed !== current) throw new Error(t("Remote 贡献已卸载"));
-	return namespace;
+	return defaultClientRemote().sourceControlRemote();
 }
