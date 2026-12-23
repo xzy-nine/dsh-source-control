@@ -6,7 +6,7 @@ import type { WorkingTreeStateFields } from '../../shared/working-tree-state.ts'
 import type { Commit, RefItem, Remote, RepoNode, RepoSync, WorkingTreeEntry } from '../shared/types.ts';
 import type { StashEntry } from '../../shared/stash.ts';
 import { recordListOf } from '../../shared/record-list.ts';
-import { callApi, requireApi } from './http.ts';
+import { callApi } from './http.ts';
 import { t } from '../i18n.ts';
 
 /**
@@ -181,7 +181,7 @@ export async function loadWorkingTreeSnapshot(cwd: string, signal?: AbortSignal,
 	 * 而不是非 2xx：这类结果按失败抛出，否则界面会把空条目当成「没有改动」，刷新的相位也
 	 * 收不回来。非仓库路径回的是空快照且 error 为 null，不受影响。
 	 */
-	const payload = await requireApi(cwd, withRefreshId(
+	const payload = await callApi(cwd, withRefreshId(
 		withFresh({ command: 'loadWorkingTreeSnapshot', noCache }, fresh),
 		refreshId,
 	), signal);

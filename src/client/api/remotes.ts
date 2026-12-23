@@ -1,7 +1,9 @@
 /**
  * 远程仓库与仓库配置：抓取、推送、远程增删改、用户身份与配置归档导出。
+ *
+ * 命令失败一律由 {@link callApi} 抛出；本模块只处理成功值。
  */
-import { callApi, callApiRaw, commandError, errorList } from './http.ts';
+import { callApi } from './http.ts';
 
 /**
  * 抓取远端引用。
@@ -14,7 +16,9 @@ import { callApi, callApiRaw, commandError, errorList } from './http.ts';
  * @param prune - 是否修剪已删除的远程分支。
  * @param pruneTags - 是否修剪远程标签。
  * @param branch - 该远程上的分支名；给出时只抓这一个，此时 `name` 必填且两个清理选项须为 false。
+ * @param cancelKey - 可停止操作的停止键。
  * @returns 引用是否发生变化；无变化时调用方不必重取。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
 export async function fetchRepo(cwd: string, name: string | null, prune = false, pruneTags = false, branch: string | null = null, cancelKey = ''): Promise<boolean> {
 	const payload = await callApi(cwd, { command: 'fetch', name, prune, pruneTags, branch, cancelKey });
@@ -25,12 +29,14 @@ export async function fetchRepo(cwd: string, name: string | null, prune = false,
 /**
  * 推送分支。
  *
+ * 逐条远程的失败由 {@link callApi} 收集后抛出，调用方拿到的是整体成功。
+ *
  * @param cwd - 会话工作区路径。
  * @param branchName - 要推送的分支名。
  * @param remotes - 目标远程仓库；空数组表示不推送。
  * @param skipHooks - 是否跳过推送钩子（`--no-verify`）。
  * @param mode - 推送模式：空串为普通推送，`force` 覆盖远程分支。
- * @returns 每条远程的结果错误，无错误时为空数组。
+ * @throws 任一远程失败时抛出 {@link ApiError}。
  */
 export async function pushBranch(
 	cwd: string,
@@ -38,32 +44,35 @@ export async function pushBranch(
 	remotes: readonly string[],
 	skipHooks = false,
 	mode: '' | 'force' | 'force-with-lease' = '',
-): Promise<string[]> {
-	const payload = await callApiRaw(cwd, { command: 'pushBranch', branchName, remotes, setUpstream: true, mode, skipHooks });
-	return errorList(payload);
+): Promise<void> {
+	await callApi(cwd, { command: 'pushBranch', branchName, remotes, setUpstream: true, mode, skipHooks });
+}
+
+/** {@link pushUpstream} 的选项。 */
+export interface PushUpstreamOptions {
+	/** 是否跳过推送钩子（`--no-verify`）。 */
+	readonly skipHooks?: boolean;
+	/** 可停止操作的停止键；省略时不登记。 */
+	readonly cancelKey?: string;
+	/** 显式推送目标；省略时交给 git 按上游配置决定。 */
+	readonly target?: { readonly remote: string; readonly branch: string } | null;
 }
 
 /**
  * 把当前分支推送到其上游。
  *
- * 不带参数执行 `git push`，目标由 git 按分支的上游配置决定。
+ * 不带目标时执行 `git push`，推送去向由 git 按分支的上游配置决定。
  *
  * @param cwd - 会话工作区路径。
- * @param skipHooks - 是否跳过推送钩子（`--no-verify`）。
- * @returns 错误文本，无错误时返回 null。
+ * @param options - 见 {@link PushUpstreamOptions}。
+ * @throws 推送失败时抛出 {@link ApiError}；失败文本仍由调用方按 git 措辞改写展示。
  */
-export async function pushUpstream(
-	cwd: string,
-	skipHooks = false,
-	cancelKey = '',
-	target: { readonly remote: string; readonly branch: string } | null = null,
-): Promise<string | null> {
-	// 用 raw 版本取回原始错误文本，调用方据此把 git 的英文长文替换为可读提示。
-	const payload = await callApiRaw(cwd, {
+export async function pushUpstream(cwd: string, options: PushUpstreamOptions = {}): Promise<void> {
+	const { skipHooks = false, cancelKey = '', target = null } = options;
+	await callApi(cwd, {
 		command: 'pushUpstream', skipHooks, cancelKey,
 		...(target === null ? {} : { remote: target.remote, branch: target.branch }),
 	});
-	return commandError(payload);
 }
 
 /**
@@ -72,6 +81,7 @@ export async function pushUpstream(
  * @param cwd - 会话工作区路径。
  * @param remotes - 远程名列表。
  * @returns 配置数据。
+ * @throws 读取失败时抛出 {@link ApiError}。
  */
 export async function loadConfig(cwd: string, remotes: readonly string[]): Promise<Record<string, unknown>> {
 	return callApi(cwd, { command: 'loadConfig', remotes });
@@ -82,11 +92,10 @@ export async function loadConfig(cwd: string, remotes: readonly string[]): Promi
  *
  * @param cwd - 会话工作区路径。
  * @param name - 远程名。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function deleteRemote(cwd: string, name: string): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'deleteRemote', name });
-	return commandError(payload);
+export async function deleteRemote(cwd: string, name: string): Promise<void> {
+	await callApi(cwd, { command: 'deleteRemote', name });
 }
 
 /**
@@ -98,11 +107,10 @@ export async function deleteRemote(cwd: string, name: string): Promise<string | 
  * @param location - 写入位置。
  * @param deleteLocalName - 是否同时删除本地 user.name 覆盖。
  * @param deleteLocalEmail - 是否同时删除本地 user.email 覆盖。
- * @returns 错误列表，无错误时为空数组。
+ * @throws 任一条写入失败时抛出 {@link ApiError}，错误文本汇总各条原因。
  */
-export async function editUserDetails(cwd: string, name: string, email: string, location: string, deleteLocalName: boolean, deleteLocalEmail: boolean): Promise<string[]> {
-	const payload = await callApiRaw(cwd, { command: 'editUserDetails', name, email, location, deleteLocalName, deleteLocalEmail });
-	return errorList(payload);
+export async function editUserDetails(cwd: string, name: string, email: string, location: string, deleteLocalName: boolean, deleteLocalEmail: boolean): Promise<void> {
+	await callApi(cwd, { command: 'editUserDetails', name, email, location, deleteLocalName, deleteLocalEmail });
 }
 
 /**
@@ -112,11 +120,10 @@ export async function editUserDetails(cwd: string, name: string, email: string, 
  * @param name - 是否删除 user.name。
  * @param email - 是否删除 user.email。
  * @param location - 删除位置。
- * @returns 错误列表，无错误时为空数组。
+ * @throws 任一条删除失败时抛出 {@link ApiError}，错误文本汇总各条原因。
  */
-export async function deleteUserDetails(cwd: string, name: boolean, email: boolean, location: string): Promise<string[]> {
-	const payload = await callApiRaw(cwd, { command: 'deleteUserDetails', name, email, location });
-	return errorList(payload);
+export async function deleteUserDetails(cwd: string, name: boolean, email: boolean, location: string): Promise<void> {
+	await callApi(cwd, { command: 'deleteUserDetails', name, email, location });
 }
 
 /**
@@ -127,11 +134,10 @@ export async function deleteUserDetails(cwd: string, name: boolean, email: boole
  * @param url - 抓取 URL。
  * @param pushUrl - 推送 URL；与抓取 URL 相同时传 null。
  * @param fetch - 添加后是否立即抓取。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function addRemote(cwd: string, name: string, url: string, pushUrl: string | null = null, fetch = false): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'addRemote', name, url, pushUrl, fetch });
-	return commandError(payload);
+export async function addRemote(cwd: string, name: string, url: string, pushUrl: string | null = null, fetch = false): Promise<void> {
+	await callApi(cwd, { command: 'addRemote', name, url, pushUrl, fetch });
 }
 
 /**
@@ -144,11 +150,10 @@ export async function addRemote(cwd: string, name: string, url: string, pushUrl:
  * @param urlNew - 新 URL。
  * @param pushUrlOld - 原推送 URL。
  * @param pushUrlNew - 新推送 URL。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function editRemote(cwd: string, nameOld: string, nameNew: string, urlOld: string | null, urlNew: string | null, pushUrlOld: string | null, pushUrlNew: string | null): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'editRemote', nameOld, nameNew, urlOld, urlNew, pushUrlOld, pushUrlNew });
-	return commandError(payload);
+export async function editRemote(cwd: string, nameOld: string, nameNew: string, urlOld: string | null, urlNew: string | null, pushUrlOld: string | null, pushUrlNew: string | null): Promise<void> {
+	await callApi(cwd, { command: 'editRemote', nameOld, nameNew, urlOld, urlNew, pushUrlOld, pushUrlNew });
 }
 
 /**
@@ -156,13 +161,12 @@ export async function editRemote(cwd: string, nameOld: string, nameNew: string, 
  *
  * @param cwd - 会话工作区路径。
  * @param ref - 归档起点（分支名、标签名或提交哈希）。
- * @param format - 归档格式：'zip'、'tar' 或 'tgz'。
+ * @param format - 归档格式：`zip`、`tar` 或 `tgz`。
  * @param outputPath - 归档输出路径（绝对路径）。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function createArchive(cwd: string, ref: string, format: string, outputPath: string): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'createArchive', ref, format, outputPath });
-	return commandError(payload);
+export async function createArchive(cwd: string, ref: string, format: string, outputPath: string): Promise<void> {
+	await callApi(cwd, { command: 'createArchive', ref, format, outputPath });
 }
 
 /**
@@ -174,9 +178,10 @@ export async function createArchive(cwd: string, ref: string, format: string, ou
  * @param cwd - 会话工作区路径。
  * @param key - 停止键。
  * @returns 实际终止的子进程数。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
 export async function cancelOperation(cwd: string, key: string): Promise<number> {
-	const payload = await callApiRaw(cwd, { command: 'cancelOperation', key });
+	const payload = await callApi(cwd, { command: 'cancelOperation', key });
 	const stopped = payload.stopped;
 	return typeof stopped === 'number' ? stopped : 0;
 }
@@ -186,6 +191,7 @@ export async function cancelOperation(cwd: string, key: string): Promise<number>
  *
  * @param cwd - 会话工作区路径。
  * @returns 仓库配置对象。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
 export async function exportRepoConfig(cwd: string): Promise<Record<string, unknown> | null> {
 	const payload = await callApi(cwd, { command: 'exportRepoConfig' });

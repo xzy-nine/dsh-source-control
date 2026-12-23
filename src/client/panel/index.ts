@@ -693,8 +693,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			});
 			if (label === null) return;
 			await run('commit', async () => {
-				const error = await pushStash(workingTreePath as string, label, true);
-				if (error !== null) throw new Error(error);
+				await pushStash(workingTreePath as string, label, true);
 			}, undefined, undefined, { intent: t("贮藏改动") });
 		})();
 	}, [run, workingTreePath]);

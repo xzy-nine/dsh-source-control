@@ -1,5 +1,9 @@
 /**
  * 宿主 API 传输层：命令走 Typert Remote 的 sourceControl.invoke，事件流走精确 Fetch。
+ *
+ * 命令级失败与传输层失败一律抛错：宿主把单条失败放在 `error`，逐条失败放在 `errors`，本文件把两者
+ * 都转成 {@link ApiError}，命令域封装因此只处理成功值。逐条失败或结构化失败字段是结果的一部分时，
+ * 由调用方经 `CallApiOptions` 显式豁免，本边界不做文本改写。
  */
 import { errorText } from '../../shared/error-text.ts';
 import { stringListOf } from '../../shared/record-list.ts';
@@ -25,6 +29,41 @@ export function setApiFailureReporter(reporter: ApiFailureReporter | undefined):
 }
 
 /**
+ * 宿主命令失败：带稳定的错误码与宿主原始响应载荷。
+ *
+ * 失败文本是给展示用的，调用方按稳定判别值（`code`）分支，不解析文本；原始载荷经 `payload` 保留。
+ */
+export class ApiError extends Error {
+	/** 宿主给出的稳定错误码；未给出时为 null。 */
+	readonly code: string | null;
+	/** 宿主返回的完整载荷。 */
+	readonly payload: Record<string, unknown>;
+
+	constructor(message: string, code: string | null, payload: Record<string, unknown>) {
+		super(message);
+		this.name = 'ApiError';
+		this.code = code;
+		this.payload = payload;
+	}
+}
+
+/** {@link callApi} 的选项：豁免哪些失败字段不当作命令级失败。 */
+export interface CallApiOptions {
+	/**
+	 * 载荷里的 `errors` 逐条失败作为结果返回，不当作命令级失败抛出。
+	 *
+	 * 仅用于逐条失败本身是结果的命令（如冲突解决、逐条写入的用户身份）：这类命令用 `errors` 回报各条结局。
+	 */
+	readonly partialErrors?: boolean;
+	/**
+	 * 载荷里的 `error` 失败文本作为结构化结果字段返回，不当作命令级失败抛出。
+	 *
+	 * 仅用于以结果字段回报失败的提交类命令（如反馈提交）：调用方按结构化字段决定展示与去向。
+	 */
+	readonly resultError?: boolean;
+}
+
+/**
  * 取一条精确 Fetch 路由的文档相对地址。
  *
  * @param path - 相对路径，例如 `api/source-control/events`。
@@ -37,27 +76,16 @@ export function routeUrl(path: string): string {
 /**
  * 调用一条宿主命令。
  *
- * @param cwd - 会话工作区路径，作为 repo 传给宿主。
- * @param message - 命令载荷，`command` 由调用方给出。
- * @param signal - 取消信号；中止时抛 AbortError。
- * @returns 命令结果载荷。
- */
-export async function callApi(cwd: string, message: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
-	const payload = await callApiRaw(cwd, message, signal);
-	const { error } = payload;
-	if (typeof error === 'string' && error !== '') throw new Error(error);
-	return payload;
-}
-
-/**
- * 调用一条宿主命令，把 `error` 原样留在返回值里而不抛错。
+ * 传输层失败、宿主拒绝、载荷的 `error` 非空，以及载荷的 `errors` 里有非空项（未按 {@link CallApiOptions} 豁免时）
+ * 都抛出 {@link ApiError}；成功时返回载荷。
  *
  * @param cwd - 会话工作区路径，作为 repo 传给宿主。
  * @param message - 命令载荷，`command` 由调用方给出。
- * @param signal - 取消信号。
- * @returns 宿主响应，含可能的 `error` 字段。
+ * @param signal - 取消信号；中止时抛 AbortError。
+ * @param options - 见 {@link CallApiOptions}。
+ * @returns 命令结果载荷。
  */
-export async function callApiRaw(cwd: string, message: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+export async function callApi(cwd: string, message: Record<string, unknown>, signal?: AbortSignal, options?: CallApiOptions): Promise<Record<string, unknown>> {
 	const command = typeof message.command === 'string' ? message.command : '';
 	const report = command === 'logEvent' ? undefined : reportApiFailure;
 	let namespace;
@@ -66,7 +94,7 @@ export async function callApiRaw(cwd: string, message: Record<string, unknown>, 
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : t("客户端没有可用的 Remote 服务");
 		report?.('E', 'api', t(`请求宿主命令 {__p0__} 失败：{__p1__}`, { __p0__: command, __p1__: reason }));
-		throw error;
+		throw new ApiError(reason, null, { command });
 	}
 	let result: RemoteCallResult<unknown>;
 	try {
@@ -83,80 +111,21 @@ export async function callApiRaw(cwd: string, message: Record<string, unknown>, 
 		const code = typeof result.error.code === 'string' ? result.error.code : 'gateway/internal';
 		const message = typeof result.error.message === 'string' ? result.error.message : t("宿主拒绝了该命令");
 		report?.('E', 'api', t(`宿主命令 {__p0__} 被拒绝（{__p1__}）：{__p2__}`, { __p0__: command, __p1__: code, __p2__: message }));
-		const error = new Error(message);
+		const error = new ApiError(message, code, { command });
 		if (signal?.aborted === true || code === 'gateway/cancelled') error.name = 'AbortError';
 		throw error;
 	}
 	const value = result.value;
 	const payload: Record<string, unknown> = value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 	const { error } = payload;
-	if (typeof error === 'string' && error !== '') {
-		report?.('W', 'api', t(`宿主命令 {__p0__} 返回失败：{__p1__}`, { __p0__: command, __p1__: error }));
-		return payload;
+	const errors = stringListOf(payload.errors).filter((item) => item !== '');
+	const failedByError = typeof error === 'string' && error !== '' && options?.resultError !== true;
+	const failedByErrors = errors.length > 0 && options?.partialErrors !== true;
+	if (failedByError || failedByErrors) {
+		const message = failedByError ? error : errors.join('\n');
+		const code = typeof payload.code === 'string' ? payload.code : null;
+		report?.('W', 'api', t(`宿主命令 {__p0__} 返回失败：{__p1__}`, { __p0__: command, __p1__: message }));
+		throw new ApiError(message, code, payload);
 	}
 	return payload;
-}
-
-/**
- * 把命令返回的错误文本转成异常。
- *
- * `run` 只提示抛出的错误，而命令把失败放在返回值里而不抛错：调用方忽略返回值即静默失败。
- * 需要按错误内容分支的调用方自行读取返回值，不使用本函数。
- *
- * @param error - 命令返回的错误文本；成功为 null。
- * @param describe - 展示前的文本整理；省略时原样抛出。
- */
-export function throwIfError(error: string | null, describe: (error: string) => string = (text) => text): void {
-	if (error !== null) throw new Error(describe(error));
-}
-
-/**
- * 发一条命令，失败时抛出。
- *
- * 命令级的失败放在 `error` 字段里回投，传输层仍是成功；调用方多数只要「成功就拿到载荷、失败就抛」，
- * 这一层把两段固定写法收成一句。
- *
- * @param cwd - 会话工作区路径；未知时传空串。
- * @param message - 请求体。
- * @param signal - 中止信号。
- * @returns 响应载荷。
- */
-export async function requireApi(
-	cwd: string, message: Record<string, unknown>, signal?: AbortSignal,
-): Promise<Record<string, unknown>> {
-	const payload = await callApi(cwd, message, signal);
-	const error = commandError(payload);
-	if (error !== null) throw new Error(error);
-	return payload;
-}
-
-/**
- * 取命令返回的 `error` 字段。
- *
- * @param payload - 宿主响应。
- * @returns 错误文本；缺失或为空串时为 null。
- */
-export function commandError(payload: Record<string, unknown>): string | null {
-	return typeof payload.error === 'string' && payload.error !== '' ? payload.error : null;
-}
-
-/**
- * 取命令返回的 `errors` 列表。
- *
- * @param payload - 宿主响应。
- * @returns 其中的字符串项；字段缺失或类型不符时为空数组。
- */
-export function errorList(payload: Record<string, unknown>): string[] {
-	return stringListOf(payload.errors);
-}
-
-/**
- * 取命令返回的第一条 `errors`。
- *
- * @param payload - 宿主响应。
- * @returns 首条错误文本；无错误时为 null。
- */
-export function firstError(payload: Record<string, unknown>): string | null {
-	const errors = errorList(payload);
-	return errors.length > 0 ? errors[0] : null;
 }

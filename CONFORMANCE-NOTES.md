@@ -4,15 +4,7 @@
 
 ---
 
-## 1. 是否符合高内聚低耦合
-
-**耦合问题**
-
-- 错误处理约定在客户端 API 层分裂为六套：[callApi / callApiRaw / requireApi / throwIfError / commandError / errorList](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/http.ts>)，调用方需要自己记住哪类函数抛错、哪类返回文本，认知负担偏高。
-
----
-
-## 2. 是否存在不必要的薄封装
+##  是否存在不必要的薄封装
 
 **一行的转发函数**
 
@@ -22,7 +14,7 @@
 
 ---
 
-## 3. 是否存在分包不合理
+## 是否存在分包不合理
 
 **宿主侧 [src/source-control/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/>)：几十个文件平铺在一个目录，混合了至少 8 个不同领域**
 

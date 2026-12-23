@@ -4,7 +4,7 @@
  * 分段暂存的粒度是「这一块补丁进不进索引」；冲突则取三方文本后由页面算区间。
  * 两者都按宿主给出的下标或整份内容工作，页面不重复解析 git 输出。
  */
-import { callApi, callApiRaw, commandError } from './http.ts';
+import { callApi } from './http.ts';
 import type { MergeChoice } from '../../shared/merge-ranges.ts';
 import type { MergeContents } from '../../shared/merge-contents.ts';
 
@@ -25,11 +25,10 @@ export interface FileHunk {
  * @param filePath - 文件路径，相对仓库根。
  * @param indexes - 补丁块下标；空数组表示整份补丁。
  * @param direction - `stage` 写进索引，`unstage` 退回工作区。
- * @returns 错误文本；成功为 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function applyHunk(repo: string, filePath: string, indexes: readonly number[], direction: 'stage' | 'unstage'): Promise<string | null> {
-	const payload = await callApiRaw(repo, { command: 'applyHunk', filePath, indexes, direction });
-	return commandError(payload);
+export async function applyHunk(repo: string, filePath: string, indexes: readonly number[], direction: 'stage' | 'unstage'): Promise<void> {
+	await callApi(repo, { command: 'applyHunk', filePath, indexes, direction });
 }
 
 /**

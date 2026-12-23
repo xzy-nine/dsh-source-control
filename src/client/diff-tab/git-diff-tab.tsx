@@ -436,10 +436,8 @@ export function GitDiffTab(props) {
 		// 记下来源：内容若被搬空，取数完成后要切到另一侧。
 		emptiedSide.current = true;
 		setHunkBusy(true);
-		// 分段命令把失败原因放在返回值里（逐块处理允许部分成功），因此这里额外判一次。
 		runResolve(async () => {
-			const error = await applyHunkCommand(gitCwd, currentPath, indexes, staged ? 'unstage' : 'stage');
-			if (error !== null) throw new Error(error);
+			await applyHunkCommand(gitCwd, currentPath, indexes, staged ? 'unstage' : 'stage');
 		});
 	}, [gitCwd, currentPath, staged, runResolve]);
 	/** 各补丁块在正文里的落位；分段暂存轨道据此把按钮竖排到对应的块旁。 */

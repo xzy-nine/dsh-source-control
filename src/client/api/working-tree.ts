@@ -2,7 +2,7 @@
  * 暂存提交、工作树移除、贮藏与清理操作；读取变更列表由 `loadWorkingTreeSnapshot` 一处给出。
  */
 import type { DiscardReport, SubmoduleDiscardReport, SubmoduleDiscardStatus } from '../shared/types.ts';
-import { callApi, callApiRaw, commandError } from './http.ts';
+import { callApi } from './http.ts';
 import { recordListOf, stringListOf } from '../../shared/record-list.ts';
 
 /**
@@ -158,11 +158,10 @@ export async function initSubmodule(repo: string, submodulePath: string): Promis
  * @param cwd - 会话工作区路径。
  * @param selector - 贮藏选择器（如 stash@{0}）。
  * @param reinstateIndex - 是否恢复暂存区。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function applyStash(cwd: string, selector: string, reinstateIndex = false): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'applyStash', selector, reinstateIndex });
-	return commandError(payload);
+export async function applyStash(cwd: string, selector: string, reinstateIndex = false): Promise<void> {
+	await callApi(cwd, { command: 'applyStash', selector, reinstateIndex });
 }
 
 /**
@@ -171,11 +170,10 @@ export async function applyStash(cwd: string, selector: string, reinstateIndex =
  * @param cwd - 会话工作区路径。
  * @param selector - 贮藏选择器。
  * @param branchName - 新分支名。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function branchFromStash(cwd: string, selector: string, branchName: string): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'branchFromStash', selector, branchName });
-	return commandError(payload);
+export async function branchFromStash(cwd: string, selector: string, branchName: string): Promise<void> {
+	await callApi(cwd, { command: 'branchFromStash', selector, branchName });
 }
 
 /**
@@ -183,11 +181,10 @@ export async function branchFromStash(cwd: string, selector: string, branchName:
  *
  * @param cwd - 会话工作区路径。
  * @param selector - 贮藏选择器。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function dropStash(cwd: string, selector: string): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'dropStash', selector });
-	return commandError(payload);
+export async function dropStash(cwd: string, selector: string): Promise<void> {
+	await callApi(cwd, { command: 'dropStash', selector });
 }
 
 /**
@@ -196,11 +193,10 @@ export async function dropStash(cwd: string, selector: string): Promise<string |
  * @param cwd - 会话工作区路径。
  * @param selector - 贮藏选择器。
  * @param reinstateIndex - 是否恢复暂存区。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function popStash(cwd: string, selector: string, reinstateIndex = false): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'popStash', selector, reinstateIndex });
-	return commandError(payload);
+export async function popStash(cwd: string, selector: string, reinstateIndex = false): Promise<void> {
+	await callApi(cwd, { command: 'popStash', selector, reinstateIndex });
 }
 
 /**
@@ -209,11 +205,10 @@ export async function popStash(cwd: string, selector: string, reinstateIndex = f
  * @param cwd - 会话工作区路径。
  * @param message - 贮藏说明。
  * @param includeUntracked - 是否一并贮藏未跟踪文件。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function pushStash(cwd: string, message: string, includeUntracked = true): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'pushStash', message, includeUntracked });
-	return commandError(payload);
+export async function pushStash(cwd: string, message: string, includeUntracked = true): Promise<void> {
+	await callApi(cwd, { command: 'pushStash', message, includeUntracked });
 }
 
 /**
@@ -221,9 +216,8 @@ export async function pushStash(cwd: string, message: string, includeUntracked =
  *
  * @param cwd - 会话工作区路径。
  * @param directories - 是否连未跟踪目录一并删除。
- * @returns 错误文本，无错误时返回 null。
+ * @throws 命令失败时抛出 {@link ApiError}。
  */
-export async function cleanUntrackedFiles(cwd: string, directories = false): Promise<string | null> {
-	const payload = await callApiRaw(cwd, { command: 'cleanUntrackedFiles', directories });
-	return commandError(payload);
+export async function cleanUntrackedFiles(cwd: string, directories = false): Promise<void> {
+	await callApi(cwd, { command: 'cleanUntrackedFiles', directories });
 }

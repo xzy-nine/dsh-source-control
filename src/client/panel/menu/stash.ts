@@ -1,7 +1,7 @@
 /**
  * 贮藏类操作：应用、弹出、从贮藏创建分支、丢弃、复制选择器。
  */
-import { applyStash, branchFromStash, dropStash, popStash, throwIfError } from '../../api/index.ts';
+import { applyStash, branchFromStash, dropStash, popStash } from '../../api/index.ts';
 import {
 	copyRefNameItem, dangerConfirmItem, runHistory, textThenRun, withRefName, type MenuBuilder, type MenuBuilders, type MenuContext,
 } from './shared.ts';
@@ -15,7 +15,7 @@ import { t } from '../../i18n.ts';
  * @param act - 拿到选择器后的执行体。
  * @returns 菜单构建器。
  */
-function stashAction(act: (ctx: MenuContext, selector: string) => Promise<string>): MenuBuilder {
+function stashAction(act: (ctx: MenuContext, selector: string) => Promise<void>): MenuBuilder {
 	return withRefName((ctx, meta, selector) => ({
 		title: meta.title, danger: meta.danger,
 		onClick: runHistory(ctx, () => act(ctx, selector)),
@@ -28,13 +28,13 @@ export const BUILDERS: MenuBuilders = {
 	branchFromStash: withRefName((ctx, meta, selector) => ({
 		title: meta.title,
 		onClick: textThenRun({ title: t("从贮藏创建分支"), label: t("新分支名"), placeholder: 'feature/xxx' }, (newName) => {
-			void ctx.deps.run('history', async () => { throwIfError(await branchFromStash(ctx.repo, selector, newName)); });
+			void ctx.deps.run('history', async () => { await branchFromStash(ctx.repo, selector, newName); });
 		}),
 	})),
 	dropStash: withRefName((ctx, meta, selector) => dangerConfirmItem(
 		meta,
 		{ title: t("丢弃贮藏"), message: t(`确定丢弃贮藏 {__p0__}？`, { __p0__: selector }), checkboxLabel: t("我已知晓并继续") },
-		() => { void ctx.deps.run('history', async () => { throwIfError(await dropStash(ctx.repo, selector)); }); },
+		() => { void ctx.deps.run('history', async () => { await dropStash(ctx.repo, selector); }); },
 	)),
 	copyStashSelector: copyRefNameItem,
 };

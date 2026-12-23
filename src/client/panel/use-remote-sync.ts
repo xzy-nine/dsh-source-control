@@ -7,15 +7,16 @@
 import React from 'react';
 import {
 	addRemote, fetchRepo, ghAccount, ghCreateRepo, merge, pushBranch, pushUpstream, resetToCommit,
-	sshStatus, throwIfError,
+	sshStatus,
 } from '../api/index.ts';
+import { errorText } from '../../shared/error-text.ts';
 import type { SshStatusInfo } from '../api/index.ts';
 import { showCheckbox, showMessage, showSelect, showTabbedForm, type CheckboxOptions, type FormPage } from '../ui/dialog.ts';
 import { showContextMenu } from '../ui/context-menu.ts';
 import { refIdOf } from '../shared/ref-id.ts';
 import { upstreamPartsFromRef, upstreamPartsFromShortName } from '../../shared/upstream-ref.ts';
 import { remoteHostOf, toHttpsRemoteUrl, toSshRemoteUrl } from '../git/remote-url.ts';
-import { checkoutFailureText } from './git-messages.ts';
+import { checkoutFailureText, withDescribedFailure } from './git-messages.ts';
 import { REMOTE_PROTOCOLS } from '../ui/settings-model.ts';
 import type { HookSelection } from './hook-selection.ts';
 import { textOf, trimmedTextOf } from '../shared/text.ts';
@@ -69,30 +70,6 @@ interface OverwriteTarget {
 }
 
 /**
- * 推送一个分支，失败时抛出首个错误。
- *
- * `pushBranch` 把失败收集成列表返回而不抛错；面板的 `run` 用异常决定是否报错，因此
- * 两者之间需要这一层。四处推送都经它，错误改写的时机只有一处。
- *
- * @param path - 仓库路径。
- * @param branch - 本地分支名。
- * @param remotes - 目标远程。
- * @param skipHooks - 是否跳过推送钩子。
- * @param mode - 推送模式；省略时按配置。
- * @returns 推送完成。
- */
-async function pushOrThrow(
-	path: string,
-	branch: string,
-	remotes: readonly string[],
-	skipHooks: boolean,
-	mode?: 'force',
-): Promise<void> {
-	const errors = await pushBranch(path, branch, remotes, skipHooks, mode);
-	if (errors.length > 0) throw new Error(errors.join('\n'));
-}
-
-/**
  * 把上游短名写成交给 git 的完整引用。
  *
  * 本地分支名可能形如 `远程名/分支名`，与同名的远程跟踪分支撞名，短名会被 git 解析到本地分支。
@@ -139,9 +116,8 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 	/**
 	 * 推送某个仓库的当前分支到其上游，失败时报错。
 	 *
-	 * `pushUpstream` 把失败放在返回值里而不抛错，因此这里显式检查，避免静默失败。
-	 * 未配置远程或当前分支没有上游时，git 给出的是多行长文，这里替换为可读提示；
-	 * 这两类提示按 git 的实际措辞匹配，措辞变化时退回原文。
+	 * `pushUpstream` 失败即抛出；未配置远程或当前分支没有上游时，git 给出的是多行长文，
+	 * 这里捕获后替换为可读提示。这两类提示按 git 的实际措辞匹配，措辞变化时退回原文。
 	 *
 	 * @param repoPath - 目标仓库路径；省略时用当前选中的工作树。
 	 * @param skipHooks - 是否跳过推送钩子（`--no-verify`）。
@@ -151,8 +127,13 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		repoPath?: string, skipHooks = false, cancelKey = '',
 		target: { readonly remote: string; readonly branch: string } | null = null,
 	): Promise<void> => {
-		const error = await pushUpstream(repoPath ?? (workingTreePath as string), skipHooks, cancelKey, target);
-		if (error === null) return;
+		let error: string;
+		try {
+			await pushUpstream(repoPath ?? (workingTreePath as string), { skipHooks, cancelKey, target });
+			return;
+		} catch (caught) {
+			error = errorText(caught);
+		}
 		if (/no configured push destination|no configured remote/i.test(error)) {
 			throw new Error(t("未配置远程仓库，请先在设置中添加远程。"));
 		}
@@ -346,14 +327,13 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 					return;
 				}
 				await run('network', async () => {
-					const addError = await addRemote(path, source.name, source.url, null, false);
-					if (addError !== null) throw new Error(addError);
-					await pushOrThrow(path, branch, [source.name], skipHooks);
+					await addRemote(path, source.name, source.url, null, false);
+					await pushBranch(path, branch, [source.name], skipHooks);
 				}, undefined, undefined, { intent: t("添加远程并推送（发布）") });
 				publishDone();
 				return;
 			}
-			await run('network', async () => { await pushOrThrow(path, branch, [remote], skipHooks); }, undefined, undefined, { intent: t(`推送分支 {__p0__}`, { __p0__: branch }) });
+			await run('network', async () => { await pushBranch(path, branch, [remote], skipHooks); }, undefined, undefined, { intent: t(`推送分支 {__p0__}`, { __p0__: branch }) });
 			publishDone();
 		})();
 	}, [busyFlags.network, remotes, currentSync, workingTreePath, run, askRemoteSource, announce, pushHookActive, runHooks, setRunHooks]);
@@ -380,7 +360,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 			}
 			if (currentSync !== undefined && currentSync.behind > 0 && currentSync.upstream !== null) {
 				reportPhase(t("合并"));
-				throwIfError(await merge(workingTreePath, remoteTrackingRef(currentSync), false, false, false, cancelKey), checkoutFailureText);
+				await withDescribedFailure(checkoutFailureText, () => merge(workingTreePath, remoteTrackingRef(currentSync), false, false, false, cancelKey));
 			}
 			if (currentSync !== undefined && currentSync.ahead > 0 && head !== null) {
 				reportPhase(t("推送"));
@@ -467,7 +447,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 				confirmLabel: t("覆盖远程"), danger: true,
 			}),
 			async ({ path, parts, branch }) => {
-				await run('network', async () => { await pushOrThrow(path, branch, [parts.remote], skipHooks, 'force'); }, undefined, undefined, { intent: t("用本地覆盖远程（强制推送）") });
+				await run('network', async () => { await pushBranch(path, branch, [parts.remote], skipHooks, 'force'); }, undefined, undefined, { intent: t("用本地覆盖远程（强制推送）") });
 			},
 		)();
 	}, [currentSync, workingTreePath, pushHookActive, runHooks, run, overwriteAction]);
@@ -485,8 +465,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 				await run('history', async () => {
 					// 只抓要被采用的那一个远程分支：整包抓取会把它名下其他分支的缺失对象一并下载。
 					await fetchRepo(path, parts.remote, false, false, parts.branch);
-					const error = await resetToCommit(path, remoteTrackingRef(sync), 'hard');
-					if (error !== null) throw new Error(error);
+					await resetToCommit(path, remoteTrackingRef(sync), 'hard');
 				}, undefined, undefined, { intent: t("用远程覆盖本地（硬重置）") });
 			},
 		)();

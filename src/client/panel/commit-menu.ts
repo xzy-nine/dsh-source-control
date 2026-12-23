@@ -9,13 +9,13 @@
  * 引用菜单则自动按 `refTypes` 过滤。
  */
 import {
-	addTag, branchesContaining, checkoutCommit, cherrypickCommit, createBranch, resetToCommit, revertCommit, throwIfError,
+	addTag, branchesContaining, checkoutCommit, cherrypickCommit, createBranch, resetToCommit, revertCommit,
 } from '../api/index.ts';
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { openExternal, showContextMenu, type ContextMenuItem } from '../ui/context-menu.ts';
 import { showSelect, showText } from '../ui/dialog.ts';
 import { githubCommitUrl, githubRemoteNames, remoteNameOfBranch } from '../shared/github.ts';
-import { checkoutFailureText } from './git-messages.ts';
+import { checkoutFailureText, withDescribedFailure } from './git-messages.ts';
 import { COMMIT_MENU, MENU_ACTIONS } from './menu-actions.ts';
 import type { Commit } from '../shared/types.ts';
 import { MENU_TARGET_CLASS } from '../css/state-classes.ts';
@@ -137,12 +137,12 @@ function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 	// 首项隐藏时不留一条悬空的分隔线在菜单顶部。
 	items.push({ type: 'divider', visible: githubUrl !== null });
 	push(items, byId('checkoutBranch'));
-	push(items, { title: COMMIT_MENU.checkoutDetached, disabled: isUncommitted, onClick: () => { void deps.run('history', async () => { throwIfError(await checkoutCommit(ctx.repo, commit.hash), checkoutFailureText); }); } });
+	push(items, { title: COMMIT_MENU.checkoutDetached, disabled: isUncommitted, onClick: () => { void deps.run('history', () => withDescribedFailure(checkoutFailureText, () => checkoutCommit(ctx.repo, commit.hash))); } });
 	items.push(DIVIDER);
 	push(items, {
 		title: COMMIT_MENU.createBranch, disabled: isUncommitted,
 		onClick: textThenRun({ title: t("创建分支"), label: t("新分支名"), placeholder: 'feature/xxx' },
-			(name) => { void deps.run('history', async () => { throwIfError(await createBranch(ctx.repo, name, commit.hash, true)); }); }),
+			(name) => { void deps.run('history', async () => { await createBranch(ctx.repo, name, commit.hash, true); }); }),
 	});
 	push(items, byId('deleteBranch'));
 	// PR 是分支级操作，作用于当前分支而非选中的提交；条件不满足时该项自身返回 null。
@@ -165,24 +165,24 @@ function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 						: await showSelect({ title: t("推送标签到远程"), options: remotes.map((item) => ({ value: item.name, label: item.name })) });
 				// 多远程时取消（null）与空选择都按用户取消处理；没有远程时 remote 为 null，只创建本地标签。
 				if (remotes.length > 1 && (remote === null || remote === '')) return;
-				void deps.run('history', async () => { throwIfError(await addTag(ctx.repo, name, commit.hash, 0, '', false, remote)); });
+				void deps.run('history', async () => { await addTag(ctx.repo, name, commit.hash, 0, '', false, remote); });
 			})();
 		} });
 		for (const item of tagItems) items.push(item);
 	}
 	items.push(DIVIDER);
-	push(items, { title: COMMIT_MENU.cherrypick, disabled: isUncommitted, onClick: () => { void deps.run('history', async () => { throwIfError(await cherrypickCommit(ctx.repo, commit.hash)); }); } });
-	push(items, { title: COMMIT_MENU.revert, disabled: isUncommitted, onClick: () => { void deps.run('history', async () => { throwIfError(await revertCommit(ctx.repo, commit.hash)); }); } });
+	push(items, { title: COMMIT_MENU.cherrypick, disabled: isUncommitted, onClick: () => { void deps.run('history', async () => { await cherrypickCommit(ctx.repo, commit.hash); }); } });
+	push(items, { title: COMMIT_MENU.revert, disabled: isUncommitted, onClick: () => { void deps.run('history', async () => { await revertCommit(ctx.repo, commit.hash); }); } });
 	items.push(DIVIDER);
 	// 重置只对当前分支可达的提交有意义：重置到其他分支的提交会改写当前分支。
 	push(items, ctx.onCurrentBranch ? { title: COMMIT_MENU.resetHere, danger: true, disabled: isUncommitted, children: [
-		{ title: COMMIT_MENU.resetSoft, onClick: () => { void deps.run('history', async () => { throwIfError(await resetToCommit(ctx.repo, commit.hash, 'soft')); }); } },
-		{ title: COMMIT_MENU.resetMixed, onClick: () => { void deps.run('history', async () => { throwIfError(await resetToCommit(ctx.repo, commit.hash, 'mixed')); }); } },
+		{ title: COMMIT_MENU.resetSoft, onClick: () => { void deps.run('history', async () => { await resetToCommit(ctx.repo, commit.hash, 'soft'); }); } },
+		{ title: COMMIT_MENU.resetMixed, onClick: () => { void deps.run('history', async () => { await resetToCommit(ctx.repo, commit.hash, 'mixed'); }); } },
 		{ title: COMMIT_MENU.resetHard, danger: true, onClick: checkboxThenRun({
 			title: t("重置当前分支"),
 			message: t(`当前分支将重置到 {__p0__}（硬重置）。未提交的改动会丢失。`, { __p0__: commit.hash.slice(0, 7) }),
 			checkboxLabel: t("我已知晓并继续"), danger: true,
-		}, () => { void deps.run('history', async () => { throwIfError(await resetToCommit(ctx.repo, commit.hash, 'hard')); }); }) },
+		}, () => { void deps.run('history', async () => { await resetToCommit(ctx.repo, commit.hash, 'hard'); }); }) },
 	] } : null);
 	push(items, byId('rebaseOnto'));
 	push(items, byId('mergeIntoBranch'));

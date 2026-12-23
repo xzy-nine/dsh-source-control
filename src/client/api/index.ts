@@ -5,7 +5,7 @@
  * 所有调用都以 JSON 往返，失败以抛出携带 error 文本的 Error 表示。
  * 实现按命令域拆分在同目录下，本文件只列调用方实际使用的导出。
  */
-export { callApi, callApiRaw, throwIfError } from './http.ts';
+export { callApi, type ApiError } from './http.ts';
 export { installClientRemote, type ClientRemoteService, type SourceControlRemoteNamespace } from './remote.ts';
 export {
 	addSafeDirectory, discoverRepositories, enrichRepositories, initRepository, loadBranchBase, loadGraph, loadRefs,

@@ -3,11 +3,11 @@
  *
  * 两项都直接组装菜单项与执行体，不持有 React 状态；状态与回调由面板传入。
  */
-import { checkoutBranch, fetchRepo, initSubmodule, logClient, removeWorktree, restoreFullHistory, throwIfError } from '../api/index.ts';
+import { checkoutBranch, fetchRepo, initSubmodule, logClient, removeWorktree, restoreFullHistory } from '../api/index.ts';
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import type { ContextMenuItem } from '../ui/context-menu.ts';
 import { addBusy, isRepoBusy, removeBusy } from './busy.ts';
-import { checkoutFailureText } from './git-messages.ts';
+import { checkoutFailureText, withDescribedFailure } from './git-messages.ts';
 import { reportCaught } from './errors.ts';
 import { openTargetMenu } from './changes.ts';
 import { checkboxThenRun } from './menu/shared.ts';
@@ -179,6 +179,6 @@ export function openRepoBranchMenu(deps: RepoMenuDeps, node: RepoNode, event: Re
 	if (branches.size === 0) return;
 	openTargetMenu(event, () => [...branches].sort().map((name) => ({
 		title: name,
-		onClick: () => { selectNodeAndReset(node); void run('history', async () => { throwIfError(await checkoutBranch(node.path, name), checkoutFailureText); }, node.path, undefined, { intent: t(`检出分支 {__p0__}`, { __p0__: name }) }); },
+		onClick: () => { selectNodeAndReset(node); void run('history', () => withDescribedFailure(checkoutFailureText, () => checkoutBranch(node.path, name)), node.path, undefined, { intent: t(`检出分支 {__p0__}`, { __p0__: name }) }); },
 	})));
 }

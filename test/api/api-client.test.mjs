@@ -1,14 +1,15 @@
 /**
  * 宿主 API 客户端的错误处理与首屏取数命令的参数透传。
  *
- * 两条约定：载荷里的 `error` 文本由封装层交给调用方（`callApi` 抛出、`callApiRaw` 留在返回值），
- * 传输层故障一律抛出；签名声明「返回错误文本」的函数必须把文本交给调用方。
+ * 约定：命令级失败（载荷的 `error`、`errors`）与传输层故障一律抛出 {@link ApiError}；
+ * 命令域封装只处理成功值，不再有「返回错误文本」的形态。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	callApi, callApiRaw, discoverRepositories, enrichRepositories, pushUpstream, resetToCommit,
+	discoverRepositories, enrichRepositories,
 } from '../../src/client/api/index.ts';
+import { ApiError, callApi } from '../../src/client/api/http.ts';
 import { installLegacyClientConnection as installClientConnection } from '../client-remote.mjs';
 
 /* 本文件的用例必须串行执行：用例逐个安装 connection 替身，进程级单例无法并发共享 */
@@ -76,30 +77,41 @@ test('未安装传输层时抛出可读原因', async () => {
 	await assert.rejects(() => callApi('/repo', { command: 'x' }), /没有可用的 Remote 服务/);
 });
 
-test('载荷里的错误文本在 callApi 中抛出', async () => {
+test('载荷里的错误文本在 callApi 中抛成 ApiError', async () => {
 	const result = await withReply({ command: 'x', error: '操作失败' });
+	assert.ok(result.error instanceof ApiError);
 	assert.equal(result.error.message, '操作失败');
 });
 
-test('callApiRaw 把错误文本留在返回值里', async () => {
-	const result = await withReply({ command: 'x', error: '原始错误' }, () => callApiRaw('/repo', { command: 'x' }));
-	assert.equal(result.value.error, '原始错误');
+test('载荷里的逐条失败（errors）在 callApi 中抛出并汇总文本', async () => {
+	const result = await withReply({ command: 'x', errors: ['第一条', '第二条'] });
+	assert.ok(result.error instanceof ApiError);
+	assert.match(result.error.message, /第一条/);
+	assert.match(result.error.message, /第二条/);
 });
 
-test('返回错误文本的封装函数把文本交给调用方而非抛出', async () => {
-	// 这些函数的签名声明「错误文本，无错误时返回 null」；若内部走抛错版本，返回值恒为
-	// null，需要按错误内容分支的调用方会静默失效。
-	const upstream = await withReply(
-		{ error: 'fatal: No configured push destination.' },
-		() => pushUpstream('/repo'),
+test('partialErrors 豁免逐条失败，由调用方读取结构化结果', async () => {
+	const result = await withReply(
+		{ command: 'resolveConflict', resolved: ['a.txt'], errors: ['nope.txt'] },
+		() => callApi('/repo', { command: 'resolveConflict' }, undefined, { partialErrors: true }),
 	);
-	assert.equal(upstream.value, 'fatal: No configured push destination.');
+	assert.equal(result.error, undefined);
+	assert.deepEqual(result.value.errors, ['nope.txt']);
+});
 
-	const reset = await withReply(
-		{ error: '重置失败' },
-		() => resetToCommit('/repo', 'abc'),
+test('resultError 豁免结构化 error 字段，由调用方读取失败分类', async () => {
+	const result = await withReply(
+		{ command: 'submitFeedback', error: '失败原因', kind: 'forbidden' },
+		() => callApi('/repo', { command: 'submitFeedback' }, undefined, { resultError: true }),
 	);
-	assert.equal(reset.value, '重置失败');
+	assert.equal(result.error, undefined);
+	assert.equal(result.value.error, '失败原因');
+	assert.equal(result.value.kind, 'forbidden');
+});
+
+test('错误码随 ApiError 带出，供调用方按稳定判别值分支', async () => {
+	const result = await withReply({ command: 'x', error: '选中的分支不存在。', code: 'no-branch' });
+	assert.equal(result.error.code, 'no-branch');
 });
 
 /**

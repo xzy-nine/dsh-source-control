@@ -2,7 +2,8 @@
  * 右键菜单的构建上下文与共用构件：分支项置灰、远程分支弹名、复制引用名、确认后执行、标签二级菜单。
  */
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
-import { deleteRemoteBranch, throwIfError } from '../../api/index.ts';
+import { deleteRemoteBranch } from '../../api/index.ts';
+import { errorText } from '../../../shared/error-text.ts';
 import type { ContextMenuItem } from '../../ui/context-menu.ts';
 import { showCheckbox, showConfirmation, showText } from '../../ui/dialog.ts';
 import type { CheckboxOptions, ConfirmationOptions, TextOptions } from '../../ui/dialog.ts';
@@ -265,16 +266,25 @@ export function dangerConfirmItem(
 /**
  * 把一步仓库操作包成点击处理函数。
  *
- * 菜单里的操作都属于 history 影响面：点击即 unsafely 发起并让面板记忙碌，失败由
- * {@link throwIfError} 统一转成提示。这一层在所有菜单模块里都一样。
+ * 菜单里的操作都属于 history 影响面：点击即发起并让面板记忙碌，失败由面板的 run 统一转成提示。
+ * 命令域函数失败即抛出，这里的 failureText 只在捕获后改写展示文本。
  *
  * @param ctx - 构建上下文。
  * @param act - 要执行的仓库操作。
  * @param failureText - 失败文本的改写；省略时原样上报 git 的说明。
  * @returns 点击处理函数。
  */
-export function runHistory(ctx: MenuContext, act: () => Promise<string>, failureText?: (message: string) => string): () => void {
-	return () => { void ctx.deps.run('history', async () => { throwIfError(await act(), failureText); }); };
+export function runHistory(ctx: MenuContext, act: () => Promise<void>, failureText?: (message: string) => string): () => void {
+	return () => {
+		void ctx.deps.run('history', async () => {
+			try {
+				await act();
+			} catch (error) {
+				if (failureText !== undefined) throw new Error(failureText(errorText(error)));
+				throw error;
+			}
+		});
+	};
 }
 
 /**
