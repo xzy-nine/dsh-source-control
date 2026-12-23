@@ -2,14 +2,15 @@
  * 本地分支类操作：检出、创建、重命名、合并到、变基、复制引用名、删除。
  */
 import {
-	checkoutBranch, createBranch, deleteBranch, mergeIntoBranch, rebase, renameBranch, throwIfError,
+	checkoutBranch, createBranch, deleteBranch, mergeIntoBranch, rebase, renameBranch,
 } from '../../api/index.ts';
+import { errorText } from '../../../shared/error-text.ts';
 import type { MergeMode } from '../../shared/types.ts';
 import { showConfirmation } from '../../ui/dialog.ts';
 import type { ContextMenuItem } from '../../ui/context-menu.ts';
-import { checkoutFailureText } from '../git-messages.ts';
+import { checkoutFailureText, withDescribedFailure } from '../git-messages.ts';
 import { fillText } from '../menu-actions.ts';
-import { localNameForRemoteBranch, remoteNameOfBranch } from '../github.ts';
+import { localNameForRemoteBranch, remoteNameOfBranch } from '../../shared/github.ts';
 import {
 	copyRefNameItem, deleteRemoteBranchClick, isUnmergedRefusal, localBranchItem, refNameOf, remoteRefOf, runHistory, textThenRun, titledItem, withRefName, type MenuBuilders, type MenuContext,
 } from './shared.ts';
@@ -81,7 +82,7 @@ function localCheckoutItem(ctx: MenuContext, name: string, title: string): Conte
  * @returns 点击处理函数。
  */
 function checkoutClick(ctx: MenuContext, name: string): () => void {
-	return () => { void ctx.deps.run('history', async () => { throwIfError(await checkoutBranch(ctx.repo, name, null), checkoutFailureText); }); };
+	return runHistory(ctx, () => withDescribedFailure(checkoutFailureText, () => checkoutBranch(ctx.repo, name, null)));
 }
 export const BUILDERS: MenuBuilders = {
 	checkoutBranch: (ctx, meta) => {
@@ -97,7 +98,7 @@ export const BUILDERS: MenuBuilders = {
 		return tipBranchMenu(meta, ctx.tipBranches, remoteTips, (name, isRemote) => (isRemote
 			? {
 				title: fillText(meta.commitRemoteTitle, { name }),
-				onClick: () => { void deps.run('history', async () => { throwIfError(await checkoutBranch(ctx.repo, localNameForRemoteBranch(name), name), checkoutFailureText); }); },
+				onClick: () => { void deps.run('history', () => withDescribedFailure(checkoutFailureText, () => checkoutBranch(ctx.repo, localNameForRemoteBranch(name), name))); },
 			}
 			: localCheckoutItem(ctx, name, name === deps.head ? fillText(meta.commitCurrentTitle, { name }) : name)));
 	},
@@ -128,7 +129,6 @@ export const BUILDERS: MenuBuilders = {
 				const conflicted = { current: false };
 				await deps.run('history', async () => {
 					const result = await mergeIntoBranch(ctx.repo, name, ctx.commit.hash, '', mode);
-					if (result.error !== null) throw new Error(result.error);
 					if (result.mergeMessage !== null) deps.setCommitMessage(result.mergeMessage);
 					conflicted.current = result.conflicted;
 			}, `${t(MERGE_MODE_TITLES[mode])} ${name}`);
@@ -202,8 +202,12 @@ export const BUILDERS: MenuBuilders = {
 				if (!confirmed) return;
 				const first = { refusal: null as string | null };
 				await deps.run('history', async () => {
-					first.refusal = await deleteBranch(ctx.repo, name, false);
-					// 成功时不抛错，让 run 正常走完刷新。
+					try {
+						await deleteBranch(ctx.repo, name, false);
+					} catch (error) {
+						// 拒绝原因由外层决定下一步：未合并时询问是否强删，其余直接提示。
+						first.refusal = errorText(error);
+					}
 				});
 				if (first.refusal === null) return;
 				if (!isUnmergedRefusal(first.refusal)) {
@@ -216,7 +220,7 @@ export const BUILDERS: MenuBuilders = {
 					confirmLabel: t("强制删除"), danger: true,
 				});
 				if (!force) return;
-				void deps.run('history', async () => { throwIfError(await deleteBranch(ctx.repo, name, true)); });
+				void deps.run('history', async () => { await deleteBranch(ctx.repo, name, true); });
 			})();
 		};
 		const removeRemote = (name: string) => (): void => {

@@ -1,13 +1,12 @@
 /**
  * 仓库发现与仓库树取数命令：发现、补齐、单仓库与批量领先/落后。
  */
-import { clearDiscoveryCache, discoverWorkspace, enrichRepositories, loadRepoSync, loadReposSync } from '../repo-discovery.js';
-import { registerRepositories, registerWorkspace } from '../repo-watch-registry.js';
+import { clearDiscoveryCache, discoverWorkspace, enrichRepositories, loadRepoSync, loadReposSync } from '../repo/repo-discovery.js';
+import { registerRepositories, registerWorkspace } from '../repo/repo-watch-registry.js';
 import { whenLocalSettled } from '../git-exec.js';
-import { initRepository } from '../git-actions.js';
-import { logInfo } from '../logger.js';
+import { initRepository } from '../git/git-actions.js';
+import { logInfo } from '../log/logger.js';
 import { availableRepoPaths } from '../../shared/repo-paths.js';
-import { getDiscoverMaxDepth } from './defaults.js';
 import type { ApiContext } from './context.js';
 
 /**
@@ -17,7 +16,7 @@ import type { ApiContext } from './context.js';
  * @returns 是否已处理；未识别的命令返回 false。
  */
 export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
-	const { repo, bool, num, arr, respondResult } = ctx;
+	const { repo, bool, num, arr, respondResult, discoverMaxDepth } = ctx;
 	switch (ctx.command) {
 		case 'discoverRepositories':
 			await respondResult('discoverRepositories', async () => {
@@ -26,7 +25,7 @@ export async function handleRepoCommand(ctx: ApiContext): Promise<boolean> {
 				const result = await discoverWorkspace(repo, {
 					shallow: bool('shallow'),
 					fullScan: bool('fullScan'),
-					maxDepth: num('maxDepth', getDiscoverMaxDepth()),
+					maxDepth: num('maxDepth', discoverMaxDepth),
 					knownRepos: knownRepos.length > 0 ? knownRepos : undefined,
 				});
 				// 顶层仓库纳入结构监视：工作树与子模块的增删由此即时反映。

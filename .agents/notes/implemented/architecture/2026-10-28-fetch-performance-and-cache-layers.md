@@ -33,7 +33,7 @@ Status: implemented
 - 挂 `onRepositoryWrite` 作废目标仓库及其祖先、后代。
 - 接入点：`git-query.ts` 的 `mergeInProgress` 与 `getStashes`，以及两处 `readHeadHash`。`worktree-branches.ts` 保持无缓存的可单测纯实现。
 
-### 子进程层 `src/source-control/working-tree.ts`
+### 子进程层 `src/source-control/git-exec.ts`
 
 - 在途复用的判据由 `cacheable` 改为 `readOnly`：确认只读的命令（含 `status`、`diff`、`ls-files`）共享在途子进程；结果缓存的判据不变（这三类仍不入缓存，仍现读现用）；写命令一律独立执行。
 - `gitEnvironment` 按 `readOnly` 的两种形态各缓存一份对象。

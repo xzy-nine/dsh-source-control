@@ -10,18 +10,24 @@ import {
 	IconCloseOutlineRegular, IconSparkleRegular, FileTypeIcon, Menu, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { PublishIcon, TranslateIcon } from '../../ui/ref-icons.ts';
-import { ChangeGroup } from '../changes.ts';
+import { ChangeGroup } from '../changes/changes.ts';
 import { REPO_OPERATION_TEXT } from '../../../shared/repo-operation.ts';
 import type { RepoOperation } from '../../../shared/repo-operation.ts';
 import { anyBusy } from '../busy.ts';
-import { commitButtonDisabledOf } from '../submit-state.ts';
-import type { AiStats, BusyFlags, ChangeActions, ConflictAction, ConflictStages, SectionPhase, Settings, WorkingTreeEntry } from '../../shared/types.ts';
-import { ConflictGroup } from '../conflict-group.ts';
+import { commitButtonDisabledOf } from '../commit/submit-state.ts';
+import type { AiStats, BusyFlags, ChangeActions, CollapsedGroups, ConflictAction, ConflictStages, SectionPhase, Settings, WorkingTreeEntry } from '../../shared/types.ts';
+import { ConflictGroup } from '../changes/conflict-group.ts';
 import { indexGroupOf } from '../conflicts.ts';
-import { absolutePathOf } from '../change-tree.ts';
-import { useStuckFolders } from '../use-stuck-folders.ts';
-import type { ChangeMenuDeps } from '../change-menu.ts';
-import { WorkspaceEmpty, refreshButton, SectionHead, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
+import { absolutePathOf } from '../changes/change-tree.ts';
+import { useStuckFolders } from '../../shared/use-stuck-folders.ts';
+import type { ChangeMenuDeps } from '../changes/change-menu.ts';
+import { WorkspaceEmpty } from './empty-state.ts';
+import type { SectionEmptyFields } from './empty-state.ts';
+import { refreshButton } from './refresh-button.ts';
+import { SectionHead } from './section-head.ts';
+import css from '../../css/sections.module.css';
+import shared from '../../css/shared.module.css';
+import { cx } from '../../css/cx.ts';
 
 
 export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
@@ -75,7 +81,7 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 	readonly onRefresh: () => void;
 	/** 同步按钮的右键菜单；双向分叉时给出覆盖入口，其余情形为 undefined。 */
 	readonly onSyncContextMenu?: ((event: React.MouseEvent<HTMLElement>) => void) | undefined;
-	readonly collapsedByGroup: { staged: ReadonlySet<string>; unstaged: ReadonlySet<string>; conflict: ReadonlySet<string> };
+	readonly collapsedByGroup: CollapsedGroups;
 	readonly groupExpanded: { staged: boolean; unstaged: boolean; conflict: boolean };
 	readonly toggleChange: (key: string, path: string) => void;
 	readonly toggleGroup: (key: string) => void;

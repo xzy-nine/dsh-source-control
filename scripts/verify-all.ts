@@ -29,6 +29,7 @@ const gates: Gate[] = [
   { script: 'verify-skill-invocation-metadata', purpose: 'cross-product skill invocation policy' },
   { script: 'verify-comment-prose', purpose: 'no new explanatory comments in scripts' },
   { script: 'verify-duplication', purpose: 'no clone beyond the accepted duplication baseline' },
+  { script: 'verify-dependencies', purpose: 'no dependency cycle or direction violation beyond the baseline' },
 ]
 
 /** 一次门禁运行的结果。 */

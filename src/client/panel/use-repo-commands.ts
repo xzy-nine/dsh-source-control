@@ -8,18 +8,19 @@ import React from 'react';
 import { t } from '../i18n.ts';
 import {
 	addRemote, addToGitignore, addToLocalExclude, createArchive, deleteRemote, deleteUserDetails, editRemote,
-	editUserDetails, exportRepoConfig, ghAccount, ghCreatePullRequest, ghRepoInfo, loadConfig, localExcludeState, throwIfError,
+	editUserDetails, exportRepoConfig, ghAccount, ghCreatePullRequest, ghRepoInfo, loadConfig, localExcludeState,
 } from '../api/index.ts';
 import type { IgnoreWriteResult, LocalExcludeState } from '../api/index.ts';
 import { showForm, showSelect, showText } from '../ui/dialog.ts';
 import { cloneTerminalCommand } from '../git/clone-command.ts';
-import { reportCaught, reportError } from './errors.ts';
-import { useMountedRead } from './use-mounted-read.ts';
-import { saveSettings } from './settings.ts';
-import { hasGitHubRemote } from './github.ts';
+import { reportCaught } from './errors.ts';
+import { useMountedRead } from '../shared/use-mounted-read.ts';
+import { saveSettings } from './settings/settings.ts';
+import { hasGitHubRemote } from '../shared/github.ts';
 import { textOf, trimmedTextOf } from '../shared/text.ts';
 import type { BusyFlags, PanelState, RepoNode, Settings } from '../shared/types.ts';
 import type { PanelActionDeps } from './action-deps.ts';
+import type { UserDetails } from './settings/settings-types.ts';
 
 /** 仓库动作的依赖面。 */
 export interface RepoCommandDeps {
@@ -90,9 +91,9 @@ export interface RepoCommands {
 	/** 克隆进行中。 */
 	readonly cloneBusy: boolean;
 	/** 用户身份。 */
-	readonly userDetails: { userName?: unknown; userEmail?: unknown } | null;
+	readonly userDetails: UserDetails | null;
 	/** 设置写入器：设置面板与预取回填共用。 */
-	readonly setUserDetails: React.Dispatch<React.SetStateAction<{ userName?: unknown; userEmail?: unknown } | null>>;
+	readonly setUserDetails: React.Dispatch<React.SetStateAction<UserDetails | null>>;
 	/** 是否可创建 Pull Request。 */
 	readonly canCreatePullRequest: boolean;
 }
@@ -109,7 +110,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 		pickDirectory, runInTerminal, openDiff, actions, setState, rescanPending, setSettings,
 	} = deps;
 	const { run, withProgress, notify, announce } = actions;
-	const [userDetails, setUserDetails] = React.useState<{ userName?: unknown; userEmail?: unknown } | null>(null);
+	const [userDetails, setUserDetails] = React.useState<UserDetails | null>(null);
 	// 当前工作树的本地排除条目；有内容时提交框显示查看入口。
 	const [localExclude, setLocalExclude] = React.useState<LocalExcludeState | null>(null);
 
@@ -133,7 +134,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 
 	/** 删除远程并刷新。 */
 	const deleteRemoteByName = React.useCallback((name: string) => {
-		void run('history', async () => { throwIfError(await deleteRemote(workingTreePath as string, name)); }, undefined, undefined, { intent: t(`删除远程 {__p0__}`, { __p0__: name }) });
+		void run('history', async () => { await deleteRemote(workingTreePath as string, name); }, undefined, undefined, { intent: t(`删除远程 {__p0__}`, { __p0__: name }) });
 	}, [workingTreePath, run]);
 
 	/* 打开设置时加载仓库配置（用户身份等）。 */
@@ -149,7 +150,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 	/** 读取用户身份。 */
 	const readUserDetails = React.useCallback(async (path: string): Promise<void> => {
 		const cfg = await loadConfig(path, remotes.map((remote) => remote.name));
-		const user = (cfg.config as { user?: { name?: unknown; email?: unknown } } | undefined)?.user;
+		const user = (cfg.config as { user?: { name?: UserDetails['userName']; email?: UserDetails['userEmail'] } } | undefined)?.user;
 		setUserDetails({ userName: user?.name, userEmail: user?.email });
 	}, [remotes]);
 
@@ -160,17 +161,16 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 	/**
 	 * 执行一次用户身份写入并刷新表单。
 	 *
-	 * 错误数组非空即失败，成功后重载配置。
+	 * 命令失败即抛出，由 run 统一提示；成功后重载配置。
 	 *
 	 * @param action - 身份命令的名字，用于日志意图。
 	 * @param location - 写入位置。
 	 * @param write - 实际的写入调用。
 	 * @returns 无。
 	 */
-	const runUserDetailsCommand = React.useCallback((action: string, location: string, write: () => Promise<string[]>): void => {
+	const runUserDetailsCommand = React.useCallback((action: string, location: string, write: () => Promise<void>): void => {
 		void run('history', async () => {
-			const errors = await write();
-			if (errors.length > 0) throw new Error(errors[0]);
+			await write();
 			await reloadUserDetails();
 		}, undefined, undefined, { intent: t(`{__p0__}（{__p1__}）`, { __p0__: action, __p1__: t(location === 'global' ? "全局" : "当前仓库") }) });
 	}, [run, reloadUserDetails]);
@@ -185,29 +185,29 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 
 	/** 添加远程并刷新。 */
 	const handleAddRemote = React.useCallback((name: string, url: string, pushUrl: string | null) => {
-		void run('history', async () => { throwIfError(await addRemote(workingTreePath as string, name, url, pushUrl, false)); }, undefined, undefined, { intent: t(`添加远程 {__p0__}`, { __p0__: name }) });
+		void run('history', async () => { await addRemote(workingTreePath as string, name, url, pushUrl, false); }, undefined, undefined, { intent: t(`添加远程 {__p0__}`, { __p0__: name }) });
 	}, [workingTreePath, run]);
 
 	/** 编辑远程并刷新。 */
 	const handleEditRemote = React.useCallback((nameOld: string, nameNew: string, urlOld: string | null, urlNew: string | null, pushUrlOld: string | null, pushUrlNew: string | null) => {
-		void run('history', async () => { throwIfError(await editRemote(workingTreePath as string, nameOld, nameNew, urlOld, urlNew, pushUrlOld, pushUrlNew)); }, undefined, undefined, { intent: t(`编辑远程 {__p0__}`, { __p0__: nameOld }) });
+		void run('history', async () => { await editRemote(workingTreePath as string, nameOld, nameNew, urlOld, urlNew, pushUrlOld, pushUrlNew); }, undefined, undefined, { intent: t(`编辑远程 {__p0__}`, { __p0__: nameOld }) });
 	}, [workingTreePath, run]);
 
 	/**
 	 * 把一条忽略规则写进仓库，随后按回调处理结果。
 	 *
-	 * 写入走 `run('commit', …)`：失败由 run 统一提示，成功与否按回调返回值判读。
+	 * 写入走 `run('commit', …)`：命令失败即抛出、由 run 统一提示，所以回调只在成功时执行。
 	 * 刷新时把该路径从条目里剔除：写入成功后它由忽略规则覆盖。
 	 *
 	 * @param path - 被忽略的路径。
 	 * @param write - 写入动作。
 	 * @param intent - 日志用的用户意图描述。
-	 * @param done - 写入返回非 null 时处理结果。
+	 * @param done - 写入成功后的结果处理。
 	 * @returns 无。
 	 */
 	const writeIgnoreRule = React.useCallback(<T,>(
 		path: string,
-		write: (repo: string, path: string) => Promise<T | null>,
+		write: (repo: string, path: string) => Promise<T>,
 		intent: string,
 		done: (result: T) => Promise<void>,
 	): void => {
@@ -410,10 +410,13 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 			value: defaultName,
 		});
 		if (outputPath === null || outputPath === '') return;
-		void run('read', async () => {
-			const err = await createArchive(workingTreePath as string, ref, format, outputPath);
-			if (err !== null) reportError(setState, err);
-		}, undefined, undefined, { intent: t(`导出归档 {__p0__}`, { __p0__: ref }) });
+			void run('read', async () => {
+				try {
+					await createArchive(workingTreePath as string, ref, format, outputPath);
+				} catch (error) {
+					reportCaught(setState, error);
+				}
+			}, undefined, undefined, { intent: t(`导出归档 {__p0__}`, { __p0__: ref }) });
 	}, [workingTreePath, run, setState]);
 	const canCreatePullRequest = hasGitHubRemote(remotes) && head !== null;
 

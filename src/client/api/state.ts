@@ -7,14 +7,11 @@
  */
 import { callApi } from './http.ts';
 import { storageKeys } from '../shared/storage-keys.ts';
+import type { PanelLayout } from '../../shared/panel-layout.ts';
+export type { PanelLayout } from '../../shared/panel-layout.ts';
 
-/** 面板布局快照。 */
-export interface PanelLayoutSnapshot {
-	readonly repoOpen: boolean;
-	readonly graphOpen: boolean;
-	readonly graphHeight: number;
-	readonly repoHeight: number;
-}
+/** 面板布局快照：与宿主持久化共用同一形状。 */
+export type PanelLayoutSnapshot = PanelLayout;
 
 /** 一个工作区的聚合状态快照。 */
 export interface WorkspaceSnapshotState {
@@ -176,7 +173,7 @@ const LEGACY_MIGRATED_KEY = 'dsh-source-control-migrated';
  *
  * 设置、布局与引用筛选的旧存储数据收在 localStorage / sessionStorage 里，由本模块搬进宿主分区。
  * 客户端只负责收集这些键原样发给宿主，分类与合并由宿主 `mergeLegacyEntries` 统一完成——浏览器不
- * 持久化，也不承担格式转换。提交信息草稿由 `panel/storage.ts` 的 migrateLegacyDrafts 转入宿主。
+ * 持久化，也不承担格式转换。提交信息草稿由 `store/storage.ts` 的 migrateLegacyDrafts 转入宿主。
  * 清掉浏览器那一份后迁移即幂等。
  *
  * 浏览器存储只在这一个函数里被读取，且只为搬迁旧存储键。

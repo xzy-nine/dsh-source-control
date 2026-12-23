@@ -6,19 +6,7 @@
  */
 import React from 'react';
 import css from '../../css/sections.module.css';
-
-/**
- * 阻止冒泡后执行。
- *
- * @param act - 点击后执行的动作。
- * @returns 点击处理函数。
- */
-export function stopThen(act: () => void): (event: React.MouseEvent<HTMLElement>) => void {
-	return (event) => {
-		event.stopPropagation();
-		act();
-	};
-}
+import { stopThen } from '../../ui/stop-then.ts';
 
 /** 一个图标按钮的属性。 */
 export interface IconButtonProps {

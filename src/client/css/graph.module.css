@@ -17,9 +17,9 @@
 
 .graph{flex:1;min-height:0;overflow:auto;padding:0 0 12px}
 
-/* 行：宽度由内容决定，随图区一起横向滚动。 */
+/* 行：宽度由内容决定，随图区一起横向滚动。行高由 graph/index.ts 在根元素上写入 --sc-row-height，与布局常量共用一处。 */
 
-.row{display:flex;align-items:center;gap:8px;height:22px;padding:0 8px;font-size:12px;cursor:default;white-space:nowrap;width:max-content;min-width:100%}
+.row{display:flex;align-items:center;gap:8px;height:var(--sc-row-height);padding:0 8px;font-size:12px;cursor:default;white-space:nowrap;width:max-content;min-width:100%}
 
 .row:hover{background:var(--dsw-alias-interactive-bg-hover)}
 
@@ -42,7 +42,7 @@
 
 .row:global(.ggg-menu-target){background:var(--dsw-alias-interactive-bg-active)}
 
-.lane{flex:none;height:22px;overflow:visible}
+.lane{flex:none;height:var(--sc-row-height);overflow:visible}
 
 .subject{flex:0 0 auto;text-align:left}
 

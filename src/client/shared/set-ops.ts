@@ -15,16 +15,3 @@ export function toggleIn<T>(previous: ReadonlySet<T>, value: T): Set<T> {
 	else next.add(value);
 	return next;
 }
-
-/**
- * 加一组成员。
- *
- * @param previous - 原集合。
- * @param values - 要加入的成员。
- * @returns 新集合。
- */
-export function addAll<T>(previous: ReadonlySet<T>, values: Iterable<T>): Set<T> {
-	const next = new Set(previous);
-	for (const value of values) next.add(value);
-	return next;
-}

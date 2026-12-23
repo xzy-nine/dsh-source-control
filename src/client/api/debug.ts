@@ -4,7 +4,7 @@
  * 运行态与所选仓库无关，因此工作区未知时也照常读取。
  */
 import { numberOf, recordListOf, stringListOf, stringOf } from '../../shared/record-list.ts';
-import { requireApi } from './http.ts';
+import { callApi } from './http.ts';
 import type {
 	DebugCache, DebugCacheStore, DebugChildren, DebugGate, DebugInfo, DebugOperation, DebugUnsafeRepo, DebugWorkspace,
 } from '../../shared/debug-info.ts';
@@ -60,7 +60,7 @@ function cacheOf(value: unknown): DebugCache {
  * @returns 运行态快照。
  */
 export async function loadDebugInfo(cwd: string | null): Promise<DebugInfo> {
-	const payload = await requireApi(cwd ?? '', { command: 'debugInfo' });
+	const payload = await callApi(cwd ?? '', { command: 'debugInfo' });
 	return {
 		children: childrenOf(payload.children),
 		gate: gateOf(payload.gate),

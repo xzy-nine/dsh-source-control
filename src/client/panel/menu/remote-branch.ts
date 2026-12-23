@@ -3,7 +3,7 @@
  */
 import { checkoutBranch, fetchIntoLocalBranch, merge } from '../../api/index.ts';
 import { checkoutFailureText } from '../git-messages.ts';
-import { remoteNameOfBranch } from '../github.ts';
+import { remoteNameOfBranch } from '../../shared/github.ts';
 import {
 	branchFromRemoteItem, confirmThenRun, copyRefNameItem, dangerConfirmItem, deleteRemoteBranchClick, remoteRefOf, runHistory, shortBranchName, titledItem, withRefName, type MenuBuilders, type RefMenuTarget,
 } from './shared.ts';

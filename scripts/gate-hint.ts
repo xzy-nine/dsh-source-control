@@ -25,6 +25,7 @@ export const GATE_RULES: Readonly<Record<string, string>> = {
   'verify-skill-invocation-metadata': 'Docs/AGENTS.md',
   'verify-comment-prose': 'Docs/实现/构建与测试.md',
   'verify-duplication': 'Docs/实现/构建与测试.md',
+  'verify-dependencies': 'Docs/实现/构建与测试.md',
 }
 
 /**

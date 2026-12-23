@@ -3,7 +3,7 @@
  *
  * 各命令域模块只依赖本接口，不直接接触 `http` 对象，因此可以单测与按域拆分。
  */
-import type { AiCommitDeps } from '../ai-deps.js';
+import type { AiCommitDeps } from '../ai/ai-deps.js';
 
 /** 一条命令的处理上下文。 */
 export interface ApiContext {
@@ -11,6 +11,8 @@ export interface ApiContext {
 	readonly msg: Record<string, unknown>;
 	/** 目标仓库路径；未给出时为空串。 */
 	readonly repo: string;
+	/** 仓库发现的默认扫描深度；由路由策略写入，命令参数显式给出时优先。 */
+	readonly discoverMaxDepth: number;
 	/** 命令名。 */
 	readonly command: string;
 	/** AI 与翻译依赖面。 */

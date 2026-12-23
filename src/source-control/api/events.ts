@@ -4,7 +4,7 @@
  * 推送不携带数据，接收方自行重读。传输是 `ctx.connection` 的一条 Fetch 路由，响应体是 SSE 流；
  * 帧格式与关闭语义由 `./http.ts` 的共享通道实现，连接断开由请求的 `signal` 反映。
  */
-import { logDebug, logInfo, logWarn } from '../logger.js';
+import { logDebug, logInfo, logWarn } from '../log/logger.js';
 import { jsonResponse, openSseStream, type SseChannel } from './http.js';
 
 /** 事件流的可配置面。 */

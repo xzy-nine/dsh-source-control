@@ -7,7 +7,7 @@
  * 分组按客户端随请求带来的 `refreshId`：同一轮刷新的命令归到一组，轮次边界由客户端决定。
  * 没有 `refreshId` 的命令（抓取这类由用户操作直接触发的，以及不提供该字段的客户端）按仓库与时间窗口归组。
  */
-import { flushSync, logInfo } from '../logger.js';
+import { flushSync, logInfo } from '../log/logger.js';
 
 /** 无轮次编号时一轮的合并窗口（毫秒）。 */
 const COST_WINDOW_MS = 3000;

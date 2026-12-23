@@ -12,11 +12,11 @@ Status: implemented
 
 ### 草稿归宿主 storage domain 所有
 
-`state-store.ts` 的 `drafts.commitMessages` 分区是草稿的唯一存储，新增 `writeDraft(repoPath, text)` 与 `writeDraft` Remote 命令；空串删除该仓库条目。客户端 `panel/storage.ts` 的 `scheduleDraftSave` 按仓库防抖 250ms 写入宿主，`flushDraftSave` 在切换仓库或卸载时立即刷写，`clearDraftSave` 清除草稿。`use-commit-composer.ts` 从宿主读取草稿，不再读写 `sessionStorage`。浏览器遗留的 `ggg-commit-msg:<仓库>` 键由 `migrateLegacyDrafts(cwd)` 写入宿主后删除，写入失败时保留浏览器键。
+`state-store.ts` 的 `drafts.commitMessages` 分区是草稿的唯一存储，新增 `writeDraft(repoPath, text)` 与 `writeDraft` Remote 命令；空串删除该仓库条目。客户端 `store/storage.ts` 的 `scheduleDraftSave` 按仓库防抖 250ms 写入宿主，`flushDraftSave` 在切换仓库或卸载时立即刷写，`clearDraftSave` 清除草稿。`use-commit-composer.ts` 从宿主读取草稿，不再读写 `sessionStorage`。浏览器遗留的 `ggg-commit-msg:<仓库>` 键由 `migrateLegacyDrafts(cwd)` 写入宿主后删除，写入失败时保留浏览器键。
 
 ### 写入等待落盘并上报失败
 
-`state-store.ts` 用 `persistChain` 串行执行每次写入的文档快照，失败原因累积到 `persistFailures`。命令写路径在调用同步写入器后 `await flushState()`，失败随 `respondResult` 的 `error` 回投给客户端；`panel/storage.ts` 的写入失败经 `setStorageFailureReporter` 在面板弹出可复制的错误提示，`repo-locations.ts` 与草稿写入共用同一上报入口。
+`state-store.ts` 用 `persistChain` 串行执行每次写入的文档快照，失败原因累积到 `persistFailures`。命令写路径在调用同步写入器后 `await flushState()`，失败随 `respondResult` 的 `error` 回投给客户端；`store/storage.ts` 的写入失败经 `setStorageFailureReporter` 在面板弹出可复制的错误提示。
 
 ### 卸载清理归插件生命周期
 

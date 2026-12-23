@@ -3,7 +3,7 @@
  *
  * 传输层是 `ctx.connection`：命令走 RPC 通道、流走 Fetch 路由，两边都不接触 `node:http` 对象。
  */
-import { logWarn } from '../logger.js';
+import { logWarn } from '../log/logger.js';
 
 /** 事件流的响应头：不缓存、保持连接。 */
 export const EVENT_STREAM_HEADERS: Readonly<Record<string, string>> = {
@@ -100,21 +100,6 @@ export function openSseStream(
 export function badRequestPayload(message: string, code?: string): Record<string, unknown> {
 	logWarn('api', `请求被拒绝（400）：${message}`);
 	return code === undefined ? { error: message } : { error: message, code };
-}
-
-/**
- * 读一个 JSON 请求体。
- *
- * @param request - Fetch 请求。
- * @returns 解析后的对象；空体给空对象。
- * @throws 请求体不是 JSON 对象时。
- */
-export async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
-	const text = await request.text();
-	if (text === '') return {};
-	const parsed = JSON.parse(text) as unknown;
-	if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('请求体不是 JSON 对象');
-	return parsed as Record<string, unknown>;
 }
 
 /**

@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-检出远程分支一律显式给出远程引用：`git checkout -b <本地名> <远程名>/<分支名>`。本地名按远程决定（`src/client/panel/github.ts` 的 `localNameForRemoteBranch`）：`origin` 用去掉远程名的短名，其余远程用 `远程名/分支名`，同名的多个远程分支因此各有本地分支。提交行「签出到」的远程分支项与引用标记的「检出远程分支…」都按这一条规则取名，「检出远程分支…」的输入框预填该名并可改，「从远程分支创建本地分支…」的预填名同源。
+检出远程分支一律显式给出远程引用：`git checkout -b <本地名> <远程名>/<分支名>`。本地名按远程决定（`src/client/shared/github.ts` 的 `localNameForRemoteBranch`）：`origin` 用去掉远程名的短名，其余远程用 `远程名/分支名`，同名的多个远程分支因此各有本地分支。提交行「签出到」的远程分支项与引用标记的「检出远程分支…」都按这一条规则取名，「检出远程分支…」的输入框预填该名并可改，「从远程分支创建本地分支…」的预填名同源。
 
 本地已有该名字的分支时 git 拒绝 `-b`，检出回落到该分支，仅当它的上游正是这个远程分支（`src/source-control/git-actions.ts` 的 `branchUpstream` 比对 `%(upstream:short)`）；上游是别的远程或没有上游时原样返回冲突，界面按既有的 `already exists` 文案说明，不换分支。
 

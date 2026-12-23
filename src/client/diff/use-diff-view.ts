@@ -1,14 +1,14 @@
 /**
  * 差异页的视图选择状态：从面板设置里读，改动写回设置。
  *
- * 设置由宿主持久化（见 `panel/storage.ts` 的预取），因此刷新与换浏览器都保留。预取是异步的，
+ * 设置由宿主持久化（见 `store/storage.ts` 的预取），因此刷新与换浏览器都保留。预取是异步的，
  * 而 `useState` 的初值在挂载时同步取过，预取完成后要把状态按真实值重新写入一次。
  */
 import React from 'react';
 import { DEFAULT_DIFF_VIEW, diffViewOf, withDiffView, type DiffViewChoice } from './diff-view.ts';
-import { getSettings, primeStorage, setSettings, storageReady } from '../panel/storage.ts';
-import { loadSettings } from '../panel/settings-model.ts';
-import { useMountedRead } from '../panel/use-mounted-read.ts';
+import { getSettings, primeStorage, setSettings, storageReady } from '../store/storage.ts';
+import { loadSettings } from '../ui/settings-model.ts';
+import { useMountedRead } from '../shared/use-mounted-read.ts';
 
 /** 视图选择状态：当前选择与改写一项的方法。 */
 export interface DiffViewState {

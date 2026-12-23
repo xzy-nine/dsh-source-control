@@ -125,9 +125,9 @@ export function PublishIcon(): React.ReactElement {
  * @param inverted - 是否反色；反色表示该范围已翻译，也是取消翻译的入口。
  * @returns 图标元素。
  */
-export function TranslateIcon({ inverted = false }: { inverted?: boolean } = {}): React.ReactElement {
-	return ResourceIcon(inverted ? TRANSLATE_INVERTED_MARKUP : TRANSLATE_MARKUP);
-}
+export const TranslateIcon: React.FC<{ readonly inverted?: boolean }> = ({ inverted }) => (
+	ResourceIcon(inverted === true ? TRANSLATE_INVERTED_MARKUP : TRANSLATE_MARKUP)
+);
 /** 分段暂存按钮的图标边长（像素）。 */
 const HUNK_ICON_SIZE = 14;
 

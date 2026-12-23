@@ -255,6 +255,14 @@ export interface ChangeActions {
 	readonly onAddToLocalExclude: (path: string) => void;
 }
 
+/** 更改区各分组折叠集合；`detail` 为提交图展开块的折叠态。 */
+export interface CollapsedGroups {
+	readonly staged: ReadonlySet<string>;
+	readonly unstaged: ReadonlySet<string>;
+	readonly conflict: ReadonlySet<string>;
+	readonly detail: ReadonlySet<string>;
+}
+
 /** 引用列表项。 */
 export interface RefItem {
 	/** 完整引用名，如 `refs/heads/main`；手选筛选按它持久化。 */

@@ -2,7 +2,7 @@
  * 插件状态持久化命令：设置、布局、引用筛选、工作区、仓库位置缓存与草稿。
  */
 import {
-	clearDraft, coerceRefFilters, mergeLegacyEntries, readDraft, readRepoLocations, readSnapshot,
+	clearDraft, coerceLayout, coerceRefFilters, mergeLegacyEntries, readDraft, readRepoLocations, readSnapshot,
 	writeDraft, writeLayout, writeRefFilters, writeRepoLocations, writeWorkspace, writeSettings,
 } from '../state-store.js';
 import type { ApiContext } from './context.js';
@@ -92,21 +92,4 @@ export async function handleStateCommand(ctx: ApiContext): Promise<boolean> {
 			return false;
 	}
 	return true;
-}
-
-/**
- * 把请求里的布局对象收敛成可存形态。
- *
- * @param value - 请求体 layout 字段。
- * @returns 布局或 null。
- */
-function coerceLayout(value: unknown): { repoOpen: boolean; graphOpen: boolean; graphHeight: number; repoHeight: number } | null {
-	if (value === null || typeof value !== 'object') return null;
-	const v = value as Record<string, unknown>;
-	return {
-		repoOpen: typeof v.repoOpen === 'boolean' ? v.repoOpen : true,
-		graphOpen: typeof v.graphOpen === 'boolean' ? v.graphOpen : true,
-		graphHeight: typeof v.graphHeight === 'number' ? v.graphHeight : 320,
-		repoHeight: typeof v.repoHeight === 'number' ? v.repoHeight : 200,
-	};
 }

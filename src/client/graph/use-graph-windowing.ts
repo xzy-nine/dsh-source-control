@@ -117,7 +117,7 @@ export function useGraphWindowing({
 	const scrollSettleRef = React.useRef<number | null>(null);
 
 	/** 悬停回调：滚动期间只记住哈希，停止后由 handleScroll 补取。 */
-	const hoverOrDefer = React.useCallback((hash) => {
+	const hoverOrDefer = React.useCallback((hash: string | null) => {
 		pendingHoverRef.current = hash;
 		if (scrollSettleRef.current !== null) return;
 		onHoverCommit?.(hash);
@@ -130,7 +130,7 @@ export function useGraphWindowing({
 	 * 惯性滚动的后续事件不该再触发一页。超时兜底时清，让同一位置在失败后仍能重试。
 	 * @returns 无。
 	 */
-	const releasePending = React.useCallback((allowRetry) => {
+	const releasePending = React.useCallback((allowRetry: boolean) => {
 		if (settleTimerRef.current !== null) {
 			clearTimeout(settleTimerRef.current);
 			settleTimerRef.current = null;
@@ -148,7 +148,7 @@ export function useGraphWindowing({
 	 * @param chain - 是否为「上一页刚取回」之后的自动续取。
 	 * @returns 无。
 	 */
-	const maybeLoadMore = React.useCallback((chain) => {
+	const maybeLoadMore = React.useCallback((chain: boolean) => {
 		const element = graphRef.current;
 		const metrics = element === null
 			? null
@@ -166,7 +166,7 @@ export function useGraphWindowing({
 	}, [releasePending]);
 
 	/** 记录展开详情的实测高度，供行偏移计算使用。 */
-	const measureDetail = React.useCallback((node) => {
+	const measureDetail = React.useCallback((node: HTMLDivElement | null) => {
 		if (detailObserverRef.current !== null) {
 			detailObserverRef.current.disconnect();
 			detailObserverRef.current = null;

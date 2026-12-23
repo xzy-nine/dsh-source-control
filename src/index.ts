@@ -10,14 +10,14 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { errorText } from './shared/error-text.js';
 import { asToolEvents, registerGgRoutes, type GgRouteContext } from './source-control/routes.js';
-import { discoverWorkspace, primeCachedWorkspaces } from './source-control/repo-discovery.js';
-import { setRepositoryScan } from './source-control/repo-watcher.js';
+import { discoverWorkspace, primeCachedWorkspaces } from './source-control/repo/repo-discovery.js';
+import { createWatcherState, setDefaultWatcher, setRepositoryScan } from './source-control/repo-watcher.js';
 import { closeStateStore, openStateStore, pruneWorkspaces } from './source-control/state-store.js';
-import { installHostCapabilities, resetHostCapabilities, setHostRuntimePolicy, type FsLike, type SubprocessLike } from './source-control/host-runtime.js';
-import { killRunningGit } from './source-control/git-exec.js';
-import { installLogBridge } from './source-control/log-bridge.js';
-import { initLog, logError, logInfo, logRoot } from './source-control/logger.js';
-import { Config, DEFAULT_CONFIG, type SourceControlConfig } from './source-control/config.js';
+import { installHostCapabilities, resetHostCapabilities, setHostRuntimePolicy, type FsLike, type SubprocessLike } from './source-control/runtime/host-runtime.js';
+import { createGitRuntime, killRunningGit, setDefaultGitRuntime } from './source-control/git-exec.js';
+import { installLogBridge } from './source-control/log/log-bridge.js';
+import { createLogger, setDefaultLogger } from './source-control/log/logger.js';
+import { Config, DEFAULT_CONFIG, type SourceControlConfig } from './source-control/runtime/config.js';
 import { SourceControlRemote } from './source-control/remote-service.js';
 export { SourceControlRemote };
 export type * from './remote-types.js';
@@ -36,18 +36,25 @@ export { Config };
 
 export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): void {
 	const resolved: SourceControlConfig = { ...DEFAULT_CONFIG, ...config };
-	// 文本日志：每次启动一个文件，目录与清理判据见 source-control/logger.ts。
+	// 每个插件实例持有自己的日志与 git 运行期；装载时替换为默认实例，卸载时归还。
+	const logger = createLogger();
+	setDefaultLogger(logger);
+	const git = createGitRuntime();
+	setDefaultGitRuntime(git);
+	const watcher = createWatcherState();
+	setDefaultWatcher(watcher);
+	// 文本日志：每次启动一个文件，目录与清理判据见 source-control/log/logger.ts。
 	try {
-		initLog({
+		logger.initLog({
 			level: resolved.logLevel,
 			retentionDays: resolved.logRetentionDays,
 			dayLimitBytes: resolved.logDayLimitBytes,
 			fileCharLimit: resolved.logFileCharLimit,
 		});
-		logInfo('source-control', `源代码管理插件已装载（${name}），日志目录：${logRoot()}`);
+		logger.logInfo('source-control', `源代码管理插件已装载（${name}），日志目录：${logger.logRoot()}`);
 	} catch (error) {
 		// 日志不可用时插件照常工作，只在控制台留一条。
-		logError('source-control', `文本日志初始化失败，本次运行不会记录日志：${errorText(error)}`);
+		logger.logError('source-control', `文本日志初始化失败，本次运行不会记录日志：${errorText(error)}`);
 	}
 	setHostRuntimePolicy({ maxOutputBytes: resolved.maxSubprocessOutputBytes, terminateGraceMs: resolved.terminateGraceMs });
 	/*
@@ -62,7 +69,7 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	 */
 	const ready = openStateStore(ctx.get('storageDomain'), () => ctx.get('sessionPersistence'));
 	// 日志进 DSH 统一通道：本插件的记录同时到达宿主已注册的其他 exporter，写文件仍走本插件管线。
-	const uninstallLogBridge = installLogBridge(ctx);
+	const uninstallLogBridge = installLogBridge(ctx, logger.writeRecord);
 	// 可选能力按命令现场取：服务缺席时对应命令返回自己的降级结果。
 	const getLlm = (): unknown => ctx.get('llm');
 	const getAgentDefaultModel = (): unknown => ctx.get('agentDefaultModel');
@@ -90,9 +97,9 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 			discoverMaxDepth: resolved.discoverMaxDepth,
 		}));
 		new SourceControlRemote(ctx, aiDeps);
-		logInfo('source-control', `已注册 ${String(disposers.length)} 项宿主接入与 sourceControl Remote 服务`);
+		logger.logInfo('source-control', `已注册 ${String(disposers.length)} 项宿主接入与 sourceControl Remote 服务`);
 	}).catch((error: unknown) => {
-		logError('source-control', `状态存储域不可用，面板命令未注册：${errorText(error)}`);
+		logger.logError('source-control', `状态存储域不可用，面板命令未注册：${errorText(error)}`);
 	});
 	// 清理与预扫要读已持久化的工作区根，同样排在域打开之后；失败只影响这一次启动的预扫与清理。
 	void ready.then(() => {
@@ -100,16 +107,19 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 		try { void pruneWorkspaces(); } catch { /* 清理失败时下次启动重试 */ }
 		return primeCachedWorkspaces();
 	}).catch((error: unknown) => {
-		logInfo('repo', `启动预扫仓库树失败，不影响路由与面板取数：${errorText(error)}`);
+		logger.logInfo('repo', `启动预扫仓库树失败，不影响路由与面板取数：${errorText(error)}`);
 	});
 	ctx.effect(() => () => {
 		unloaded = true;
-		logInfo('source-control', '源代码管理插件正在卸载，关闭已注册的路由与事件流');
+		logger.logInfo('source-control', '源代码管理插件正在卸载，关闭已注册的路由与事件流');
 		uninstallLogBridge();
 		for (const d of disposers) d();
 		setRepositoryScan(null);
 		killRunningGit();
 		resetHostCapabilities();
+		setDefaultGitRuntime(undefined);
+		setDefaultLogger(undefined);
+		setDefaultWatcher(undefined);
 		// 域句柄归本插件所有：不关会让下一次装载拿到 already-open。
 		void closeStateStore();
 	});

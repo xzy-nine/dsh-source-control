@@ -96,3 +96,21 @@ export function checkoutFailureText(error: string): string {
 export function remotePushFailureText(error: string): string {
 	return textOfPatterns(REMOTE_FAILURE_PATTERNS, error);
 }
+
+/**
+ * 执行一步仓库操作，失败时把错误文本按改写表转成可读提示再抛出。
+ *
+ * 失败文本的改写表只在 {@link checkoutFailureText} 或 {@link remotePushFailureText} 定义一次；
+ * 调用点用这个包装执行动作，省掉每处各写的 try/catch 与改写。
+ *
+ * @param describe - 失败文本的改写函数。
+ * @param action - 要执行的动作。
+ * @returns 动作的返回值。
+ */
+export async function withDescribedFailure<T>(describe: (message: string) => string, action: () => Promise<T>): Promise<T> {
+	try {
+		return await action();
+	} catch (caught) {
+		throw new Error(describe(caught instanceof Error ? caught.message : String(caught)));
+	}
+}
