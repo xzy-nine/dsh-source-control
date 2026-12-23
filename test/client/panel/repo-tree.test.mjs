@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
 import {
 	attachChildren, claimPendingSelection, dedupeNodes, findNode, flattenVisible, ancestryOf, planSelection, selectInitial,
-} from '../../../src/client/panel/repo-tree.ts';
+} from '../../../src/client/panel/repo-tree/repo-tree.ts';
 
 /** 造一个仓库节点。 */
 function repo(id, children = []) {

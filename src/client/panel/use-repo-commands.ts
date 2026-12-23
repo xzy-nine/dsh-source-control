@@ -15,12 +15,12 @@ import { showForm, showSelect, showText } from '../ui/dialog.ts';
 import { cloneTerminalCommand } from '../git/clone-command.ts';
 import { reportCaught } from './errors.ts';
 import { useMountedRead } from '../shared/use-mounted-read.ts';
-import { saveSettings } from './settings.ts';
+import { saveSettings } from './settings/settings.ts';
 import { hasGitHubRemote } from '../shared/github.ts';
 import { textOf, trimmedTextOf } from '../shared/text.ts';
 import type { BusyFlags, PanelState, RepoNode, Settings } from '../shared/types.ts';
 import type { PanelActionDeps } from './action-deps.ts';
-import type { UserDetails } from './settings-types.ts';
+import type { UserDetails } from './settings/settings-types.ts';
 
 /** 仓库动作的依赖面。 */
 export interface RepoCommandDeps {

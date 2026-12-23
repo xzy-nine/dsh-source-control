@@ -1,7 +1,7 @@
 /**
  * 席位 hook 的回退：面板与差异页共用。
  */
-import type { SessionRetain } from '../panel/repo-preload.ts';
+import type { SessionRetain } from '../panel/repo-tree/repo-preload.ts';
 
 /** 会话列表快照中本插件读取的字段。 */
 export interface SessionsSnapshotLike {

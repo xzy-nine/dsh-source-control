@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeSnapshot } from '../../../src/client/panel/graph-state.ts';
+import { mergeSnapshot } from '../../../src/client/panel/graph/graph-state.ts';
 import { parallel } from '../../harness.mjs';
 
 /** 一个最小可用的面板状态。 */

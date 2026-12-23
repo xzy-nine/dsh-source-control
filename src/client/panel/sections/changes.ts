@@ -10,17 +10,17 @@ import {
 	IconCloseOutlineRegular, IconSparkleRegular, FileTypeIcon, Menu, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { PublishIcon, TranslateIcon } from '../../ui/ref-icons.ts';
-import { ChangeGroup } from '../changes.ts';
+import { ChangeGroup } from '../changes/changes.ts';
 import { REPO_OPERATION_TEXT } from '../../../shared/repo-operation.ts';
 import type { RepoOperation } from '../../../shared/repo-operation.ts';
 import { anyBusy } from '../busy.ts';
-import { commitButtonDisabledOf } from '../submit-state.ts';
+import { commitButtonDisabledOf } from '../commit/submit-state.ts';
 import type { AiStats, BusyFlags, ChangeActions, CollapsedGroups, ConflictAction, ConflictStages, SectionPhase, Settings, WorkingTreeEntry } from '../../shared/types.ts';
-import { ConflictGroup } from '../conflict-group.ts';
+import { ConflictGroup } from '../changes/conflict-group.ts';
 import { indexGroupOf } from '../conflicts.ts';
-import { absolutePathOf } from '../change-tree.ts';
+import { absolutePathOf } from '../changes/change-tree.ts';
 import { useStuckFolders } from '../../shared/use-stuck-folders.ts';
-import type { ChangeMenuDeps } from '../change-menu.ts';
+import type { ChangeMenuDeps } from '../changes/change-menu.ts';
 import { WorkspaceEmpty } from './empty-state.ts';
 import type { SectionEmptyFields } from './empty-state.ts';
 import { refreshButton } from './refresh-button.ts';

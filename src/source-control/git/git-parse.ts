@@ -1094,7 +1094,7 @@ export function parseBranchSync(stdout: string): BranchSync {
  *
  * 哈希为 `*` 的未提交伪提交不在这里插入：它需要工作区条目数，而读取工作区要起一次
  * `git status`，提交图的返回时刻会因此取决于工作区读取。该行由客户端按同一轮的工作区
- * 快照补出，见 `client/panel/commit-diff.ts` 的 `withUncommittedCount`。
+ * 快照补出，见 `client/panel/graph/commit-diff.ts` 的 `withUncommittedCount`。
  *
  * @param records - `git log` 的原始记录，已按 `maxCommits + 1` 取回。
  * @param refs - 引用集合。

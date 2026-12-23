@@ -8,11 +8,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const load = async (...parts) => import(pathToFileURL(join(root, 'src', 'client', ...parts)).href);
-const { changeRowsOf } = await load('panel', 'change-tree.ts');
-const { mergeCommits } = await load('panel', 'commit-diff.ts');
+const { changeRowsOf } = await load('panel', 'changes', 'change-tree.ts');
+const { mergeCommits } = await load('panel', 'graph', 'commit-diff.ts');
 const { labelsOf, titleOf } = await load('graph', 'row-model.ts');
 const { needsTranslationMemo } = await load('panel', 'language.ts');
-const { filterCommitsByRefs } = await load('panel', 'refs.ts');
+const { filterCommitsByRefs } = await load('panel', 'graph', 'refs.ts');
 
 const rounds = Math.max(1, Number.parseInt(process.argv[2] ?? '20', 10));
 

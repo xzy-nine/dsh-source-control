@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {
 	activeWorkspaceOf, chunkPaths, dropWorkspace, getWorkspaceSnapshot, preloadWorkspace, refreshWorkspace, rescanWorkspace,
 	subscribeWorkspace, retryDelayMs, setRetryDelay,
-} from '../../../src/client/panel/repo-preload.ts';
+} from '../../../src/client/panel/repo-tree/repo-preload.ts';
 import { installLegacyClientConnection as installClientConnection } from '../../client-remote.mjs';
 
 /** 一个仓库节点。 */

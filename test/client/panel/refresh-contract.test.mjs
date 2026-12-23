@@ -66,7 +66,7 @@ async function mount(initialDelays = {}, overrides = {}) {
 
 	const React = (await import(pathToFileURL(join(root, 'node_modules/react/index.js')).href)).default;
 	const { createRoot } = await import(pathToFileURL(join(root, 'node_modules/react-dom/client.js')).href);
-	const { useGraphData } = await import(pathToFileURL(join(root, 'src/client/panel/use-graph-data.ts')).href);
+	const { useGraphData } = await import(pathToFileURL(join(root, 'src/client/panel/graph/use-graph-data.ts')).href);
 	const { installLegacyClientConnection: installClientConnection } = await import(pathToFileURL(join(root, 'test/client-remote.mjs')).href);
 	const act = React.unstable_act ?? React.act;
 

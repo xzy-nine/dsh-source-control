@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const { createRefreshScheduler } = await import(pathToFileURL(join(root, 'src', 'client', 'panel', 'refresh-scheduler.ts')).href);
+const { createRefreshScheduler } = await import(pathToFileURL(join(root, 'src', 'client', 'panel', 'graph', 'refresh-scheduler.ts')).href);
 
 test('刷新运行期间收到 scheduleRefresh 时在当前刷新结束后补跑一次', async () => {
 	const originalNow = Date.now;

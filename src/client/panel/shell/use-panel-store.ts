@@ -2,8 +2,8 @@
  * 面板的持久化状态：设置、布局、存储预取与上屏时钟。
  */
 import React from 'react';
-import { loadSettings } from '../settings.ts';
-import { useAiModelCatalog, type AiModelCatalogRead } from '../settings-ai.ts';
+import { loadSettings } from '../settings/settings.ts';
+import { useAiModelCatalog, type AiModelCatalogRead } from '../settings/settings-ai.ts';
 import { migrateLegacyDrafts, primeStorage, storageReady as storagePrimed } from '../../store/storage.ts';
 import { migrateLegacyState } from '../../api/index.ts';
 import { usePanelLayout, useRefreshClock } from '../use-panel-layout.ts';

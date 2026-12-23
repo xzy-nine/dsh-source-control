@@ -28,8 +28,8 @@ import { PluginLogoIcon } from './ui/plugin-icon.ts';
 import {
 	WorkspaceDirtyController,
 	WorkspaceStatusOption,
-} from './panel/workspace-status.ts';
-import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace, type SessionInfo, type SessionRetain } from './panel/repo-preload.ts';
+} from './panel/repo-tree/workspace-status.ts';
+import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace, type SessionInfo, type SessionRetain } from './panel/repo-tree/repo-preload.ts';
 import { installClientLocale, t, useLocaleRevision, type LocaleServiceLike } from './i18n.ts';
 import css from './css/index.module.css';
 import {
@@ -674,8 +674,8 @@ export { __forgeAdapter } from './diff/forge-adapter.tsx';
  */
 export { MergeView, rowsOfAnalysis } from './diff/merge-view.ts';
 /** 变更树的建树与渲染：Node 里的渲染测试要按真实组件挂载，取的就是这两份实现。 */
-export { changeRowsOf, nestedRowsOf } from './panel/change-tree.ts';
-export { changeTreeNodes, changesStyles } from './panel/changes.ts';
+export { changeRowsOf, nestedRowsOf } from './panel/changes/change-tree.ts';
+export { changeTreeNodes, changesStyles } from './panel/changes/changes.ts';
 export { CommitGraph, graphStyles } from './graph/index.ts';
 
 export { HunkLane } from './diff/hunk-bar.ts';

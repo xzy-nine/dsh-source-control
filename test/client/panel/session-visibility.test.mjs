@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeWorkspaceOf, isSessionDisplayed } from '../../../src/client/panel/repo-preload.ts';
+import { activeWorkspaceOf, isSessionDisplayed } from '../../../src/client/panel/repo-tree/repo-preload.ts';
 import { parallel } from '../../harness.mjs';
 
 parallel('会话可见性', (t) => {

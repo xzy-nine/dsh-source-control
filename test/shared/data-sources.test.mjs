@@ -73,7 +73,7 @@ parallel('JSON 数据源形状', (t) => {
 	});
 
 	t.test('变更区菜单元数据每项都有 id、标题与适用目标', () => {
-		const { actions } = readJson('src', 'client', 'panel', 'change-menu-actions.json');
+		const { actions } = readJson('src', 'client', 'panel', 'changes', 'change-menu-actions.json');
 		assert.ok(Array.isArray(actions) && actions.length > 0, 'actions 应为非空数组');
 
 		const targets = ['folder', 'file', 'group'];
@@ -101,7 +101,7 @@ parallel('JSON 数据源形状', (t) => {
 	});
 
 	t.test('变更区菜单名称的占位符只有 count', () => {
-		const { actions } = readJson('src', 'client', 'panel', 'change-menu-actions.json');
+		const { actions } = readJson('src', 'client', 'panel', 'changes', 'change-menu-actions.json');
 		const texts = actions.flatMap((action) => [action.title, ...Object.values(action.titles ?? {})]);
 		for (const text of texts) {
 			if (typeof text !== 'string') continue;

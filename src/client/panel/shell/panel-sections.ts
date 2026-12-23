@@ -5,28 +5,28 @@
  */
 import React from 'react';
 import { PLUGIN_VERSION } from '../../version.ts';
-import { RefFilterDialog } from '../ref-filter-dialog.ts';
+import { RefFilterDialog } from '../graph/ref-filter-dialog.ts';
 import { ChangesSection } from '../sections/changes.ts';
 import { GraphSection } from '../sections/graph.ts';
 import { RepoSection } from '../sections/repo.ts';
-import { SettingsPanel } from '../settings.ts';
-import { providerDisplayNameOf } from '../settings-ai.ts';
+import { SettingsPanel } from '../settings/settings.ts';
+import { providerDisplayNameOf } from '../settings/settings-ai.ts';
 import { CancelDialog, CancelRow } from '../cancel-banner.ts';
-import { DEFAULT_REF_FILTER } from '../refs.ts';
+import { DEFAULT_REF_FILTER } from '../graph/refs.ts';
 import { MotionRoot } from '../../ui/motion.ts';
 import type { ScrollToRowRequest } from '../../graph/use-graph-windowing.ts';
 import type { CancellableEntry } from '../busy.ts';
-import type { RefFilter } from '../refs.ts';
-import type { RepoMenuDeps } from '../repo-menu.ts';
+import type { RefFilter } from '../graph/refs.ts';
+import type { RepoMenuDeps } from '../repo-tree/repo-menu.ts';
 import type { PanelStateAccess } from '../panel-state-access.ts';
-import type { CommitComposer } from '../use-commit-composer.ts';
+import type { CommitComposer } from '../commit/use-commit-composer.ts';
 import type { PanelStore } from './use-panel-store.ts';
 import type { ChangesSectionProps } from '../sections/changes.ts';
 import type { GraphSectionProps } from '../sections/graph.ts';
 import type { RepoSectionProps } from '../sections/repo.ts';
 import type { RemoteSync } from '../use-remote-sync.ts';
 import type { RepoCommands } from '../use-repo-commands.ts';
-import type { WorkspaceEmpty } from '../workspace-empty.ts';
+import type { WorkspaceEmpty } from '../repo-tree/workspace-empty.ts';
 import type {
 	BackgroundFlags, BusyFlags, CommitCacheMaps, ConflictAction, ConflictReport, ConflictStages,
 	DiscardReport, PanelRun, RefItem, RepoNode, RepoOperation, RepoSync, WorkingTreeEntry,

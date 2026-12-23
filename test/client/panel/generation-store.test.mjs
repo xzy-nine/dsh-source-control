@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 import {
 	appendGeneration, beginGeneration, clearGeneration, endGeneration, generationStateOf,
 	noteGenerationStats, resetGenerationsForTests, subscribeGeneration, takeGenerationText, warnGeneration,
-} from '../../../src/client/panel/generation-store.ts';
-import { canLandGeneration } from '../../../src/client/panel/generation-landing.ts';
+} from '../../../src/client/panel/commit/generation-store.ts';
+import { canLandGeneration } from '../../../src/client/panel/commit/generation-landing.ts';
 import { parallel } from '../../harness.mjs';
 
 /** 每个用例前后清空登记，避免互相看见对方的仓库键。 */

@@ -5,7 +5,7 @@
  * 别的分支的提交），加载到之后再滚动。这里覆盖两步的分界与目标自身的取法。
  */
 import assert from 'node:assert/strict';
-import { headTargetOf, jumpStepOf } from '../../../src/client/panel/graph-target.ts';
+import { headTargetOf, jumpStepOf } from '../../../src/client/panel/graph/graph-target.ts';
 import { parallel } from '../../harness.mjs';
 
 /** 造一条提交。 */

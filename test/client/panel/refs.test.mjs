@@ -8,7 +8,7 @@ import { parallel } from '../../harness.mjs';
 import {
 	autoRefNames, checkedRefIds, DEFAULT_REF_FILTER, filterBranchesOf, filterKeyOf, filterSummaryOf, legacyFilterOf,
 	readStoredFilter, refIdOf, refNameOf, revalidatedFilter, writeStoredFilter, REF_FILTER_TEXT,
-} from '../../../src/client/panel/refs.ts';
+} from '../../../src/client/panel/graph/refs.ts';
 
 /** 造一个引用项。 */
 const ref = (id, name, type) => ({ id, name, hash: 'h-' + name, type, kind: '' });

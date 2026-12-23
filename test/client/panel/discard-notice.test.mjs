@@ -5,7 +5,7 @@
  * 「提示里带上了子模块路径」，不是提示措辞。
  */
 import assert from 'node:assert/strict';
-import { DISCARD_TEXT, discardNoticeOf } from '../../../src/client/panel/discard-notice.ts';
+import { DISCARD_TEXT, discardNoticeOf } from '../../../src/client/panel/changes/discard-notice.ts';
 import { parallel } from '../../harness.mjs';
 
 /** 造一份丢弃结局。 */

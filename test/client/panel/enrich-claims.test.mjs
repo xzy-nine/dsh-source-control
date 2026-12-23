@@ -8,8 +8,8 @@
  * 走的是同一个函数，因此这里的断言覆盖真实路径，而不是复刻一份等价逻辑。
  */
 import assert from 'node:assert/strict';
-import { createEnrichClaims, ENRICH_FAILURE_LIMIT } from '../../../src/client/panel/enrich-claims.ts';
-import { runEnrichBatch } from '../../../src/client/panel/enrich-run.ts';
+import { createEnrichClaims, ENRICH_FAILURE_LIMIT } from '../../../src/client/panel/repo-tree/enrich-claims.ts';
+import { runEnrichBatch } from '../../../src/client/panel/repo-tree/enrich-run.ts';
 import { parallel } from '../../harness.mjs';
 
 

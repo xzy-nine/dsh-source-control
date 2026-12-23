@@ -8,7 +8,7 @@ import { parallel } from '../../harness.mjs';
 import {
 	backgroundFlagsOf, beginBackground, endBackground, refreshNoticeOf, refreshNoticeSince, refreshTextOf,
 	REFRESH_TEXT,
-} from '../../../src/client/panel/refresh-status.ts';
+} from '../../../src/client/panel/graph/refresh-status.ts';
 
 /**
  * 按文案表拼出期望值。

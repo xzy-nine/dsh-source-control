@@ -2,7 +2,7 @@
  * 后台刷新完成后的轻量告知：只在条目数或已加载提交数变化时给一次。
  */
 import React from 'react';
-import { refreshNoticeSince, type RefreshBaseline } from '../refresh-status.ts';
+import { refreshNoticeSince, type RefreshBaseline } from '../graph/refresh-status.ts';
 import { showToast } from '../toast.ts';
 
 /** 告知所需的面板快照。 */

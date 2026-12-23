@@ -5,7 +5,7 @@
  */
 import { parallel } from '../../harness.mjs';
 import assert from 'node:assert/strict';
-import { workspaceEmptyOf } from '../../../src/client/panel/workspace-empty.ts';
+import { workspaceEmptyOf } from '../../../src/client/panel/repo-tree/workspace-empty.ts';
 
 /** 造一个节点。 */
 function node(kind, available, path = '/ws/sub') {

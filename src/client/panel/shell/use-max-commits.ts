@@ -2,7 +2,7 @@
  * 已加载提交数上限的状态：切换仓库时回到该仓库上次的值。
  */
 import React from 'react';
-import { rememberedMaxCommits } from '../use-graph-data.ts';
+import { rememberedMaxCommits } from '../graph/use-graph-data.ts';
 
 /** 初始加载的提交数；切换仓库时回到该值。 */
 export const INITIAL_MAX_COMMITS = 200;

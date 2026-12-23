@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
 import {
 	commitButtonDisabledOf, canSubmitOf, divergedOf, primaryActionOf,
-} from '../../../src/client/panel/submit-state.ts';
+} from '../../../src/client/panel/commit/submit-state.ts';
 
 /** 主按钮判据的缺省输入：干净工作区、无领先落后、已发布、未修补、无合并。 */
 const PRIMARY_BASE = {

@@ -8,7 +8,7 @@ import { parallel } from '../../harness.mjs';
 import {
 	commitsEqual, commitsListEqual, entriesEqual, mergeCommits, mergeEntries,
 	remotesListEqual, uncommittedParentOf, withUncommittedCount,
-} from '../../../src/client/panel/commit-diff.ts';
+} from '../../../src/client/panel/graph/commit-diff.ts';
 
 /** 构造一条带全部比对字段的提交。 */
 const commit = (overrides = {}) => ({
