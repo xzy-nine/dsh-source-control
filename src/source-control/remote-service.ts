@@ -5,7 +5,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import type { AiCommitDeps } from './ai-deps.js';
+import type { AiCommitDeps } from './ai/ai-deps.js';
 import { collectAiModels, generateAiCommit, handleApi } from './routes.js';
 import type * as RemoteTypes from '../remote-types.js';
 

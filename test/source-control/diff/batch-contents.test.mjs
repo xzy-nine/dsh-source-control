@@ -12,7 +12,7 @@ import { makeRepo } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库 */
 
-const { batchContents, contentsAt } = await importHostModule('source-control/conflict-ops.js');
+const { batchContents, contentsAt } = await importHostModule('source-control/diff/conflict-ops.js');
 
 test('含换行的查询不进成批输入，其余条目照常取回', async () => {
 	/*

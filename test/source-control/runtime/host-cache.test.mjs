@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { importHostModule } from '../../lib-import.mjs';
 import { parallel } from '../../harness.mjs';
 
-const cache = await importHostModule('source-control/host-cache.js');
+const cache = await importHostModule('source-control/git/host-cache.js');
 
 /** 一组默认的提交图取数参数。偏移不参与缓存键，因此不出现在参数里。 */
 function graphParams(overrides = {}) {

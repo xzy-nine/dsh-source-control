@@ -5,9 +5,9 @@
  * `exec/operations.ts`，命令形态判定在 `exec/commands.ts`，子进程环境在 `exec/environment.ts`。
  * 上层的工作区操作与子模块操作共用这里的 {@link runGit}。
  */
-import { cancellableKeys, terminateAllChildren, terminateCancellable } from './host-runtime.js';
+import { cancellableKeys, terminateAllChildren, terminateCancellable } from './runtime/host-runtime.js';
 import type { DebugOperation } from '../shared/debug-info.js';
-import type { LimiterStats } from './limiter.js';
+import type { LimiterStats } from './runtime/limiter.js';
 import { gitEnvironmentIn } from './exec/environment.js';
 import { createGitRuntimeState } from './exec/state.js';
 import type { GitOptions, GitResult, GitRuntimeState, WriteSurface } from './exec/state.js';

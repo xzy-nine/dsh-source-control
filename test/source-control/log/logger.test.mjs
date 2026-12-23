@@ -20,7 +20,7 @@ test.after(async () => {
 	 * 删目录前先重置日志状态：日志模块在进程退出时会 flush，而 flush 会按记录的文件路径
 	 * 重建目录——顺序反过来会把刚删掉的目录又建出来。
 	 */
-	const module = await import('../../../lib/src/source-control/logger.js');
+	const module = await import('../../../lib/src/source-control/log/logger.js');
 	module.resetLogStateForTests();
 	for (const home of homes) rmSync(home, { recursive: true, force: true });
 	if (ISOLATED_HOME === undefined) delete process.env.DSH_SOURCE_CONTROL_HOME;
@@ -39,7 +39,7 @@ async function freshLogger() {
 	const home = tempPath('dsh-log-');
 	homes.push(home);
 	process.env.DSH_SOURCE_CONTROL_HOME = home;
-	const module = await import('../../../lib/src/source-control/logger.js');
+	const module = await import('../../../lib/src/source-control/log/logger.js');
 	module.resetLogStateForTests();
 	module.initLog();
 	return { home, module };
@@ -99,7 +99,7 @@ test('清理会删除超出保留期的日文件夹', async () => {
 
 test('写满字符上限时另起一份文件，记录一条不丢', async () => {
 	const { module } = await freshLogger();
-	const { LOG_FILE_CHAR_LIMIT } = await import('../../../lib/src/source-control/log-retention.js');
+	const { LOG_FILE_CHAR_LIMIT } = await import('../../../lib/src/source-control/log/log-retention.js');
 	const first = module.currentLogFile();
 	// 每行 100 字符，写到越限为止：分片后 currentLogFile 必须换人。
 	const payload = 'y'.repeat(90);
@@ -181,7 +181,7 @@ test('无效时间戳回退当前时间，长消息分片仍然结束', async ()
 
 test('复用已有文件时读取字符数，分片跳过已占用文件名', async () => {
 	const { home, module } = await freshLogger();
-	const { dayFolderName, logFileName } = await import('../../../lib/src/source-control/log-retention.js');
+	const { dayFolderName, logFileName } = await import('../../../lib/src/source-control/log/log-retention.js');
 	const when = new Date(2026, 11, 14, 12, 0, 0);
 	const dir = join(home, 'logs', dayFolderName(when));
 	mkdirSync(dir, { recursive: true });
@@ -204,7 +204,7 @@ test('复用已有文件时读取字符数，分片跳过已占用文件名', as
 
 test('同秒已有文件余量不足时另选未占用文件名', async () => {
 	const { home, module } = await freshLogger();
-	const { dayFolderName, logFileName } = await import('../../../lib/src/source-control/log-retention.js');
+	const { dayFolderName, logFileName } = await import('../../../lib/src/source-control/log/log-retention.js');
 	const when = new Date(2026, 11, 15, 8, 0, 0);
 	const dir = join(home, 'logs', dayFolderName(when));
 	mkdirSync(dir, { recursive: true });

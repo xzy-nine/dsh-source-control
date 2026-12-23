@@ -13,7 +13,7 @@ import { makeRouteCaller } from '../../helpers/route-caller.mjs';
 import { makeRepo } from '../../helpers/repo-maker.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const hostRuntimePath = join(root, 'lib', 'src', 'source-control', 'host-runtime.js');
+const hostRuntimePath = join(root, 'lib', 'src', 'source-control', 'runtime', 'host-runtime.js');
 
 /* 本文件替换宿主能力面（进程级单例）并依赖 setup.mjs 装好的那套，用例串行执行 */
 

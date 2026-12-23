@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { importHostModule } from '../../lib-import.mjs';
 import { parallel } from '../../harness.mjs';
 
-const mod = await importHostModule('source-control/ignore-rules.js');
+const mod = await importHostModule('source-control/git/ignore-rules.js');
 const {
 	appendIgnoreRule, hasIgnoreRule, ignoreEntriesOf, ignoreRuleOf, isIgnorableTarget, normalizeIgnoreTarget,
 } = mod;

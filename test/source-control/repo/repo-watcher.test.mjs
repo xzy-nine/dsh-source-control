@@ -26,7 +26,7 @@ const {
 const { nextToolScanDelay } = await importHostModule('source-control/watch/backoff.js');
 const {
 	registerRepositories, registerWorkspace, repositoryOwningPath, setActiveWorkspaces,
-} = await importHostModule('source-control/repo-watch-registry.js');
+} = await importHostModule('source-control/repo/repo-watch-registry.js');
 
 /**
  * 等条件成立。
@@ -595,7 +595,7 @@ serial('扫描判定的内容变化会作废该仓库的宿主缓存', async () 
 		registerWorkspace(root);
 		const { registerGgRoutes } = await importHostModule('source-control/routes.js');
 		disposers.push(...registerGgRoutes(fakeConnection().connection));
-		const cache = await importHostModule('source-control/host-cache.js');
+		const cache = await importHostModule('source-control/git/host-cache.js');
 		const params = {
 			head: 'aaa', maxCommits: 100, ordering: 'topo', showTags: true, showRemoteBranches: true,
 			showStashes: true, onlyFollowFirstParent: false, includeCommitsMentionedByReflogs: false,

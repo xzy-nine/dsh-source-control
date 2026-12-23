@@ -1,6 +1,6 @@
 /** 文本日志的 logcat 行格式：时间戳与多行消息的逐行时间戳。 */
 import assert from 'node:assert/strict';
-import { formatLogLines, formatLogSegments, formatLogTimestamp, splitToWidth } from '../../../lib/src/source-control/log-format.js';
+import { formatLogLines, formatLogSegments, formatLogTimestamp, splitToWidth } from '../../../lib/src/source-control/log/log-format.js';
 import { parallel } from '../../harness.mjs';
 
 /** logcat threadtime 的一行：`MM-DD HH:MM:SS.mmm  PID  TID LEVEL TAG: message`。 */

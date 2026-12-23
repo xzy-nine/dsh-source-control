@@ -15,7 +15,7 @@ import { tempPath } from '../../harness.mjs';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
+const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo', 'repo-discovery.js');
 
 /** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];

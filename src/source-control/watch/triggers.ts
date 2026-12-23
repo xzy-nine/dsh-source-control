@@ -1,12 +1,12 @@
 /**
  * 工具调用、文件写入与会话空闲三个触发源的排程。
  */
-import { logInfo } from '../logger.js';
-import { nodeId } from '../repo-node.js';
+import { logInfo } from '../log/logger.js';
+import { nodeId } from '../repo/repo-node.js';
 import {
 	clearRegistry, isWorkspaceActive, registeredRepositories, registeredWorkspaces,
 	repositoryCount, workspaceCount,
-} from '../repo-watch-registry.js';
+} from '../repo/repo-watch-registry.js';
 import type { DebugWorkspace } from '../../shared/debug-info.js';
 import { nextToolScanDelay } from './backoff.js';
 import type { WatcherState, WorkspaceScanner } from './state.js';

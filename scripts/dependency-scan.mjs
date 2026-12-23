@@ -19,9 +19,9 @@ export const DEPENDENCY_RULES = [
 	{ name: 'graph-not-to-panel', severity: 'error', from: { path: '^src/client/graph/' }, to: { path: '^src/client/panel/' } },
 	{ name: 'api-not-to-panel', severity: 'error', from: { path: '^src/client/api/' }, to: { path: '^src/client/panel/' } },
 	{ name: 'shared-not-to-i18n', severity: 'error', from: { path: '^src/client/shared/' }, to: { path: '^src/client/i18n\\.ts$' } },
-	{ name: 'source-control-not-to-api', severity: 'error', from: { path: '^src/source-control/(?!routes\\.ts$)[^/]+\\.ts$' }, to: { path: '^src/source-control/api/' } },
+	{ name: 'source-control-not-to-api', severity: 'error', from: { path: '^src/source-control/(?!routes\\.ts$|routes/|api/)' }, to: { path: '^src/source-control/api/' } },
 	{ name: 'source-control-not-to-entry', severity: 'error', from: { path: '^src/source-control/' }, to: { path: '^src/index\\.ts$' } },
-	{ name: 'watcher-not-to-discovery', severity: 'error', from: { path: '^src/source-control/repo-watcher\\.ts$' }, to: { path: '^src/source-control/repo-discovery\\.ts$' } },
+	{ name: 'watcher-not-to-discovery', severity: 'error', from: { path: '^src/source-control/(repo-watcher\\.ts$|watch/)' }, to: { path: '^src/source-control/repo/repo-discovery\\.ts$' } },
 ];
 
 /** 仓库内扫描的默认参数。 */

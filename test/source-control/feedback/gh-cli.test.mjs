@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { importHostModule } from '../../lib-import.mjs';
 import { parallel } from '../../harness.mjs';
 
-const { classifyGhFailure } = await importHostModule('source-control/gh-cli.js');
+const { classifyGhFailure } = await importHostModule('source-control/feedback/gh-cli.js');
 
 /** 构造一次 gh 调用结果。 */
 function result(code, stderr, stdout = '') {

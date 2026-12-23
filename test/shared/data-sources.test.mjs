@@ -1,7 +1,7 @@
 /**
  * JSON 数据源的形状校验：右键菜单元数据与 AI 提交提示词。
  *
- * 两个数据源都由手写薄层直接读入（见 panel/menu-actions.ts、source-control/ai-commit-prompts.ts），
+ * 两个数据源都由手写薄层直接读入（见 panel/menu-actions.ts、source-control/ai/ai-commit-prompts.ts），
  * 缺键、空值、占位符写错在类型层看不出来，因此在这里挡住。
  */
 import assert from 'node:assert/strict';
@@ -61,7 +61,7 @@ parallel('JSON 数据源形状', (t) => {
 	});
 
 	t.test('AI 提交提示词四段齐全且占位符可用', () => {
-		const prompts = readJson('src', 'source-control', 'ai-commit-prompts.json');
+		const prompts = readJson('src', 'source-control', 'ai', 'ai-commit-prompts.json');
 		for (const key of ['system', 'language', 'request', 'requestAmend']) {
 			assert.ok(typeof prompts[key] === 'string' && prompts[key].trim() !== '', `提示词 ${key} 应为非空字符串`);
 		}

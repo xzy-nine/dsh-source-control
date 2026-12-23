@@ -2,20 +2,20 @@
  * 命令分派：并发合并、仓库判定缓存与各命令域的依次尝试。
  */
 import { errorText } from '../../shared/error-text.js';
-import { logError } from '../logger.js';
-import { createRefreshScope, runInRefreshScope, type RefreshScope } from '../refresh-scope.js';
+import { logError } from '../log/logger.js';
+import { createRefreshScope, runInRefreshScope, type RefreshScope } from '../runtime/refresh-scope.js';
 import { recordCommandCost } from '../api/cost.js';
 import { badRequestPayload, coalesceKeyOf } from '../api/http.js';
 import { COALESCE_TIMEOUT_MS, waitCoalesced } from '../api/coalesce.js';
 import type { ApiContext } from '../api/context.js';
-import type { AiCommitDeps } from '../ai-deps.js';
+import type { AiCommitDeps } from '../ai/ai-deps.js';
 import { handleWorkspaceCommand } from '../api/workspace.js';
 import { handleStateCommand } from '../api/state.js';
 import { handleRepoCommand } from '../api/repos.js';
 import { handleGraphCommand } from '../api/graph.js';
 import { handleHistoryCommand } from '../api/history.js';
 import { handleMiscCommand } from '../api/misc.js';
-import { isRepoRoot } from '../worktree-branches.js';
+import { isRepoRoot } from '../git/worktree-branches.js';
 import { currentRoutesState } from './state.js';
 
 /**

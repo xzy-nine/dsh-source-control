@@ -1,13 +1,13 @@
 /**
  * AI 提交信息：模型能力探测、模型目录与流式生成。
  */
-import { AI_COMMIT_PROMPTS, fillPrompt } from '../ai-commit-prompts.js';
+import { AI_COMMIT_PROMPTS, fillPrompt } from '../ai/ai-commit-prompts.js';
 import { errorText } from '../../shared/error-text.js';
-import { logError, logInfo, logWarn } from '../logger.js';
-import { collectDiff } from '../commit-diff.js';
-import { buildCommitRequest, droppedNotice } from '../ai-commit-request.js';
+import { logError, logInfo, logWarn } from '../log/logger.js';
+import { collectDiff } from '../ai/commit-diff.js';
+import { buildCommitRequest, droppedNotice } from '../ai/ai-commit-request.js';
 import type { AiCommitFrame, AiCommitGenerateRequest, AiModelsResult } from '../../remote-types.js';
-import type { AiCommitDeps } from '../ai-deps.js';
+import type { AiCommitDeps } from '../ai/ai-deps.js';
 
 /**
  * 语言提示词：告知模型用哪种语言写提交信息。

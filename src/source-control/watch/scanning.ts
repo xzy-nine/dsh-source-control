@@ -3,14 +3,14 @@
  */
 import { join } from 'node:path';
 import { errorText } from '../../shared/error-text.js';
-import { logDebug } from '../logger.js';
-import { nodeId } from '../repo-node.js';
-import { listDirAt, statAt } from '../host-runtime.js';
-import { repoLayout } from '../repo-facts.js';
+import { logDebug } from '../log/logger.js';
+import { nodeId } from '../repo/repo-node.js';
+import { listDirAt, statAt } from '../runtime/host-runtime.js';
+import { repoLayout } from '../git/repo-facts.js';
 import { repoPathsOf } from '../../shared/repo-node.js';
 import {
 	isWorkspaceActive, registeredRepositories, registeredWorkspaces, repositoryOwningPath,
-} from '../repo-watch-registry.js';
+} from '../repo/repo-watch-registry.js';
 import type { ToolScanOutcome, WatcherState } from './state.js';
 import { dispatch, notifyIfMarked } from './notify.js';
 

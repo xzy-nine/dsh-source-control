@@ -1,6 +1,6 @@
 # dsh-source-control 逻辑与测试架构审查
 
-**总体判断**：分层骨架是清楚的——纯解析层（[git-parse.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/git-parse.ts>)）、纯计算模块、[shared/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/>) 共享层、[invalidate.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/invalidate.ts>) 单一缓存作废入口都设计得不错。实现层仍存在若干薄封装。测试数量大、真实 git 契约测试质量高。
+**总体判断**：分层骨架是清楚的——纯解析层（[git-parse.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/git/git-parse.ts>)）、纯计算模块、[shared/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/>) 共享层、[invalidate.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/repo/invalidate.ts>) 单一缓存作废入口都设计得不错。实现层仍存在若干薄封装。测试数量大、真实 git 契约测试质量高。
 
 ---
 
@@ -10,24 +10,17 @@
 
 - [client/api/tags.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/tags.ts>)、[branches.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/api/branches.ts>) 等大多数函数只是把入参转成命令载荷交给 `callApi` 的单行转发。作为类型化 RPC 门面有可读性价值，但各命令域文件里大量同形函数可表驱动或由类型生成，当前手工维护成本高。
 
-**刻意保留、不应算作薄封装的**：[error-text.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/error-text.ts>)（统一错误文本提取）、[ai-deps.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/ai-deps.ts>)（依赖倒置接口）、[api/context.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/api/context.ts>)（处理器上下文契约）都是有真实边界的接口模块。
+**刻意保留、不应算作薄封装的**：[error-text.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/shared/error-text.ts>)（统一错误文本提取）、[ai-deps.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/ai/ai-deps.ts>)（依赖倒置接口）、[api/context.ts](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/api/context.ts>)（处理器上下文契约）都是有真实边界的接口模块。
 
 ---
 
 ## 是否存在分包不合理
 
-**宿主侧 [src/source-control/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/>)：几十个文件平铺在一个目录，混合了至少 8 个不同领域**
+**宿主侧 [src/source-control/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/source-control/>)：顶层只保留五个入口门面，其余实现已按领域分目录**
 
-- git 执行/查询/操作（`git-exec`、`git-query`、`git-actions`、`git-parse`、`status-parse`、`worktree-*`）
-- 仓库发现与监视（`repo-discovery*`、`repo-enrich`、`repo-node`、`repo-facts`、`repo-sync`、`repo-watcher`、`repo-watch-registry`）
-- 日志（`logger`、`log-bridge`、`log-format`、`log-retention`、`log-redact`）
-- 插件状态持久化（`state-store`、`dsh-home`、`dsh-session-cwd`）
-- 反馈与 GitHub 集成（`feedback*`、`gh-cli`、`ssh-status`）
-- AI 提交信息（`ai-commit-*`、`commit-diff`、`ai-deps`）
-- 冲突/合并/补丁（`conflict-ops`、`merge-ops`、`hunk-ops`、`diff-hunks`）
-- 基础设施（`host-runtime`、`host-cache`、`limiter`、`invalidate`、`unsafe-repos`、`safe-directory`、`hooks`）
-
-除 `exec/`、`watch/`、`state/` 与 `routes/` 外，`git/`、`repo/`、`log/`、`feedback/`、`ai/`、`diff/`、`runtime/` 等领域仍只靠文件名前缀区分。依赖方向由门禁约束（见[构建与测试](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/Docs/实现/构建与测试.md>)「依赖方向门禁」），目录内仍可任意互相导入。
+- 顶层：`git-exec.ts`（执行层运行期与对外接口）、`routes.ts`（路由与事件流入门）、`state-store.ts`（持久化入口导出）、`repo-watcher.ts`（监视默认状态与对外接口）、`remote-service.ts`（Typert Remote 服务）。
+- 子目录：`git/`、`repo/`、`log/`、`state/`、`feedback/`、`ai/`、`diff/`、`runtime/`、`exec/`、`watch/`、`api/`、`routes/`。
+- 依赖方向由门禁约束（[构建与测试](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/Docs/实现/构建与测试.md>)「依赖方向门禁」）；`source-control-not-to-api` 排除 `routes/`、`routes.ts` 与 `api/` 自身，`watcher-not-to-discovery` 覆盖 `repo-watcher.ts` 与 `watch/`，目标收窄到 `repo/repo-discovery.ts`。
 
 **客户端 [src/client/panel/](<E:/GitHubCode/02DSH/dshPlugins/dsh-source-control/src/client/panel/>)：几十个文件平铺，职责混杂**
 

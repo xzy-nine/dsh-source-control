@@ -14,7 +14,7 @@ const {
 	closeRepositoryWatchers, noteSessionIdleSoon, noteToolActivity,
 	setRepositoryScanForTest, setSessionIdleDelayForTest, setSessionWorkIdleForTest, setToolScanThrottleForTest,
 } = await importHostModule('source-control/repo-watcher.js');
-const { registerWorkspace } = await importHostModule('source-control/repo-watch-registry.js');
+const { registerWorkspace } = await importHostModule('source-control/repo/repo-watch-registry.js');
 
 /** 回合静默时长（毫秒）。 */
 const IDLE_MS = 30;

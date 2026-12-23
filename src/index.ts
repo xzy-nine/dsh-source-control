@@ -10,14 +10,14 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { errorText } from './shared/error-text.js';
 import { asToolEvents, registerGgRoutes, type GgRouteContext } from './source-control/routes.js';
-import { discoverWorkspace, primeCachedWorkspaces } from './source-control/repo-discovery.js';
+import { discoverWorkspace, primeCachedWorkspaces } from './source-control/repo/repo-discovery.js';
 import { createWatcherState, setDefaultWatcher, setRepositoryScan } from './source-control/repo-watcher.js';
 import { closeStateStore, openStateStore, pruneWorkspaces } from './source-control/state-store.js';
-import { installHostCapabilities, resetHostCapabilities, setHostRuntimePolicy, type FsLike, type SubprocessLike } from './source-control/host-runtime.js';
+import { installHostCapabilities, resetHostCapabilities, setHostRuntimePolicy, type FsLike, type SubprocessLike } from './source-control/runtime/host-runtime.js';
 import { createGitRuntime, killRunningGit, setDefaultGitRuntime } from './source-control/git-exec.js';
-import { installLogBridge } from './source-control/log-bridge.js';
-import { createLogger, setDefaultLogger } from './source-control/logger.js';
-import { Config, DEFAULT_CONFIG, type SourceControlConfig } from './source-control/config.js';
+import { installLogBridge } from './source-control/log/log-bridge.js';
+import { createLogger, setDefaultLogger } from './source-control/log/logger.js';
+import { Config, DEFAULT_CONFIG, type SourceControlConfig } from './source-control/runtime/config.js';
 import { SourceControlRemote } from './source-control/remote-service.js';
 export { SourceControlRemote };
 export type * from './remote-types.js';
@@ -43,7 +43,7 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	setDefaultGitRuntime(git);
 	const watcher = createWatcherState();
 	setDefaultWatcher(watcher);
-	// 文本日志：每次启动一个文件，目录与清理判据见 source-control/logger.ts。
+	// 文本日志：每次启动一个文件，目录与清理判据见 source-control/log/logger.ts。
 	try {
 		logger.initLog({
 			level: resolved.logLevel,

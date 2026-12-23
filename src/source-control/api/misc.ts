@@ -4,28 +4,28 @@
  */
 import {
 	cleanUntrackedFiles, resetFileToRevision, setConfigValue, unsetConfigValue,
-} from '../git-actions.js';
-import { ghAccount, ghCreatePullRequest, ghCreateRepo, ghOwners, ghRepoInfo } from '../gh-cli.js';
+} from '../git/git-actions.js';
+import { ghAccount, ghCreatePullRequest, ghCreateRepo, ghOwners, ghRepoInfo } from '../feedback/gh-cli.js';
 import { cancelGitOperation, gitOrThrow, runGit } from '../git-exec.js';
-import { getConfig, getRepoInfo } from '../git-query.js';
-import { parseUnifiedDiffHunks } from '../diff-hunks.js';
-import type { DiffHunkText } from '../diff-hunks.js';
-import { batchContents, conflictDiffOf, conflictSourcesOf, conflictStagesOf, conflictTextsOf, CONFLICT_ACTIONS, parentCountOf, resolveConflicts, worktreeText } from '../conflict-ops.js';
+import { getConfig, getRepoInfo } from '../git/git-query.js';
+import { parseUnifiedDiffHunks } from '../diff/diff-hunks.js';
+import type { DiffHunkText } from '../diff/diff-hunks.js';
+import { batchContents, conflictDiffOf, conflictSourcesOf, conflictStagesOf, conflictTextsOf, CONFLICT_ACTIONS, parentCountOf, resolveConflicts, worktreeText } from '../diff/conflict-ops.js';
 import { conflictKindOfPair } from '../../shared/conflict-kind.js';
-import type { ConflictAction, ConflictStages } from '../conflict-ops.js';
+import type { ConflictAction, ConflictStages } from '../diff/conflict-ops.js';
 import type { ConflictKind } from '../../shared/conflict-kind.js';
-import { applyHunks, hunkListOf } from '../hunk-ops.js';
-import { applyMergeChoices, mergeContentsOf, readWorktreeText } from '../merge-ops.js';
+import { applyHunks, hunkListOf } from '../diff/hunk-ops.js';
+import { applyMergeChoices, mergeContentsOf, readWorktreeText } from '../diff/merge-ops.js';
 import { analyzeMerge } from '../../shared/merge-ranges.js';
 import type { MergeChoice } from '../../shared/merge-ranges.js';
-import { invalidateAllCaches } from '../invalidate.js';
-import { addSafeDirectory } from '../safe-directory.js';
-import { clearUnsafeRepositories } from '../unsafe-repos.js';
-import { submitFeedback } from '../feedback.js';
-import { debugSnapshot } from '../debug-info.js';
-import { currentLogFile, log, logDebug, logError, logInfo, logRoot, recentLogFiles } from '../logger.js';
-import { sshStatus } from '../ssh-status.js';
-import type { LogLevel } from '../logger.js';
+import { invalidateAllCaches } from '../repo/invalidate.js';
+import { addSafeDirectory } from '../git/safe-directory.js';
+import { clearUnsafeRepositories } from '../git/unsafe-repos.js';
+import { submitFeedback } from '../feedback/feedback.js';
+import { debugSnapshot } from './debug-info.js';
+import { currentLogFile, log, logDebug, logError, logInfo, logRoot, recentLogFiles } from '../log/logger.js';
+import { sshStatus } from '../feedback/ssh-status.js';
+import type { LogLevel } from '../log/logger.js';
 import { errorText } from '../../shared/error-text.js';
 import type { ApiContext } from './context.js';
 

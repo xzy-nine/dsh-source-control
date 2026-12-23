@@ -21,7 +21,7 @@ let uninstall = null;
 test.after(async () => {
 	uninstall?.();
 	uninstall = null;
-	const module = await import('../../../lib/src/source-control/logger.js');
+	const module = await import('../../../lib/src/source-control/log/logger.js');
 	module.resetLogStateForTests();
 	for (const home of homes) rmSync(home, { recursive: true, force: true });
 	if (ISOLATED_HOME === undefined) delete process.env.DSH_SOURCE_CONTROL_HOME;
@@ -59,7 +59,7 @@ async function freshLogger() {
 	const home = tempPath('dsh-log-bridge-');
 	homes.push(home);
 	process.env.DSH_SOURCE_CONTROL_HOME = home;
-	const module = await import('../../../lib/src/source-control/logger.js');
+	const module = await import('../../../lib/src/source-control/log/logger.js');
 	module.resetLogStateForTests();
 	module.initLog();
 	return module;
@@ -67,7 +67,7 @@ async function freshLogger() {
 
 test('安装日志桥后记录进入统一通道，并仍写进本插件文件且只写一份', async () => {
 	const module = await freshLogger();
-	const { installLogBridge } = await import('../../../lib/src/source-control/log-bridge.js');
+	const { installLogBridge } = await import('../../../lib/src/source-control/log/log-bridge.js');
 	const host = fakeLoggerHost();
 	uninstall = installLogBridge(host.ctx, module.writeRecord);
 	module.logInfo('panel', 'bridged line');
@@ -86,7 +86,7 @@ test('安装日志桥后记录进入统一通道，并仍写进本插件文件�
 
 test('exporter 只写本插件 logger 的记录', async () => {
 	const module = await freshLogger();
-	const { installLogBridge } = await import('../../../lib/src/source-control/log-bridge.js');
+	const { installLogBridge } = await import('../../../lib/src/source-control/log/log-bridge.js');
 	const host = fakeLoggerHost();
 	uninstall = installLogBridge(host.ctx, module.writeRecord);
 	// 别的插件用自己的 logger 名写日志：不应进本插件的日志文件。
@@ -104,7 +104,7 @@ test('exporter 只写本插件 logger 的记录', async () => {
 
 test('通道抛错时记录仍落盘', async () => {
 	const module = await freshLogger();
-	const { installLogBridge } = await import('../../../lib/src/source-control/log-bridge.js');
+	const { installLogBridge } = await import('../../../lib/src/source-control/log/log-bridge.js');
 	const host = fakeLoggerHost();
 	uninstall = installLogBridge(host.ctx, module.writeRecord);
 	// 让统一通道在导出期间抛错：落盘不能因此丢失。
@@ -119,7 +119,7 @@ test('通道抛错时记录仍落盘', async () => {
 
 test('文件导出之后的其它 exporter 抛错时不再补写第二份', async () => {
 	const module = await freshLogger();
-	const { installLogBridge } = await import('../../../lib/src/source-control/log-bridge.js');
+	const { installLogBridge } = await import('../../../lib/src/source-control/log/log-bridge.js');
 	const host = fakeLoggerHost();
 	uninstall = installLogBridge(host.ctx, module.writeRecord);
 	// 文件 exporter 已写出该记录，其后的 exporter 抛错：记录不能再经直写路径落第二份。
@@ -135,7 +135,7 @@ test('文件导出之后的其它 exporter 抛错时不再补写第二份', asyn
 
 test('卸载后恢复直写，不再进统一通道', async () => {
 	const module = await freshLogger();
-	const { installLogBridge } = await import('../../../lib/src/source-control/log-bridge.js');
+	const { installLogBridge } = await import('../../../lib/src/source-control/log/log-bridge.js');
 	const host = fakeLoggerHost();
 	const stop = installLogBridge(host.ctx, module.writeRecord);
 	stop();

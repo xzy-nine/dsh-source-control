@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { importHostModule } from '../../lib-import.mjs';
 import { parallel } from '../../harness.mjs';
 
-const { buildCommitRequest, droppedNotice, DROPPED_LIST_MAX } = await importHostModule('source-control/ai-commit-request.js');
-const { AI_COMMIT_PROMPTS, fillPrompt } = await importHostModule('source-control/ai-commit-prompts.js');
+const { buildCommitRequest, droppedNotice, DROPPED_LIST_MAX } = await importHostModule('source-control/ai/ai-commit-request.js');
+const { AI_COMMIT_PROMPTS, fillPrompt } = await importHostModule('source-control/ai/ai-commit-prompts.js');
 
 /** 一份只有 diff 的收集结果。 */
 const base = { diff: 'diff --git a/a.ts b/a.ts\n+1\n', binary: [], merged: [], dropped: [] };

@@ -84,7 +84,7 @@ function makeUninitializedSubmodule() {
 }
 
 test('isRepoRoot：只认路径自身，未检出的子模块目录不是仓库根', async () => {
-	const { isRepoRoot } = await import(libPath('worktree-branches.js'));
+	const { isRepoRoot } = await import(libPath('git/worktree-branches.js'));
 	const { parent, sub } = makeUninitializedSubmodule();
 	assert.equal(await isRepoRoot(parent), true, '父仓库是仓库根');
 	assert.equal(await isRepoRoot(sub), false, '未检出的子模块目录自身没有 .git');
@@ -96,7 +96,7 @@ test('isRepoRoot：只认路径自身，未检出的子模块目录不是仓库�
 });
 
 test('loadRepoSync：未检出的子模块不借用父仓库的分支', async () => {
-	const { loadRepoSync, loadReposSync } = await import(libPath('repo-sync.js'));
+	const { loadRepoSync, loadReposSync } = await import(libPath('repo/repo-sync.js'));
 	const { parent, sub } = makeUninitializedSubmodule();
 
 	const parentSync = await loadRepoSync(parent);
@@ -126,7 +126,7 @@ test('loadRepoSync：未检出的子模块不借用父仓库的分支', async ()
 });
 
 test('repoHead：未检出的子模块路径不是仓库，不返回父仓库的 HEAD', async () => {
-	const facts = await import(libPath('repo-facts.js'));
+	const facts = await import(libPath('git/repo-facts.js'));
 	facts.setRepoFactsTtlForTest(0);
 	const { parent, sub } = makeUninitializedSubmodule();
 
@@ -172,7 +172,7 @@ test('enrichRepositories：过期的子模块节点在磁盘上消失后不再�
 	 * `.gitmodules` 里删掉声明后，节点必须消失：留着它会让面板显示一个指向已不存在目录的行，
 	 * 点它即得到「未检出子模块」空态，而该目录已被移除。
 	 */
-	const { discoverRepositories, clearDiscoveryCache } = await import(libPath('repo-discovery.js'));
+	const { discoverRepositories, clearDiscoveryCache } = await import(libPath('repo/repo-discovery.js'));
 	clearDiscoveryCache();
 	const parent = makeTemp('gg-sub-stale-');
 	gitIn(parent, 'init', '-q', '-b', 'main');

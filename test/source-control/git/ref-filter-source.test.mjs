@@ -18,7 +18,7 @@ import { makeRouteCaller } from '../../helpers/route-caller.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const { getBranchBase, getRefSummaries } = await importHostModule('source-control/git-query.js');
+const { getBranchBase, getRefSummaries } = await importHostModule('source-control/git/git-query.js');
 
 /** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];

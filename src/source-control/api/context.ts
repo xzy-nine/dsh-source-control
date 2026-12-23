@@ -3,7 +3,7 @@
  *
  * 各命令域模块只依赖本接口，不直接接触 `http` 对象，因此可以单测与按域拆分。
  */
-import type { AiCommitDeps } from '../ai-deps.js';
+import type { AiCommitDeps } from '../ai/ai-deps.js';
 
 /** 一条命令的处理上下文。 */
 export interface ApiContext {

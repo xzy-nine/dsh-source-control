@@ -1,7 +1,7 @@
 /**
  * 只读结果缓存与只读闸门。
  */
-import type { LimiterStats } from '../limiter.js';
+import type { LimiterStats } from '../runtime/limiter.js';
 import { normalizeRepo } from './commands.js';
 import type { GitResult, GitRuntimeState } from './state.js';
 

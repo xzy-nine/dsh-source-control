@@ -18,8 +18,8 @@ import { makeRepo as makeSharedRepo } from '../../helpers/repo-maker.mjs';
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
-const { BRANCH_SYNC_FORMAT, parseBranchSync } = await importHostModule('source-control/git-parse.js');
+const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo', 'repo-discovery.js');
+const { BRANCH_SYNC_FORMAT, parseBranchSync } = await importHostModule('source-control/git/git-parse.js');
 
 /** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];

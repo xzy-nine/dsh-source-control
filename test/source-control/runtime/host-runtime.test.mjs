@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { importHostModule } from '../../lib-import.mjs';
 import { serial, tempPath } from '../../harness.mjs';
 
-const runtime = await importHostModule('source-control/host-runtime.js');
+const runtime = await importHostModule('source-control/runtime/host-runtime.js');
 const {
 	installHostCapabilities, resetHostCapabilities,
 	runCollect, terminateAllChildren, readTextAt, statAt, listDirAt, probePathAt, watchDirAt, childRuntimeStats,

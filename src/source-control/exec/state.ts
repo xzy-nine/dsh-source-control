@@ -1,8 +1,8 @@
 /**
  * git 执行层的运行期状态与调用契约。
  */
-import { createLimiter } from '../limiter.js';
-import type { Limiter } from '../limiter.js';
+import { createLimiter } from '../runtime/limiter.js';
+import type { Limiter } from '../runtime/limiter.js';
 
 /** 一次 git 调用的结果。 */
 export interface GitResult {

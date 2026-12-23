@@ -7,7 +7,7 @@ import { parallel } from '../../harness.mjs';
 import {
 	dayFolderName, isDayFolderName, logFileName, orderLogFiles, planDayEvictions, planExpiredDayFolders,
 	DAY_FOLDER_LIMIT_BYTES, LOG_RETENTION_DAYS, LOG_FILE_CHAR_LIMIT,
-} from '../../../lib/src/source-control/log-retention.js';
+} from '../../../lib/src/source-control/log/log-retention.js';
 
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */

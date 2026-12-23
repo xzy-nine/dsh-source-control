@@ -15,13 +15,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const lib = (rel) => pathToFileURL(join(root, 'lib', 'src', 'source-control', rel)).href;
 
 test('Config 的默认值与 DEFAULT_CONFIG 一致', async () => {
-	const { Config, DEFAULT_CONFIG } = await import(lib('config.js'));
+	const { Config, DEFAULT_CONFIG } = await import(lib('runtime/config.js'));
 	const resolved = Config({});
 	assert.deepEqual({ ...resolved }, { ...DEFAULT_CONFIG });
 });
 
 test('Config 校验非法值并保留合法覆盖', async () => {
-	const { Config } = await import(lib('config.js'));
+	const { Config } = await import(lib('runtime/config.js'));
 	const resolved = Config({ maxEventStreams: 4, logLevel: 'W' });
 	assert.equal(resolved.maxEventStreams, 4);
 	assert.equal(resolved.logLevel, 'W');
@@ -63,8 +63,8 @@ test('注册策略把配置送达事件流、仓库判定 TTL 与发现深度', 
 });
 
 test('日志策略把配置送达清理判据', async () => {
-	const logger = await import(lib('logger.js'));
-	const { LOG_RETENTION_DAYS } = await import(lib('log-retention.js'));
+	const logger = await import(lib('log/logger.js'));
+	const { LOG_RETENTION_DAYS } = await import(lib('log/log-retention.js'));
 	/*
 	 * 环境变量按契约覆盖配置的级别：运行环境里若设了它，这里的 W 门槛不生效。用例前后
 	 * 保存并还原，既不改变覆盖行为，也不受运行环境影响。

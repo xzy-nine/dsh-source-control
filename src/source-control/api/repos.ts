@@ -1,11 +1,11 @@
 /**
  * 仓库发现与仓库树取数命令：发现、补齐、单仓库与批量领先/落后。
  */
-import { clearDiscoveryCache, discoverWorkspace, enrichRepositories, loadRepoSync, loadReposSync } from '../repo-discovery.js';
-import { registerRepositories, registerWorkspace } from '../repo-watch-registry.js';
+import { clearDiscoveryCache, discoverWorkspace, enrichRepositories, loadRepoSync, loadReposSync } from '../repo/repo-discovery.js';
+import { registerRepositories, registerWorkspace } from '../repo/repo-watch-registry.js';
 import { whenLocalSettled } from '../git-exec.js';
-import { initRepository } from '../git-actions.js';
-import { logInfo } from '../logger.js';
+import { initRepository } from '../git/git-actions.js';
+import { logInfo } from '../log/logger.js';
 import { availableRepoPaths } from '../../shared/repo-paths.js';
 import type { ApiContext } from './context.js';
 

@@ -16,7 +16,7 @@ import { makeRepo } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const { parseStatusSnapshot } = await importHostModule('source-control/status-parse.js');
+const { parseStatusSnapshot } = await importHostModule('source-control/git/status-parse.js');
 
 /** 建一个用于快照解析测试的隔离仓库。 */
 function makeSnapshotRepo() {

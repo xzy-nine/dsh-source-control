@@ -335,7 +335,7 @@ test('耗时汇总的 git 子进程数与实际 spawn 一致', async () => {
 	 * 汇总是异步冲刷（空闲 3 秒后写出）：先 flush 日志模块，让缓冲落盘，再读这一轮的 perf 行。
 	 * 日志根由 test/setup.mjs 隔离到隔离目录，因此这里读的是当前用例自己的文件。
 	 */
-	const { flushSync, currentLogFile } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'logger.js')).href);
+	const { flushSync, currentLogFile } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'log', 'logger.js')).href);
 	await new Promise((resolve) => setTimeout(resolve, 3300));
 	flushSync();
 	const logFile = currentLogFile();
@@ -364,7 +364,7 @@ test('并发两轮各自只记自己的子进程', async () => {
 	assert.ok(spawned >= 1, '两轮确实起了子进程');
 
 	// 显式冲刷汇总与日志缓冲，无需等空闲定时器；断言仍是两轮各自写出的汇总行。
-	const { flushSync, currentLogFile } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'logger.js')).href);
+	const { flushSync, currentLogFile } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'log', 'logger.js')).href);
 	const { flushCommandCost } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'api', 'cost.js')).href);
 	flushCommandCost();
 	flushSync();

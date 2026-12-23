@@ -1,10 +1,10 @@
 /**
  * 宿主接入面登记：事件流路由与仓库监视。
  */
-import { logInfo } from '../logger.js';
+import { logInfo } from '../log/logger.js';
 import { onRepositoryWrite } from '../git-exec.js';
-import { clearDiscoveryCache } from '../repo-discovery.js';
-import { invalidateRepo } from '../host-cache.js';
+import { clearDiscoveryCache } from '../repo/repo-discovery.js';
+import { invalidateRepo } from '../git/host-cache.js';
 import {
 	closeRepositoryWatchers, onRepositoryTreeChange, onRepositoryWorktreeChange,
 } from '../repo-watcher.js';

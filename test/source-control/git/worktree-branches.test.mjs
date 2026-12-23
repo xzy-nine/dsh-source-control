@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { importHostModule } from '../../lib-import.mjs';
 
-const mod = await importHostModule('source-control/worktree-branches.js');
+const mod = await importHostModule('source-control/git/worktree-branches.js');
 const { parseCoreConfig, worktreeRootOf, foreignWorktreeBranches, parseHeadRef } = mod;
 
 /**

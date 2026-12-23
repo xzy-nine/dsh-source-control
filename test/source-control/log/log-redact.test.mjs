@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
 import {
 	PLACEHOLDER_CREDENTIAL, PLACEHOLDER_TOKEN, PLACEHOLDER_USER, REDACT_TEXT, redactSummary, redactText,
-} from '../../../lib/src/source-control/log-redact.js';
+} from '../../../lib/src/source-control/log/log-redact.js';
 
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */

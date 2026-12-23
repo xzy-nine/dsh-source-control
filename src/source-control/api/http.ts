@@ -3,7 +3,7 @@
  *
  * 传输层是 `ctx.connection`：命令走 RPC 通道、流走 Fetch 路由，两边都不接触 `node:http` 对象。
  */
-import { logWarn } from '../logger.js';
+import { logWarn } from '../log/logger.js';
 
 /** 事件流的响应头：不缓存、保持连接。 */
 export const EVENT_STREAM_HEADERS: Readonly<Record<string, string>> = {

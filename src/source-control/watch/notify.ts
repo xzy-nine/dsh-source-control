@@ -3,7 +3,7 @@
  */
 import type { WatcherState } from './state.js';
 import { rearm } from './timing.js';
-import { repositoryOwningPath } from '../repo-watch-registry.js';
+import { repositoryOwningPath } from '../repo/repo-watch-registry.js';
 
 /**
  * 向一组订阅者分发一次通知。

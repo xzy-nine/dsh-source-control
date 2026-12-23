@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { importHostModule } from '../../lib-import.mjs';
 import { tempPath } from '../../harness.mjs';
 
-const mod = await importHostModule('source-control/worktree-branches.js');
+const mod = await importHostModule('source-control/git/worktree-branches.js');
 const { readWorktrees, readHeadRef, resolveGitDir, resolveGitCommonDir } = mod;
 
 /**

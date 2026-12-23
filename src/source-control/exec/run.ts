@@ -1,14 +1,14 @@
 /**
  * 执行一次 git 调用：缓存、在途复用、只读闸门与日志。
  */
-import { runCollect } from '../host-runtime.js';
-import { countSpawnInScope, currentAbortSignal } from '../refresh-scope.js';
-import { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt } from '../submodule-failure.js';
-import { logDebug, logInfo, logTrace, logWarn } from '../logger.js';
-import { failureLogTail } from '../log-format.js';
+import { runCollect } from '../runtime/host-runtime.js';
+import { countSpawnInScope, currentAbortSignal } from '../runtime/refresh-scope.js';
+import { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt } from '../git/submodule-failure.js';
+import { logDebug, logInfo, logTrace, logWarn } from '../log/logger.js';
+import { failureLogTail } from '../log/log-format.js';
 import { errorText } from '../../shared/error-text.js';
 import { unsafeRepositoryOf } from '../../shared/safe-directory.js';
-import { noteUnsafeRepository, unsafeFailureOf } from '../unsafe-repos.js';
+import { noteUnsafeRepository, unsafeFailureOf } from '../git/unsafe-repos.js';
 import { describeGitArgs, pathBatches } from './args.js';
 import {
 	dependsOnWorktree, isProbeCommand, isReadOnly, kindOf, normalizeRepo, writeSurfaceOf,

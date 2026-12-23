@@ -5,7 +5,7 @@
  * - 渲染态：上次画出来的标量字段（分支、HEAD、选中项与分页位置），供面板重新挂载时首帧呈现；
  * - 取数参数：已知的远程与贮藏，随刷新请求回传宿主，使宿主跳过仓库信息批。
  *
- * 真正的数据缓存（提交图窗口、工作区快照）在宿主内存里，见 `source-control/host-cache.ts`。
+ * 真正的数据缓存（提交图窗口、工作区快照）在宿主内存里，见 `source-control/git/host-cache.ts`。
  * 这里不存 `commits` 与 `entries`：那是整份数据副本，按仓库数常驻会随滚动一直增长。
  */
 import type { PanelState, Remote } from '../shared/types.ts';
@@ -30,7 +30,7 @@ export interface RememberedPanelState {
  * 各仓库最近一次渲染的标量状态。
  *
  * 这是**渲染态**，不是数据缓存：数据缓存（提交图窗口、仓库信息、工作区快照）在宿主内存里，
- * 见 `source-control/host-cache.ts`。这里只记住界面最后一次画出来的位置，供面板重新挂载时
+ * 见 `source-control/git/host-cache.ts`。这里只记住界面最后一次画出来的位置，供面板重新挂载时
  * 首帧呈现——侧栏页签按会话存储，切换会话会让面板整体重新挂载。
  */
 const lastPanelState = new Map<string, RememberedPanelState>();

@@ -3,8 +3,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FEEDBACK_TEXT, FEEDBACK_TYPES, buildIssueBody, feedbackIssueTitle } from '../../../lib/src/source-control/feedback-text.js';
-import { groupLogComments } from '../../../lib/src/source-control/feedback-comment.js';
+import { FEEDBACK_TEXT, FEEDBACK_TYPES, buildIssueBody, feedbackIssueTitle } from '../../../lib/src/source-control/feedback/feedback-text.js';
+import { groupLogComments } from '../../../lib/src/source-control/feedback/feedback-comment.js';
 
 /** 正文拼装的最小事实。 */
 const facts = {

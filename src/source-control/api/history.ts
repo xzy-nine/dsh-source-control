@@ -7,12 +7,12 @@ import {
 	deleteBranch, deleteRemote, deleteRemoteBranch, deleteTag, dropCommit, editRemote, fetch, fetchRemoteBranch,
 	applyStash, branchFromStash, dropStash, fetchIntoLocalBranch, merge, mergeCurrentIntoBranch, popStash, pruneRemote, pullBranch, pushBranchToMultipleRemotes,
 	pushStash, pushTag, pushUpstream, rebase, renameBranch, resetToCommit, restoreFullHistory, revertCommit,
-} from '../git-actions.js';
-import { isShallowClone } from '../worktree-branches.js';
-import type { MergeMode } from '../git-actions.js';
+} from '../git/git-actions.js';
+import { isShallowClone } from '../git/worktree-branches.js';
+import type { MergeMode } from '../git/git-actions.js';
 import { notifyRepositoryWrite, runGit } from '../git-exec.js';
-import { shareCancellable } from '../host-runtime.js';
-import { logDebug, logInfo } from '../logger.js';
+import { shareCancellable } from '../runtime/host-runtime.js';
+import { logDebug, logInfo } from '../log/logger.js';
 import { repoOperationOf } from '../../shared/repo-operation.js';
 import type { ApiContext } from './context.js';
 

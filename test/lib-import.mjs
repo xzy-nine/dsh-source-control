@@ -14,7 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 /**
  * 导入一个宿主产物模块。
  *
- * @param relativePath - 相对 `lib/src/` 的产物路径，如 `source-control/git-parse.js`。
+ * @param relativePath - 相对 `lib/src/` 的产物路径，如 `source-control/git/git-parse.js`。
  * @returns 模块命名空间。
  */
 export async function importHostModule(relativePath) {

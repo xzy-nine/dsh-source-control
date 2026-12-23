@@ -89,7 +89,7 @@ test('路径含单引号时完整读出，建议命令里的 shell 转义被还�
 });
 
 test('登记后回投的失败文本能被同一解析器还原成同一个目录', async () => {
-	const { unsafeRepositoryFailure } = await importHostModule('source-control/unsafe-repos.js');
+	const { unsafeRepositoryFailure } = await importHostModule('source-control/git/unsafe-repos.js');
 	const root = "/tmp/o'brien repo";
 	const parsed = unsafeRepositoryOf(unsafeRepositoryFailure(root, root));
 	assert.deepEqual(parsed, { root, directory: root }, '回投文本里的单引号不丢');
@@ -112,7 +112,7 @@ test('其他失败文本不被当成目录所有权问题', () => {
 });
 
 test('addSafeDirectory 写入全局 safe.directory', async () => {
-	const { addSafeDirectory } = await importHostModule('source-control/safe-directory.js');
+	const { addSafeDirectory } = await importHostModule('source-control/git/safe-directory.js');
 	const directory = 'E:/gamedata/AutoGAME/MihoyoBBSTools';
 	await addSafeDirectory(directory);
 	assert.deepEqual(safeDirectories(), [directory]);
@@ -134,8 +134,8 @@ test('addSafeDirectory 命令经路由可用', async () => {
 test('用户主目录本身被登记为拒绝时，全局授权命令仍然执行', async () => {
 	const home = homedir();
 	const { runGit } = await importHostModule('source-control/git-exec.js');
-	const { noteUnsafeRepository, clearUnsafeRepositories } = await importHostModule('source-control/unsafe-repos.js');
-	const { addSafeDirectory } = await importHostModule('source-control/safe-directory.js');
+	const { noteUnsafeRepository, clearUnsafeRepositories } = await importHostModule('source-control/git/unsafe-repos.js');
+	const { addSafeDirectory } = await importHostModule('source-control/git/safe-directory.js');
 	const directory = 'E:/gamedata/AutoGAME/HomeAsRepo';
 	try {
 		noteUnsafeRepository(home, 'E:/gamedata/AutoGAME/HomeAsRepo');
@@ -154,7 +154,7 @@ test('登记过的仓库不再起子进程，解除后照常执行', async () =>
 	writeFileSync(join(repo, 'a.txt'), 'a\n');
 	execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
 	const { runGit } = await importHostModule('source-control/git-exec.js');
-	const { noteUnsafeRepository, clearUnsafeRepositories } = await importHostModule('source-control/unsafe-repos.js');
+	const { noteUnsafeRepository, clearUnsafeRepositories } = await importHostModule('source-control/git/unsafe-repos.js');
 	const statusArgs = ['status', '--porcelain'];
 
 	noteUnsafeRepository(repo, 'E:/gamedata/AutoGAME/MihoyoBBSTools');

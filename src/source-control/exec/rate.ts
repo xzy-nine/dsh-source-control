@@ -1,7 +1,7 @@
 /**
  * 诊断用调用率统计：只记录、不阻断。
  */
-import { logWarn } from '../logger.js';
+import { logWarn } from '../log/logger.js';
 import { describeGitArgs } from './args.js';
 import type { GitRuntimeState } from './state.js';
 

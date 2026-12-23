@@ -12,7 +12,7 @@ import { makeRepo } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-const mod = await importHostModule('source-control/git-parse.js');
+const mod = await importHostModule('source-control/git/git-parse.js');
 const {
 	DETAILS_FORMAT, GITLINK_MODE, LOG_FORMAT, REF_BRANCH_FORMAT, REF_FORMAT, STASH_FORMAT,
 	assembleCommits, generateFileChanges, parseCommitDetails, parseConfigList, parseDecorations,
