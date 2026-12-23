@@ -4,19 +4,15 @@
  * 判据与降级参数都是纯函数，因此直接测它们；另用真实 git 与真实路由验证取数确实恢复。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync, existsSync } from 'node:fs';
 
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
 
 /* 本文件的用例串行执行：每个用例起真实 git 子进程与隔离仓库。 */
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
 const { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt, hasIgnoreSubmodulesFlag } =
 	await import('../../src/source-control/submodule-failure.ts');
@@ -103,19 +99,6 @@ function makeBrokenSubmoduleRepo(prefix, options = {}) {
 	return parent;
 }
 
-/**
- * 经真实路由发一条命令。
- *
- * @param repo - 仓库路径。
- * @returns 调用函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
-}
-
 test('识别 git 的损坏子模块失败文本', () => {
 	assert.equal(isBrokenSubmoduleFailure('fatal: not a git repository: lib/googletest/../../.git/modules/lib/googletest'), true);
 	assert.equal(isBrokenSubmoduleFailure('fatal: not a git repository: ../.git/modules/sub'), true);
@@ -147,7 +130,7 @@ test('损坏的子模块下工作区快照仍能读出本仓库的改动', async
 	const repo = makeBrokenSubmoduleRepo('gg-submodule-broken-');
 	// 先确认这个仓库确实处于损坏状态：不加任何口径时 git 直接失败。
 	assert.throws(() => git(repo, 'status', '--porcelain'), BROKEN_MODULE_ERROR);
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 	const result = await call({ command: 'loadWorkingTreeSnapshot', noCache: true });
 	assert.equal(result.error ?? null, null, '降级之后不应再报错');
 	assert.ok(Array.isArray(result.entries), '应给出条目列表');
@@ -162,7 +145,7 @@ test('降级不会把子模块内部已提交的 gitlink 移动吞掉', async ()
 	const degradedStatus = git(repo, 'status', '--porcelain', '--ignore-submodules=dirty');
 	assert.ok(degradedStatus.split('\n').includes(' M goodlib'), '降级口径下应报出子模块改动，实际：' + JSON.stringify(degradedStatus));
 	assert.throws(() => git(repo, 'status', '--porcelain'), BROKEN_MODULE_ERROR);
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 	const before = await call({ command: 'loadWorkingTreeSnapshot', noCache: true });
 	assert.equal(before.error ?? null, null);
 	const paths = before.entries.map((entry) => entry.path);

@@ -5,7 +5,6 @@
  * `pretest` 会先重建产物。用例起真实 git 子进程，文件内串行执行。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,10 +12,10 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
 /** 隔离目录登记表；文件级 after 统一删除。 */
 const temps = [];
@@ -101,19 +100,6 @@ function makeShallowClone(parent, origin, name = 'clone') {
 }
 
 /**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发送命令并解析响应的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
-}
-
-/**
  * 读一条本地配置；未配置时返回空串。
  *
  * `git config --get` 在键不存在时以退出码 1 结束，execFileSync 会抛错，因此单独包一层。
@@ -175,7 +161,7 @@ test('unshallow 命令补全历史并还原分支与标签跟随', async () => {
 	assert.equal(isShallow(clone), true, '先确认造出的是浅克隆');
 	assert.deepEqual(gitIn(clone, 'tag').trim().split('\n').filter(Boolean), [], '浅克隆按 --no-tags 不带标签');
 
-	const call = await makeCaller(clone);
+	const call = await makeRouteCaller(clone);
 	const result = await call({ command: 'unshallow' });
 	assert.equal(result.error, null);
 	assert.equal(result.shallowClone, false, '回投恢复后的状态');
@@ -192,7 +178,7 @@ test('unshallow 在完整仓库上不动配置，重复调用也不报错', asyn
 	const parent = makeTemp('gg-shallow-noop-');
 	const { origin } = makeOrigin(parent);
 	const clone = makeShallowClone(parent, origin);
-	const call = await makeCaller(clone);
+	const call = await makeRouteCaller(clone);
 	assert.equal((await call({ command: 'unshallow' })).error, null);
 	assert.equal((await call({ command: 'unshallow' })).error, null, '已成完整仓库时再次恢复仍成功');
 	assert.equal(isShallow(clone), false);
@@ -204,7 +190,7 @@ test('没有远程时 unshallow 回投可读失败而不是静默成功', async 
 	const clone = makeShallowClone(parent, origin);
 	gitIn(clone, 'remote', 'remove', 'origin');
 
-	const call = await makeCaller(clone);
+	const call = await makeRouteCaller(clone);
 	const result = await call({ command: 'unshallow' });
 	assert.equal(typeof result.error, 'string');
 	assert.ok(result.error.length > 0, '应说明缺少远程');
@@ -214,7 +200,7 @@ test('没有远程时 unshallow 回投可读失败而不是静默成功', async 
 test('非仓库路径上的 unshallow 直接回未变化，不起 git 子进程', async () => {
 	const parent = makeTemp('gg-shallow-plain-');
 	mkdirSync(join(parent, 'plain'), { recursive: true });
-	const call = await makeCaller(join(parent, 'plain'));
+	const call = await makeRouteCaller(join(parent, 'plain'));
 	const result = await call({ command: 'unshallow' });
 	assert.equal(result.error, null);
 	assert.equal(result.shallowClone, false);

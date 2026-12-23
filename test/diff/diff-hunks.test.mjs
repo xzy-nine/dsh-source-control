@@ -11,22 +11,12 @@ import { rmSync, writeFileSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
-import { tempPath } from '../harness.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const mod = await importHostModule('source-control/diff-hunks.js');
 const { parseUnifiedDiffHunks } = mod;
-
-/** 建一个隔离仓库并在其中执行 git。 */
-function makeRepo() {
-	const repo = tempPath('gg-hunk-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'hunk@example.com');
-	git('config', 'user.name', 'Hunk');
-	return { repo, git };
-}
 
 /** 取统一差异文本。 */
 function unifiedDiff(repo, ...args) {

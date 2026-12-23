@@ -4,12 +4,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
-import { tempPath } from '../harness.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -21,19 +20,9 @@ const {
 	parseStashReflog, refsFromDecorations, splitRecords, UNCOMMITTED,
 } = mod;
 
-/**
- * 建一个隔离仓库。
- *
- * @returns 仓库路径与执行 git 的辅助函数。
- */
-function makeRepo() {
-	const repo = tempPath('gg-parse-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'parse@example.com');
-	git('config', 'user.name', 'Parse');
-	return { repo, git, write };
+/** 建一个用于解析层测试的隔离仓库。 */
+function makeParseRepo() {
+	return makeRepo({ prefix: 'gg-parse-', email: 'parse@example.com', name: 'Parse' });
 }
 
 test('splitRecords 按固定字段数切分并丢弃末尾空字段', () => {
@@ -60,7 +49,7 @@ test('parseIndexEntries 取模式、哈希、阶段与含空格的路径', () =>
 });
 
 test('提交信息含换行与 NUL 相邻字符时仍可解析', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');
@@ -79,7 +68,7 @@ test('提交信息含换行与 NUL 相邻字符时仍可解析', () => {
 });
 
 test('非 ASCII 路径在 -z 下原样取回', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('中文 文件.txt', 'one');
 		git('add', '-A');
@@ -94,7 +83,7 @@ test('非 ASCII 路径在 -z 下原样取回', () => {
 });
 
 test('重命名在 name-status 与 numstat 下都带新旧两个路径', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -116,7 +105,7 @@ test('重命名在 name-status 与 numstat 下都带新旧两个路径', () => {
 });
 
 test('二进制文件的增删数解析为 null', () => {
-	const { repo, git } = makeRepo();
+	const { repo, git } = makeParseRepo();
 	try {
 		writeFileSync(join(repo, 'bin.dat'), Buffer.from([0, 1, 2, 3, 0, 255]));
 		git('add', '-A');
@@ -135,7 +124,7 @@ test('二进制文件的增删数解析为 null', () => {
 });
 
 test('附注标签标注到被标注的提交而非标签对象', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');
@@ -161,7 +150,7 @@ test('附注标签标注到被标注的提交而非标签对象', () => {
 });
 
 test('远程 HEAD 符号引用与隐藏远程被排除', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');
@@ -186,7 +175,7 @@ test('远程 HEAD 符号引用与隐藏远程被排除', () => {
 });
 
 test('合并枚举与单独枚举引用得到同一结果，并同时给出分支列表', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');
@@ -247,7 +236,7 @@ test('带作用域的配置按来源分流，合并表以更近的作用域为�
 });
 
 test('提交详情解析正文并保留签名状态', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');
@@ -267,7 +256,7 @@ test('提交详情解析正文并保留签名状态', () => {
 });
 
 test('贮藏 reflog 解析出基提交与选择器', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');
@@ -451,7 +440,7 @@ test('装饰解析出分支、标签与远程分支', () => {
 });
 
 test('装饰组装与 for-each-ref 组装逐条一致', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeParseRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');

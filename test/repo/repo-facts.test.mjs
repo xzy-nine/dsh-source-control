@@ -7,13 +7,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
 import { tempPath } from '../harness.mjs';
+import { makeRepo as makeSharedRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：用例替换 fs 读接口并靠真实时钟越过 TTL */
 
@@ -62,17 +63,17 @@ function countOf(list, suffix) {
  * @param prefix - 目录名前缀。
  * @returns 仓库路径与执行 git 的辅助函数。
  */
-function makeRepo(prefix) {
-	const repo = tempPath(prefix);
-	temps.push(repo);
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'facts@example.com');
-	git('config', 'user.name', 'Facts');
-	writeFileSync(join(repo, 'a.txt'), 'one\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'base');
-	return { repo, git };
+function makeFactsRepo(prefix) {
+	const handle = makeSharedRepo({
+		prefix, email: 'facts@example.com', name: 'Facts',
+		setup({ git, write }) {
+			write('a.txt', 'one\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'base');
+		},
+	});
+	temps.push(handle.repo);
+	return handle;
 }
 
 test('parsePackedRefs 跳过注释与剥离行', () => {
@@ -88,7 +89,7 @@ test('parsePackedRefs 跳过注释与剥离行', () => {
 });
 
 test('repoHeadHash 与 git rev-parse 一致，打包引用只整读一次', async () => {
-	const { repo, git } = makeRepo('gg-facts-head-');
+	const { repo, git } = makeFactsRepo('gg-facts-head-');
 	git('pack-refs', '--all');
 	facts.setRepoFactsTtlForTest(10_000);
 	const expected = git('rev-parse', 'HEAD').trim();
@@ -104,7 +105,7 @@ test('repoHeadHash 与 git rev-parse 一致，打包引用只整读一次', asyn
 });
 
 test('打包引用被重写后守卫失配并重读', async () => {
-	const { repo, git } = makeRepo('gg-facts-packed-');
+	const { repo, git } = makeFactsRepo('gg-facts-packed-');
 	git('pack-refs', '--all');
 	facts.setRepoFactsTtlForTest(10_000);
 	const commonDir = join(repo, '.git');
@@ -123,7 +124,7 @@ test('打包引用被重写后守卫失配并重读', async () => {
 });
 
 test('提交走执行层后布局缓存被作废', async () => {
-	const { repo } = makeRepo('gg-facts-write-');
+	const { repo } = makeFactsRepo('gg-facts-write-');
 	facts.setRepoFactsTtlForTest(10_000);
 	assert.notEqual(await facts.repoLayout(repo), null);
 
@@ -139,7 +140,7 @@ test('提交走执行层后布局缓存被作废', async () => {
 });
 
 test('失效按祖先与后代前缀生效', async () => {
-	const { repo } = makeRepo('gg-facts-prefix-');
+	const { repo } = makeFactsRepo('gg-facts-prefix-');
 	// 后代条目必须自身是仓库根：布局只认该路径自己的 `.git`，不向上查找。
 	const nested = join(repo, 'nested');
 	mkdirSync(nested, { recursive: true });
@@ -163,7 +164,7 @@ test('失效按祖先与后代前缀生效', async () => {
 });
 
 test('有效期归零等于关闭缓存', async () => {
-	const { repo } = makeRepo('gg-facts-ttl-');
+	const { repo } = makeFactsRepo('gg-facts-ttl-');
 	facts.setRepoFactsTtlForTest(10_000);
 	assert.notEqual(await facts.repoLayout(repo), null);
 

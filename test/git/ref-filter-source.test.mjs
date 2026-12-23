@@ -5,7 +5,6 @@
  * 默认远程的默认分支。用真实隔离仓库覆盖三种来源与分离头指针。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +13,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importHostModule } from '../lib-import.mjs';
 import { tempPath } from '../harness.mjs';
+import { makeRepo as makeSharedRepo } from '../helpers/repo-maker.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -31,17 +32,17 @@ test.after(() => {
  * @param prefix - 目录名前缀。
  * @returns 仓库路径与执行 git 的辅助函数。
  */
-function makeRepo(prefix) {
-	const repo = tempPath(prefix);
-	temps.push(repo);
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'filter@example.com');
-	git('config', 'user.name', 'Filter');
-	writeFileSync(join(repo, 'a.txt'), 'one\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'base');
-	return { repo, git };
+function makeFilterRepo(prefix) {
+	const handle = makeSharedRepo({
+		prefix, email: 'filter@example.com', name: 'Filter',
+		setup({ git, write }) {
+			write('a.txt', 'one\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'base');
+		},
+	});
+	temps.push(handle.repo);
+	return { repo: handle.repo, git: (...args) => handle.git(...args).trim() };
 }
 
 /**
@@ -61,7 +62,7 @@ function withRemote(git) {
 }
 
 test('全部引用：分支、远程分支与标签都带完整引用名', async () => {
-	const { repo, git } = makeRepo('gg-filter-refs-');
+	const { repo, git } = makeFilterRepo('gg-filter-refs-');
 	withRemote(git);
 	git('branch', 'feature');
 	git('tag', 'v1');
@@ -79,7 +80,7 @@ test('全部引用：分支、远程分支与标签都带完整引用名', async
 });
 
 test('分叉来源：reflog 的创建来源解析到上游远程分支', async () => {
-	const { repo, git } = makeRepo('gg-filter-reflog-');
+	const { repo, git } = makeFilterRepo('gg-filter-reflog-');
 	withRemote(git);
 	git('checkout', '-q', '-b', 'feature');
 
@@ -89,7 +90,7 @@ test('分叉来源：reflog 的创建来源解析到上游远程分支', async (
 });
 
 test('分叉来源：显式配置优先于 reflog', async () => {
-	const { repo, git } = makeRepo('gg-filter-config-');
+	const { repo, git } = makeFilterRepo('gg-filter-config-');
 	withRemote(git);
 	const base = git('rev-parse', 'HEAD');
 	git('update-ref', 'refs/remotes/origin/dev', base);
@@ -102,7 +103,7 @@ test('分叉来源：显式配置优先于 reflog', async () => {
 });
 
 test('分叉来源：无远程时退回本地来源分支', async () => {
-	const { repo, git } = makeRepo('gg-filter-local-');
+	const { repo, git } = makeFilterRepo('gg-filter-local-');
 	git('branch', 'side');
 	git('checkout', '-q', '-b', 'topic', 'side');
 
@@ -112,29 +113,17 @@ test('分叉来源：无远程时退回本地来源分支', async () => {
 });
 
 test('分叉来源：分离头指针没有来源', async () => {
-	const { repo, git } = makeRepo('gg-filter-detached-');
+	const { repo, git } = makeFilterRepo('gg-filter-detached-');
 	git('checkout', '-q', '--detach', 'HEAD');
 
 	assert.deepEqual(await getBranchBase(repo), { branch: null, base: null, baseRef: null });
 });
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发请求的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await importHostModule('source-control/routes.js');
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
-}
 
 test('经路由读引用与分叉来源', async () => {
-	const { repo, git } = makeRepo('gg-filter-route-');
+	const { repo, git } = makeFilterRepo('gg-filter-route-');
 	withRemote(git);
 	git('checkout', '-q', '-b', 'feature');
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 
 	const refs = await call({ command: 'loadRefs', showRemoteBranches: true });
 	assert.equal(refs.error, null);
@@ -148,7 +137,7 @@ test('经路由读引用与分叉来源', async () => {
 });
 
 test('筛选在取数端生效：提交图只含选中引用的历史', async () => {
-	const { repo, git } = makeRepo('gg-filter-commits-');
+	const { repo, git } = makeFilterRepo('gg-filter-commits-');
 	// main：base → second；feature 从 base 分出再加一条，HEAD 停在 main。
 	writeFileSync(join(repo, 'a.txt'), 'two\n');
 	git('add', '-A');
@@ -160,7 +149,7 @@ test('筛选在取数端生效：提交图只含选中引用的历史', async ()
 	git('checkout', '-q', 'main');
 	const mainTip = git('rev-parse', 'HEAD');
 	const featureTip = git('rev-parse', 'feature');
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 	const message = {
 		command: 'loadCommits', limit: 50, skip: 0, showTags: true, showRemoteBranches: true,
 		includeCommitsMentionedByReflogs: false, onlyFollowFirstParent: false, commitOrdering: 'topo',

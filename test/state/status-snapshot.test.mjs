@@ -12,24 +12,15 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
 import { tempPath } from '../harness.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const { parseStatusSnapshot } = await importHostModule('source-control/status-parse.js');
 
-/**
- * 建一个隔离仓库。
- *
- * @returns 仓库路径与执行 git 的辅助函数。
- */
-function makeRepo() {
-	const repo = tempPath('gg-snapshot-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'snap@example.com');
-	git('config', 'user.name', 'Snap');
-	return { repo, git, write };
+/** 建一个用于快照解析测试的隔离仓库。 */
+function makeSnapshotRepo() {
+	return makeRepo({ prefix: 'gg-snapshot-', email: 'snap@example.com', name: 'Snap' });
 }
 
 /** 读取快照：参数与宿主命令一致。 */
@@ -39,7 +30,7 @@ function snapshot(repo) {
 }
 
 test('干净仓库只有分支信息', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -63,7 +54,7 @@ test('上游写成 remotes/ 前缀时收敛成远程分支短名', () => {
 });
 
 test('条目上限：按完整深度截断，浅层路径优先保留', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	try {
 		write('a.txt', 'one\n');
 		git('add', '-A');
@@ -96,7 +87,7 @@ test('条目上限：按完整深度截断，浅层路径优先保留', () => {
 });
 
 test('未跟踪、已修改、已暂存与重命名各自的 XY 状态', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	try {
 		write('a.txt', 'one\ntwo\n');
 		write('b.txt', 'x\n');
@@ -119,7 +110,7 @@ test('未跟踪、已修改、已暂存与重命名各自的 XY 状态', () => {
 });
 
 test('非 ASCII 路径原样取回', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	try {
 		write('中文 文件.txt', 'one');
 		git('add', '-A');
@@ -133,7 +124,7 @@ test('非 ASCII 路径原样取回', () => {
 });
 
 test('分离头指针时分支为 null', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');
@@ -146,7 +137,7 @@ test('分离头指针时分支为 null', () => {
 });
 
 test('尚无提交时分支仍可取，未跟踪文件照常列出', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	try {
 		write('n.txt', 'x');
 		const snap = snapshot(repo);
@@ -158,7 +149,7 @@ test('尚无提交时分支仍可取，未跟踪文件照常列出', () => {
 });
 
 test('有上游时给出上游名与领先落后数', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	const remote = tempPath('gg-snapshot-remote-');
 	try {
 		write('a.txt', 'one\n');
@@ -183,7 +174,7 @@ test('有上游时给出上游名与领先落后数', () => {
 });
 
 test('上游引用被删除时按无上游处理', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	const remote = tempPath('gg-snapshot-remote-');
 	try {
 		write('a.txt', 'one\n');
@@ -207,7 +198,7 @@ test('上游引用被删除时按无上游处理', () => {
 });
 
 test('未合并记录按 XY 两列给出', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	try {
 		write('c.txt', 'base');
 		git('add', '-A');
@@ -234,7 +225,7 @@ test('未合并记录按 XY 两列给出', () => {
 });
 
 test('超出上限时截断条目但保留分支信息', () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeSnapshotRepo();
 	try {
 		write('a.txt', 'one');
 		git('add', '-A');

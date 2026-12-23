@@ -6,38 +6,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
-import { tempPath } from '../harness.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const { collectDiff, splitDiffBlocks, fitSingleDiff, fitDiffBlock, deletionNote, isDocPath, isBinaryBuffer, SINGLE_DIFF_MAX, DIFF_TOTAL_MAX, TRUNCATED_NOTE } = await importHostModule('source-control/commit-diff.js');
 
-/**
- * 建一个已配置身份的隔离仓库。
- *
- * @returns 仓库路径与 git / 写文件辅助函数。
- */
-function makeRepo() {
-	const repo = tempPath('gg-aidiff-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-	const write = (name, content) => writeFileSync(join(repo, name), content);
-	const writeBytes = (name, bytes) => writeFileSync(join(repo, name), Buffer.from(bytes));
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'aidiff@example.com');
-	git('config', 'user.name', 'AiDiff');
-	git('config', 'core.autocrlf', 'false');
-	return { repo, git, write, writeBytes };
+/** 建一个用于 AI 改动收集的隔离仓库。 */
+function makeAiRepo() {
+	return makeRepo({
+		prefix: 'gg-aidiff-', email: 'aidiff@example.com', name: 'AiDiff',
+		maxBuffer: 256 * 1024 * 1024,
+		setup({ git }) { git('config', 'core.autocrlf', 'false'); },
+	});
 }
 
 /** 一张含 NUL 字节的二进制内容。 */
 const BINARY = [0, 1, 2, 0, 255, 254, 0, 7];
 
 test('修补路径：上一次提交只有超长文件时仍返回截断后的 diff', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		git('add', '-A');
@@ -60,7 +52,7 @@ test('修补路径：上一次提交只有超长文件时仍返回截断后的 d
 });
 
 test('修补路径：超长文件存在时小改动仍然进入 diff', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		git('add', '-A');
@@ -104,7 +96,7 @@ test('超长整文件删除压缩为路径标记，不保留被删正文', () =>
 });
 
 test('collectDiff：超长删除文件压缩为路径标记并省出预算', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		// 超过单文件上限的整文件删除：正文按上限收敛，不保留五万字符的删除正文。
@@ -136,7 +128,7 @@ test('超长修改仍按截断标记处理，不压缩为删除标记', () => {
 });
 
 test('普通路径：暂存区为空时退回工作区与未跟踪文件', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('tracked.txt', 'one\n');
 		git('add', '-A');
@@ -151,7 +143,7 @@ test('普通路径：暂存区为空时退回工作区与未跟踪文件', async
 });
 
 test('普通路径：暂存区非空时只取暂存内容', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('tracked.txt', 'one\n');
 		git('add', '-A');
@@ -169,7 +161,7 @@ test('普通路径：暂存区非空时只取暂存内容', async () => {
 });
 
 test('二进制文件：内容不进 diff，路径单独列出', async () => {
-	const { repo, git, write, writeBytes } = makeRepo();
+	const { repo, git, write, writeBytes } = makeAiRepo();
 	try {
 		write('text.txt', 'one\n');
 		writeBytes('img.png', BINARY);
@@ -187,7 +179,7 @@ test('二进制文件：内容不进 diff，路径单独列出', async () => {
 });
 
 test('二进制文件：未跟踪的二进制同样只列文件名', async () => {
-	const { repo, git, write, writeBytes } = makeRepo();
+	const { repo, git, write, writeBytes } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		git('add', '-A');
@@ -201,7 +193,7 @@ test('二进制文件：未跟踪的二进制同样只列文件名', async () =>
 });
 
 test('文档让位：预算充足时代码排在文档之前', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		git('add', '-A');
@@ -221,7 +213,7 @@ test('文档让位：预算充足时代码排在文档之前', async () => {
 });
 
 test('文档让位：超预算时文档与代码分别记入对应原因', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		git('add', '-A');
@@ -249,7 +241,7 @@ test('文档让位：超预算时文档与代码分别记入对应原因', async
 });
 
 test('合并提交：被合并入的提交信息与短哈希单独列出', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		git('add', '-A');
@@ -273,7 +265,7 @@ test('合并提交：被合并入的提交信息与短哈希单独列出', async
 });
 
 test('合并提交：修补一个合并提交时取其第二父提交', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		git('add', '-A');
@@ -297,7 +289,7 @@ test('合并提交：修补一个合并提交时取其第二父提交', async ()
 });
 
 test('非合并提交不产生被合并入的提交段', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('a.txt', 'a\n');
 		git('add', '-A');
@@ -310,7 +302,7 @@ test('非合并提交不产生被合并入的提交段', async () => {
 });
 
 test('超长丢弃：超出总预算的文件记入 dropped', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		git('add', '-A');
@@ -330,7 +322,7 @@ test('超长丢弃：超出总预算的文件记入 dropped', async () => {
 });
 
 test('总量塞不下：整文件删除压成既有路径标记而非丢弃，修改文件仍进 dropped', async () => {
-	const { repo, git, write } = makeRepo();
+	const { repo, git, write } = makeAiRepo();
 	try {
 		write('base.txt', 'base\n');
 		// 删除文件的 diff 小于单文件上限但相当大：未经压缩本会以完整删除正文进入。

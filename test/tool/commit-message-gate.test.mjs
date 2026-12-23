@@ -11,6 +11,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempPath } from '../harness.mjs';
+import { makeRepo as makeSharedRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例串行执行：每个用例起 git 或 shell 子进程与隔离目录 */
 
@@ -67,13 +68,11 @@ function runHook(title) {
  *
  * @returns 仓库路径、提交函数与基准提交哈希。
  */
-function makeRepo() {
-	const repo = tempPath('gg-msgs-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'm@example.com');
-	git('config', 'user.name', 'M');
-	git('config', 'commit.gpgsign', 'false');
+function makeMessagesRepo() {
+	const { repo, git } = makeSharedRepo({
+		prefix: 'gg-msgs-', email: 'm@example.com', name: 'M',
+		setup({ git }) { git('config', 'commit.gpgsign', 'false'); },
+	});
 	const commit = (title) => {
 		writeFileSync(join(repo, 'f.txt'), `${title}\n`);
 		git('add', '-A');
@@ -126,7 +125,7 @@ test('提交时：自由格式与冒号前空格错位被拒绝', { skip }, () =
 });
 
 test('推送时：范围内不合规的提交被拒绝', () => {
-	const { repo, commit, base } = makeRepo();
+	const { repo, commit, base } = makeMessagesRepo();
 	try {
 		const bad = commit('feat:! 支持合并冲突的查看与简单修改');
 		const result = runGate(repo, base, bad);
@@ -139,7 +138,7 @@ test('推送时：范围内不合规的提交被拒绝', () => {
 });
 
 test('推送时：合规标题放行，范围外的旧提交不参与校验', () => {
-	const { repo, commit, base } = makeRepo();
+	const { repo, commit, base } = makeMessagesRepo();
 	try {
 		const bad = commit('feat:! 旧的坏提交');
 		const good = commit('fix: 新的好提交');

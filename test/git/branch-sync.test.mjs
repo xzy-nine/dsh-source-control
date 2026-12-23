@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importHostModule } from '../lib-import.mjs';
 import { tempPath } from '../harness.mjs';
+import { makeRepo as makeSharedRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -55,11 +56,9 @@ function gitIn(cwd, ...args) {
  * @param prefix - 目录名前缀。
  * @returns 仓库绝对路径。
  */
-function makeRepo(prefix = 'gg-branch-') {
-	const repo = makeTemp(prefix);
-	gitIn(repo, 'init', '-q', '-b', 'main');
-	gitIn(repo, 'config', 'user.email', 'branch@example.com');
-	gitIn(repo, 'config', 'user.name', 'Branch');
+function makeBranchRepo(prefix = 'gg-branch-') {
+	const { repo } = makeSharedRepo({ prefix, email: 'branch@example.com', name: 'Branch' });
+	temps.push(repo);
 	return repo;
 }
 
@@ -102,7 +101,7 @@ function makeUpstreamRepo(localAhead, remoteAhead) {
 	const remote = makeTemp('gg-branch-remote-');
 	gitIn(tmpdir(), 'init', '-q', '--bare', '-b', 'main', remote);
 
-	const repo = makeRepo('gg-branch-work-');
+	const repo = makeBranchRepo('gg-branch-work-');
 	commitFile(repo, 'a.txt', 'one\n', 'base');
 	gitIn(repo, 'remote', 'add', 'origin', remote);
 	gitIn(repo, 'push', '-q', '--set-upstream', 'origin', 'main');
@@ -187,7 +186,7 @@ test('parseBranchSync：多分支且 * 在中间', () => {
 });
 
 test('parseBranchSync：真实 for-each-ref 输出每行六字段且标出当前分支', () => {
-	const repo = makeRepo();
+	const repo = makeBranchRepo();
 	commitFile(repo, 'a.txt', 'one\n', 'base');
 	gitIn(repo, 'branch', 'dev');
 
@@ -256,7 +255,7 @@ test('loadRepoSync（lib 产物）：上游引用被删除后 upstream 为 null 
 
 test('loadRepoSync（lib 产物）：无提交仓库给出分支名与空上游', async () => {
 	const { loadRepoSync } = await import(pathToFileURL(discoveryPath).href);
-	const repo = makeRepo('gg-branch-empty-');
+	const repo = makeBranchRepo('gg-branch-empty-');
 
 	const sync = await loadRepoSync(repo);
 	assert.deepEqual(sync, { branch: 'main', upstream: null, upstreamRef: null, upstreamRemote: null, ahead: 0, behind: 0 });
@@ -264,7 +263,7 @@ test('loadRepoSync（lib 产物）：无提交仓库给出分支名与空上游'
 
 test('loadRepoSync（lib 产物）：分离头指针时分支为 null', async () => {
 	const { loadRepoSync } = await import(pathToFileURL(discoveryPath).href);
-	const repo = makeRepo();
+	const repo = makeBranchRepo();
 	commitFile(repo, 'a.txt', 'one\n', 'base');
 	gitIn(repo, 'checkout', '-q', '--detach');
 	assert.equal(gitIn(repo, 'branch', '--show-current').trim(), '');

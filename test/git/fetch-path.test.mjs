@@ -5,7 +5,6 @@
  * 每次测量前作废宿主缓存，确保读到当前状态而非 `runGit` 结果缓存或快照缓存的旧值。
  */
 import test from 'node:test';
-import { callCommand, fakeConnection } from '../command-client.mjs';
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
 import { execFileSync } from 'node:child_process';
@@ -15,11 +14,12 @@ import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../harness.mjs';
+import { makeRepo as makeSharedRepo } from '../helpers/repo-maker.mjs';
+import { makeRouteCaller } from '../helpers/route-caller.mjs';
 
 /* 本文件的用例必须串行执行：共享 spawn 计数桩，且各用例作废自己的隔离仓库缓存 */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const routesPath = join(root, 'lib', 'src', 'source-control', 'routes.js');
 
 /* 子进程计数：替换 spawn 并同步给 ESM 具名绑定。 */
 const spawns = [];
@@ -65,17 +65,17 @@ function countAllGit() {
  * @param prefix - 目录名前缀。
  * @returns 仓库路径与执行 git 的辅助函数。
  */
-function makeRepo(prefix) {
-	const repo = tempPath(prefix);
-	temps.push(repo);
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'fetch@example.com');
-	git('config', 'user.name', 'Fetch');
-	writeFileSync(join(repo, 'a.txt'), 'one\n');
-	git('add', '-A');
-	git('commit', '-q', '-m', 'base');
-	return { repo, git };
+function makeFetchRepo(prefix) {
+	const handle = makeSharedRepo({
+		prefix, email: 'fetch@example.com', name: 'Fetch',
+		setup({ git, write }) {
+			write('a.txt', 'one\n');
+			git('add', '-A');
+			git('commit', '-q', '-m', 'base');
+		},
+	});
+	temps.push(handle.repo);
+	return handle;
 }
 
 /**
@@ -92,19 +92,6 @@ function writeHook(path, content) {
 	chmodSync(path, 0o755);
 }
 
-/**
- * 取一条经真实路由 handler 发请求的调用函数。
- *
- * @param repo - 仓库路径。
- * @returns 发请求的函数。
- */
-async function makeCaller(repo) {
-	const { registerGgRoutes, API_CHANNEL } = await import(pathToFileURL(routesPath).href);
-	const fake = fakeConnection();
-	registerGgRoutes(fake.connection);
-	return (message) => callCommand(fake, API_CHANNEL, { repo, ...message });
-}
-
 /** 一次常规刷新：提交图（已知远程与贮藏）∥ 工作区快照。 */
 const REFRESH = {
 	command: 'loadCommits', branches: null, limit: 200, skip: 0, showTags: true, showRemoteBranches: true,
@@ -113,8 +100,8 @@ const REFRESH = {
 };
 
 test('常规刷新恰起 2 个 git 子进程', async () => {
-	const { repo } = makeRepo('gg-fetch-refresh-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-refresh-');
+	const call = await makeRouteCaller(repo);
 	// 先走一次首屏，使仓库信息与引用集合都已就绪。
 	await call({ ...REFRESH, withRepoInfo: true });
 	await call({ command: 'invalidateCache' });
@@ -135,12 +122,12 @@ test('常规刷新恰起 2 个 git 子进程', async () => {
 });
 
 test('提交详情一次 git log 拿全字段与改动', async () => {
-	const { repo, git } = makeRepo('gg-fetch-details-');
+	const { repo, git } = makeFetchRepo('gg-fetch-details-');
 	writeFileSync(join(repo, 'a.txt'), 'one\ntwo\n');
 	git('add', '-A');
 	git('commit', '-q', '-m', 'second');
 	const head = git('rev-parse', 'HEAD').trim();
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 
 	resetSpawns();
 	const details = await call({ command: 'commitDetails', commitHash: head, hasParents: true, stash: null });
@@ -151,8 +138,8 @@ test('提交详情一次 git log 拿全字段与改动', async () => {
 });
 
 test('仓库配置一次 git config --show-scope', async () => {
-	const { repo } = makeRepo('gg-fetch-config-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-config-');
+	const call = await makeRouteCaller(repo);
 
 	resetSpawns();
 	const config = await call({ command: 'loadConfig', remotes: [] });
@@ -161,9 +148,9 @@ test('仓库配置一次 git config --show-scope', async () => {
 });
 
 test('提交所属分支一次 for-each-ref --contains', async () => {
-	const { repo, git } = makeRepo('gg-fetch-contains-');
+	const { repo, git } = makeFetchRepo('gg-fetch-contains-');
 	const head = git('rev-parse', 'HEAD').trim();
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 
 	resetSpawns();
 	const containing = await call({ command: 'branchesContaining', commitHash: head });
@@ -173,9 +160,9 @@ test('提交所属分支一次 for-each-ref --contains', async () => {
 });
 
 test('单文件差异：内容一批取、差异一次算', async () => {
-	const { repo, git } = makeRepo('gg-fetch-filediff-');
+	const { repo, git } = makeFetchRepo('gg-fetch-filediff-');
 	const head = git('rev-parse', 'HEAD').trim();
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 
 	resetSpawns();
 	const diff = await call({ command: 'fileDiffContent', commitHash: head, filePath: 'a.txt', staged: false, baseHash: '' });
@@ -185,8 +172,8 @@ test('单文件差异：内容一批取、差异一次算', async () => {
 });
 
 test('远程操作进行中，提交图与工作区快照照常返回', async () => {
-	const { repo, git } = makeRepo('gg-fetch-netgate-');
-	const call = await makeCaller(repo);
+	const { repo, git } = makeFetchRepo('gg-fetch-netgate-');
+	const call = await makeRouteCaller(repo);
 	await call({ ...REFRESH, withRepoInfo: true });
 
 	/*
@@ -226,8 +213,8 @@ test('远程操作进行中，提交图与工作区快照照常返回', async ()
 });
 
 test('空信息仓库二次刷新不再起 config --list 与 remote', async () => {
-	const { repo } = makeRepo('gg-fetch-empty-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-empty-');
+	const call = await makeRouteCaller(repo);
 	const first = await call({ ...REFRESH, withRepoInfo: true });
 	assert.equal(first.error, null);
 	assert.deepEqual(first.repoInfo.remotes, [], '仓库确实没有远程');
@@ -244,8 +231,8 @@ test('空信息仓库二次刷新不再起 config --list 与 remote', async () =
 });
 
 test('并发两次快照只起 1 个 status', async () => {
-	const { repo } = makeRepo('gg-fetch-snapshot-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-snapshot-');
+	const call = await makeRouteCaller(repo);
 	await call({ command: 'invalidateCache' });
 
 	resetSpawns();
@@ -258,8 +245,8 @@ test('并发两次快照只起 1 个 status', async () => {
 });
 
 test('并发两次写命令各起一个子进程', async () => {
-	const { repo, git } = makeRepo('gg-fetch-write-');
-	const call = await makeCaller(repo);
+	const { repo, git } = makeFetchRepo('gg-fetch-write-');
+	const call = await makeRouteCaller(repo);
 	const head = git('rev-parse', 'HEAD').trim();
 
 	// 两个不同的标签：各写一个引用，互不抢同一把锁，因此能真正并发。
@@ -273,8 +260,8 @@ test('并发两次写命令各起一个子进程', async () => {
 });
 
 test('hooksState 两次只起 1 个 git config', async () => {
-	const { repo } = makeRepo('gg-fetch-hooks-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-hooks-');
+	const call = await makeRouteCaller(repo);
 	await call({ command: 'invalidateCache' });
 
 	resetSpawns();
@@ -285,8 +272,8 @@ test('hooksState 两次只起 1 个 git config', async () => {
 });
 
 test('响应带回当前分支名，分离头指针时为 null', async () => {
-	const { repo, git } = makeRepo('gg-fetch-branch-');
-	const call = await makeCaller(repo);
+	const { repo, git } = makeFetchRepo('gg-fetch-branch-');
+	const call = await makeRouteCaller(repo);
 	await call({ command: 'invalidateCache' });
 	const attached = await call(REFRESH);
 	assert.equal(attached.branch, 'main');
@@ -301,8 +288,8 @@ test('响应带回当前分支名，分离头指针时为 null', async () => {
 });
 
 test('仓库树批量取数的并发上限为 5', async () => {
-	const { repo } = makeRepo('gg-fetch-sync-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-sync-');
+	const call = await makeRouteCaller(repo);
 	// 6 个仓库各一次 for-each-ref：不限流时 6 个同时在跑，限流后只到 5。
 	const paths = Array.from({ length: 6 }, (_, index) => {
 		const dir = tempPath('gg-fetch-target-' + index + '-');
@@ -334,8 +321,8 @@ test('仓库树批量取数的并发上限为 5', async () => {
 });
 
 test('耗时汇总的 git 子进程数与实际 spawn 一致', async () => {
-	const { repo } = makeRepo('gg-fetch-perf-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-perf-');
+	const call = await makeRouteCaller(repo);
 	await call({ command: 'invalidateCache' });
 
 	// 一次只有一条命令的刷新：基线若在「首条命令完成后」才取，差值为零，会记成 0 个。
@@ -360,8 +347,8 @@ test('耗时汇总的 git 子进程数与实际 spawn 一致', async () => {
 });
 
 test('并发两轮各自只记自己的子进程', async () => {
-	const { repo } = makeRepo('gg-fetch-perf-concurrent-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-perf-concurrent-');
+	const call = await makeRouteCaller(repo);
 	await call({ command: 'invalidateCache' });
 
 	/*
@@ -398,12 +385,12 @@ test('分页哨兵：恰好满一页时仍报还有更多，且下一页接得�
 	 * 数字当成页面大小，于是永远差一条——首页回满一页后 more 被误判成 false，用户滚到底就
 	 * 再也加载不出更早的提交。
 	 */
-	const { repo, git } = makeRepo('gg-fetch-paging-');
+	const { repo, git } = makeFetchRepo('gg-fetch-paging-');
 	for (let index = 1; index <= 24; index += 1) {
 		writeFileSync(join(repo, 'a.txt'), `line ${String(index)}\n`);
 		git('commit', '-qam', `c${String(index)}`);
 	}
-	const call = await makeCaller(repo);
+	const call = await makeRouteCaller(repo);
 	const page = (skip) => ({
 		command: 'loadCommits', branches: null, limit: 20, skip, showTags: true, showRemoteBranches: true,
 		includeCommitsMentionedByReflogs: false, onlyFollowFirstParent: false, commitOrdering: 'topo',
@@ -424,8 +411,8 @@ test('分页哨兵：恰好满一页时仍报还有更多，且下一页接得�
 });
 
 test('仅索引写之后提交图窗口仍然命中', async () => {
-	const { repo } = makeRepo('gg-fetch-index-');
-	const call = await makeCaller(repo);
+	const { repo } = makeFetchRepo('gg-fetch-index-');
+	const call = await makeRouteCaller(repo);
 	await call({ ...REFRESH, withRepoInfo: true });
 
 	// 先取一次窗口页面把它写进缓存，再做一次只改索引的 `git add`。

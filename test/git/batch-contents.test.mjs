@@ -5,29 +5,14 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { importHostModule } from '../lib-import.mjs';
-import { tempPath } from '../harness.mjs';
+import { makeRepo } from '../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库 */
 
 const { batchContents, contentsAt } = await importHostModule('source-control/conflict-ops.js');
-
-/**
- * 建一个隔离仓库。
- *
- * @returns 仓库路径与执行 git 的辅助函数。
- */
-function makeRepo() {
-	const repo = tempPath('gg-batch-');
-	const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	git('init', '-q', '-b', 'main');
-	git('config', 'user.email', 'batch@example.com');
-	git('config', 'user.name', 'Batch');
-	return { repo, git };
-}
 
 test('含换行的查询不进成批输入，其余条目照常取回', async () => {
 	/*
