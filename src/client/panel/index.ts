@@ -52,7 +52,7 @@ import { upstreamPartsOf, useRemoteSync } from './use-remote-sync.ts';
 import { useRepoCommands } from './use-repo-commands.ts';
 import { useCommitSelection } from './use-commit-selection.ts';
 import { cancellableEntriesOf } from './busy.ts';
-import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
+import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoNode, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
 import shared from '../css/shared.module.css';
 import { t, useLocaleRevision } from '../i18n.ts';
 
@@ -333,7 +333,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 *
 	 * 进入新仓库属于「用户主动切换」：清空旧仓库的数据并置加载态，随后的加载走 full 模式。
 	 */
-	const selectNodeAndReset = React.useCallback((node) => {
+	const selectNodeAndReset = React.useCallback((node: RepoNode) => {
 		if (node.id === selectedId) return;
 		selectNode(node);
 		setState((previous) => ({
@@ -827,8 +827,10 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	}, [loadMore]);
 	/** 从所有远程抓取。抓取可能长时间无响应，因此允许用户手动停止。 */
 	const fetchAll = React.useCallback(() => {
+		const repo = workingTreePath;
+		if (repo === null) return;
 		void run('network', async (cancelKey) => {
-			await fetchRepo(workingTreePath, null, settings.fetchAndPrune, settings.fetchAndPruneTags, null, cancelKey);
+			await fetchRepo(repo, null, settings.fetchAndPrune, settings.fetchAndPruneTags, null, cancelKey);
 		}, undefined, undefined, { intent: t("从所有远程抓取"), cancellable: true, label: t("抓取") });
 	}, [run, workingTreePath, settings.fetchAndPrune, settings.fetchAndPruneTags]);
 	/** 打开设置面板。 */
@@ -961,6 +963,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		selectedNode,
 		selectNodeAndReset,
 		toggleNode,
+		rescan,
 		refreshTree,
 		rescanTree,
 		treeRefreshing,

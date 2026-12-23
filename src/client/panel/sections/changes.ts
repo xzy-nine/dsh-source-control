@@ -15,7 +15,7 @@ import { REPO_OPERATION_TEXT } from '../../../shared/repo-operation.ts';
 import type { RepoOperation } from '../../../shared/repo-operation.ts';
 import { anyBusy } from '../busy.ts';
 import { commitButtonDisabledOf } from '../submit-state.ts';
-import type { AiStats, BusyFlags, ChangeActions, ConflictAction, ConflictStages, SectionPhase, Settings, WorkingTreeEntry } from '../../shared/types.ts';
+import type { AiStats, BusyFlags, ChangeActions, CollapsedGroups, ConflictAction, ConflictStages, SectionPhase, Settings, WorkingTreeEntry } from '../../shared/types.ts';
 import { ConflictGroup } from '../conflict-group.ts';
 import { indexGroupOf } from '../conflicts.ts';
 import { absolutePathOf } from '../change-tree.ts';
@@ -81,7 +81,7 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 	readonly onRefresh: () => void;
 	/** 同步按钮的右键菜单；双向分叉时给出覆盖入口，其余情形为 undefined。 */
 	readonly onSyncContextMenu?: ((event: React.MouseEvent<HTMLElement>) => void) | undefined;
-	readonly collapsedByGroup: { staged: ReadonlySet<string>; unstaged: ReadonlySet<string>; conflict: ReadonlySet<string> };
+	readonly collapsedByGroup: CollapsedGroups;
 	readonly groupExpanded: { staged: boolean; unstaged: boolean; conflict: boolean };
 	readonly toggleChange: (key: string, path: string) => void;
 	readonly toggleGroup: (key: string) => void;

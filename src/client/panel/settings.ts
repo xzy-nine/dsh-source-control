@@ -5,7 +5,7 @@
  * Issue Linking 与仓库配置导出。
  */
 import React from 'react';
-import { Button, SegmentedTabs, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
+import { Button, SegmentedTabs, IconCloseOutlineRegular, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { FeedbackTab } from './feedback.ts';
 import { DebugTab } from './debug.ts';
 import type { SshStatusInfo } from '../api/index.ts';
@@ -53,6 +53,14 @@ const PANEL_ID_OF: Readonly<Record<SettingsTab, string>> = {
 	debug: 'ggg-set-panel-debug',
 };
 
+/** 设置页签项：值的联合类型与 {@link SettingsTab} 一致，供分段标签按该联合收窄。 */
+const SETTINGS_TABS: readonly [SegmentedTab<SettingsTab>, ...SegmentedTab<SettingsTab>[]] = [
+	{ value: 'repo', label: t('仓库设置'), id: 'ggg-set-tab-repo', panelId: PANEL_ID_OF.repo },
+	{ value: 'global', label: t('全局设置'), id: 'ggg-set-tab-global', panelId: PANEL_ID_OF.global },
+	{ value: 'feedback', label: t('反馈'), id: 'ggg-set-tab-feedback', panelId: PANEL_ID_OF.feedback },
+	{ value: 'debug', label: t('调试信息'), id: 'ggg-set-tab-debug', panelId: PANEL_ID_OF.debug },
+];
+
 /** 设置面板属性。 */
 export interface SettingsPanelProps extends ExternalOpenHandlers {
 	readonly open: boolean;
@@ -68,7 +76,7 @@ export interface SettingsPanelProps extends ExternalOpenHandlers {
 	 * 返回 null 表示检测失败。
 	 */
 	readonly onCheckSsh?: (host: string, sshUrl: string, refresh?: boolean) => Promise<SshStatusInfo | null>;
-	readonly onExportConfig?: () => void;
+	readonly onExportConfig?: () => void | Promise<void>;
 	readonly userDetails: UserDetails | null;
 	/** 模型目录读取结果；面板统一读取一次，模型设置与 AI 提交悬浮提示共用。 */
 	readonly aiModelRead?: AiModelCatalogRead | null | undefined;
@@ -210,7 +218,7 @@ export function SettingsPanel({
 		React.createElement(Section, { title: t('仓库配置'), key: 'export' },
 			React.createElement(Button, {
 				variant: 'outline', size: 'sm',
-				onClick: () => { onExportConfig?.(); },
+				onClick: () => { void onExportConfig?.(); },
 			}, t('导出仓库配置')),
 		),
 	];
@@ -228,16 +236,11 @@ export function SettingsPanel({
 					onClick: onClose,
 				}, React.createElement(IconCloseOutlineRegular, { size: 14 })),
 			),
-			React.createElement(SegmentedTabs, {
+			React.createElement(SegmentedTabs<SettingsTab>, {
 				label: t('设置范围'),
 				value: tab,
-				onChange: (value: SettingsTab) => { setTab(value); },
-				items: [
-					{ value: 'repo', label: t('仓库设置'), id: 'ggg-set-tab-repo', panelId: 'ggg-set-panel-repo' },
-					{ value: 'global', label: t('全局设置'), id: 'ggg-set-tab-global', panelId: 'ggg-set-panel-global' },
-					{ value: 'feedback', label: t('反馈'), id: 'ggg-set-tab-feedback', panelId: 'ggg-set-panel-feedback' },
-					{ value: 'debug', label: t('调试信息'), id: 'ggg-set-tab-debug', panelId: 'ggg-set-panel-debug' },
-				],
+				onChange: (value) => { setTab(value); },
+				items: SETTINGS_TABS,
 			}),
 			React.createElement('div', {
 				ref: bodyRef,

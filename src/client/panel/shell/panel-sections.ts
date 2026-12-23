@@ -14,8 +14,109 @@ import { providerDisplayNameOf } from '../settings-ai.ts';
 import { CancelDialog, CancelRow } from '../cancel-banner.ts';
 import { DEFAULT_REF_FILTER } from '../refs.ts';
 import { MotionRoot } from '../../ui/motion.ts';
-import type { ConflictAction } from '../../shared/types.ts';
+import type { ScrollToRowRequest } from '../../graph/use-graph-windowing.ts';
+import type { CancellableEntry } from '../busy.ts';
+import type { RefFilter } from '../refs.ts';
+import type { RepoMenuDeps } from '../repo-menu.ts';
+import type { PanelStateAccess } from '../panel-state-access.ts';
+import type { CommitComposer } from '../use-commit-composer.ts';
+import type { PanelStore } from './use-panel-store.ts';
+import type { ChangesSectionProps } from '../sections/changes.ts';
+import type { GraphSectionProps } from '../sections/graph.ts';
+import type { RepoSectionProps } from '../sections/repo.ts';
+import type { RemoteSync } from '../use-remote-sync.ts';
+import type { RepoCommands } from '../use-repo-commands.ts';
+import type { WorkspaceEmpty } from '../workspace-empty.ts';
+import type {
+	BackgroundFlags, BusyFlags, CommitCacheMaps, ConflictAction, ConflictReport, ConflictStages,
+	DiscardReport, PanelRun, RefItem, RepoNode, RepoOperation, RepoSync, WorkingTreeEntry,
+} from '../../shared/types.ts';
 import css from '../../css/panel.module.css';
+
+/** 面板分区组装的负载：面板已算好的数据、回调与 UI 开关状态。 */
+export interface PanelSectionsPayload extends PanelStateAccess, CommitCacheMaps,
+	Pick<PanelStore, 'settings' | 'setSettings' | 'aiModelRead' | 'settingsOpen' | 'setSettingsOpen' | 'settingsTab' | 'settingsAnchor' | 'layout' | 'graphScrollRef'>,
+	Pick<RepoSectionProps, 'treeStatus' | 'treeNote' | 'visibleRows' | 'selectedId' | 'expandedIds' | 'syncById'>,
+	Pick<ChangesSectionProps, 'settings' | 'collapsedByGroup' | 'groupExpanded' | 'toggleChange' | 'toggleGroup' | 'stagePaths' | 'unstagePaths' | 'openDiff'> {
+	readonly repoNodes: RepoNode[];
+	readonly selectedNode: RepoNode | null;
+	readonly selectNodeAndReset: (node: RepoNode) => void;
+	readonly toggleNode: (node: RepoNode) => void;
+	readonly rescan: () => void;
+	readonly refreshTree: () => void;
+	readonly rescanTree: () => void;
+	readonly treeRefreshing: boolean;
+	readonly workingTreePath: string | null;
+	readonly selectedSync: RepoSync;
+	readonly headCommitHash: string | null;
+	readonly busyFlags: BusyFlags;
+	readonly composer: CommitComposer;
+	readonly remoteSync: RemoteSync;
+	readonly repoCommands: RepoCommands;
+	readonly handleCancelOperation: (cancelKey: string) => void;
+	readonly cancelDialogDismissed: string | null;
+	readonly setCancelDialogDismissed: React.Dispatch<React.SetStateAction<string | null>>;
+	readonly showSyncButton: boolean;
+	readonly showPublishButton: boolean;
+	readonly refreshAll: () => void;
+	readonly overwriteChoicesAvailable: boolean;
+	readonly loadMoreCommits: () => void;
+	readonly handleContextMenu: GraphSectionProps['onContextMenu'];
+	readonly resolveConflictCommand: (repo: string, paths: readonly string[], action: ConflictAction) => Promise<ConflictReport>;
+	readonly handleResolveConflict: (paths: readonly string[], action: ConflictAction) => void;
+	readonly unresolvedConflicts: number;
+	readonly conflictStages: ReadonlyMap<string, ConflictStages>;
+	readonly handleOpenConflict: (entry: WorkingTreeEntry) => void;
+	readonly handleDiscardPaths: (cwd: string, paths: readonly string[], untracked: boolean) => Promise<DiscardReport>;
+	readonly onInsertText?: ((text: string) => boolean) | undefined;
+	readonly handleAddToChat: (path: string, folder: boolean) => void;
+	readonly handleAbortOperation: (operation: RepoOperation) => void;
+	readonly backgroundFlags: BackgroundFlags;
+	readonly lastRefreshText: string;
+	readonly workspaceEmpty: WorkspaceEmpty | null;
+	readonly emptyActionBusy: boolean;
+	readonly runEmptyAction: (empty: { readonly actionKind: string; readonly path: string }) => void;
+	readonly scrollTo: ScrollToRowRequest | null;
+	readonly syncMarkers: { ahead: Set<string>; behind: Set<string>; baseHash: string | null; localTip: string | null; remoteTip: string | null };
+	readonly translatingHash: string | null;
+	readonly translateReady: boolean;
+	readonly translateCommit: (hash: string, text: string) => void;
+	readonly cancelTranslateCommit: (hash: string) => void;
+	readonly graphTranslated: boolean;
+	readonly graphTranslating: { done: number; total: number } | null;
+	readonly translateCommits: (items: readonly { hash: string; text: string }[]) => void;
+	readonly cancelTranslateCommits: () => void;
+	readonly toggleCommit: (hash: string, additive?: boolean) => void;
+	readonly hoverCommit: (hash: string | null) => void;
+	readonly openFilterDialog: () => void;
+	readonly filterSummary: string;
+	readonly goToHead: () => void;
+	readonly fetchAll: () => void;
+	readonly dateFmt: (seconds: number) => string;
+	readonly dateDetail: (seconds: number) => string;
+	readonly issueLinking: unknown;
+	readonly blockingCancellable: CancellableEntry | null;
+	readonly handleStash: () => void;
+	readonly filterOpen: boolean;
+	readonly setFilterOpen: React.Dispatch<React.SetStateAction<boolean>>;
+	readonly dialogRefs: RefItem[];
+	readonly checkedIds: Set<string>;
+	readonly filterSearch: string;
+	readonly setFilterSearch: React.Dispatch<React.SetStateAction<string>>;
+	readonly patchFilter: (next: RefFilter) => void;
+	readonly refFilter: RefFilter;
+	readonly run: PanelRun;
+	readonly refresh: (mode?: 'full' | 'reconcile', options?: { fresh?: boolean }) => Promise<void>;
+	readonly setSelectedId: React.Dispatch<React.SetStateAction<string | null>>;
+	readonly openLogFile: (path: string) => void;
+	readonly onRevealPath?: ((path: string) => void | Promise<unknown>) | undefined;
+	readonly openRepoMenu: (deps: RepoMenuDeps, node: RepoNode, event: React.MouseEvent<HTMLElement>) => void;
+	readonly openRepoBranchMenu: (deps: RepoMenuDeps, node: RepoNode, event: React.MouseEvent<HTMLElement>) => void;
+	readonly openSettingsPanel: () => void;
+	readonly openFeedbackPanel: () => void;
+	readonly openAiSettings: () => void;
+	readonly providerDisplayNameOf: typeof providerDisplayNameOf;
+}
 
 /**
  * 面板的分区组装。
@@ -23,7 +124,7 @@ import css from '../../css/panel.module.css';
  * @param payload - 面板已算好的数据、回调与 UI 开关状态。
  * @returns 侧栏页元素。
  */
-export function PanelSections(payload) {
+export function PanelSections(payload: PanelSectionsPayload): React.ReactElement {
 	const {
 		state,
 		setState,

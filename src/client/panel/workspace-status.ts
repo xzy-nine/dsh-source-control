@@ -205,7 +205,8 @@ export class WorkspaceDirtyController {
 		const controller = new AbortController();
 		this.controller = controller;
 		const generation = ++this.generation;
-		const round = (async (): Promise<void> => {
+		let round: Promise<void> | null = null;
+		round = (async (): Promise<void> => {
 			try {
 				const results = await Promise.all(paths.map(async (path) => {
 					try {

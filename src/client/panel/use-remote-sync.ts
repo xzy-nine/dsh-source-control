@@ -97,7 +97,8 @@ export function upstreamPartsOf(sync: RepoSync | undefined): { remote: string; b
 	const fromRef = upstreamPartsFromRef(sync.upstreamRef);
 	if (fromRef !== null) return fromRef.remote === null ? null : { remote: fromRef.remote, branch: fromRef.branch };
 	// 宿主未给出完整引用时退回短名拆分。
-	return upstreamPartsFromShortName(sync.upstream);
+	const fromShortName = upstreamPartsFromShortName(sync.upstream);
+	return fromShortName === null || fromShortName.remote === null ? null : { remote: fromShortName.remote, branch: fromShortName.branch };
 }
 
 /**

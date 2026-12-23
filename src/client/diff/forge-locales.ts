@@ -8,8 +8,8 @@
 import { en, zh, type ForgePanelKey } from '@deepseek-ai/dsh-experimental-client-ui-forge/src/client/locales.ts';
 import { interfaceLocale } from '../i18n.ts';
 
-/** `DiffFile` 期望的翻译函数形状。 */
-export type ForgeTranslate = (key: ForgePanelKey, params?: Readonly<Record<string, string | number>>) => string;
+/** `DiffFile` 期望的翻译函数形状；参数表与 `Translate` 契约一致，取值由占位符插值转成文本。 */
+export type ForgeTranslate = (key: ForgePanelKey, params?: Readonly<Record<string, unknown>>) => string;
 
 /**
  * 取当前应使用的字典。

@@ -28,7 +28,7 @@ function remoteUrlOf(remote: Remote): string {
  * @returns 提交页地址；没有 GitHub 远端时返回 null。
  */
 export function githubCommitUrl(remotes: readonly Remote[], hash: string): string | null {
-	const ordered = remotes.toSorted((left, right) => (right.name === 'origin' ? 1 : 0) - (left.name === 'origin' ? 1 : 0));
+	const ordered = [...remotes].sort((left, right) => (right.name === 'origin' ? 1 : 0) - (left.name === 'origin' ? 1 : 0));
 	for (const remote of ordered) {
 		const match = GITHUB_REMOTE.exec(remoteUrlOf(remote));
 		if (match !== null) return `https://github.com/${match[1]}/${match[2]}/commit/${hash}`;

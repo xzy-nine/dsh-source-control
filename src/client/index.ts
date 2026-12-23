@@ -29,11 +29,78 @@ import {
 	WorkspaceDirtyController,
 	WorkspaceStatusOption,
 } from './panel/workspace-status.ts';
-import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace } from './panel/repo-preload.ts';
-import { installClientLocale, t, useLocaleRevision } from './i18n.ts';
+import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace, type SessionInfo, type SessionRetain } from './panel/repo-preload.ts';
+import { installClientLocale, t, useLocaleRevision, type LocaleServiceLike } from './i18n.ts';
 import css from './css/index.module.css';
-import { EMPTY_RETAIN_INFO, EMPTY_SESSIONS } from './diff-tab/session-hooks.ts';
-import { GitDiffTab } from './diff-tab/git-diff-tab.tsx';
+import {
+	EMPTY_RETAIN_INFO, EMPTY_SESSIONS, type InputActionsLike, type SessionsSelectorHook, type TabInfoHook,
+} from './diff-tab/session-hooks.ts';
+import { GitDiffTab, type GitDiffTabProps } from './diff-tab/git-diff-tab.tsx';
+import type { OverlaySlots } from './ui/overlay-host.ts';
+import type { SidebarRightLike, TerminalsLike } from './git/terminal-run.ts';
+
+/** 宿主侧栏服务中本入口用到的部分。 */
+interface SidebarRightServiceLike extends SidebarRightLike {
+	openTab(kind: string): void;
+}
+
+/** 侧栏页类型注册表。 */
+interface SidebarRightTabsLike {
+	register(definition: {
+		readonly id: string;
+		readonly kind: string;
+		readonly keepMounted?: boolean;
+		readonly patterns?: readonly string[];
+		readonly title: (address: string) => string;
+		readonly guide?: ReadonlyArray<{ readonly id: string; readonly order: number; readonly title: () => string; readonly description: () => string; readonly icon: React.ComponentType<{ readonly size?: number }> }>;
+	}): () => void;
+}
+
+/** 浏览器插件上下文：Cordis 上下文在本入口用到的切片。 */
+interface ClientContextLike {
+	readonly effect: (run: () => void | (() => void)) => void;
+	inject(deps: readonly string[], callback: (scope: InjectScopeLike) => void): void;
+	get?: (name: string) => unknown;
+	readonly slots?: SlotsLike;
+	readonly sidebarRightTabs?: SidebarRightTabsLike;
+	readonly sidebarRight?: SidebarRightServiceLike;
+}
+
+/** `ctx.inject` 回调收到的子作用域：读取注入的服务并可登记清理。 */
+interface InjectScopeLike {
+	get(name: string): unknown;
+	effect?: (run: () => () => void) => void;
+	readonly contextMenus?: ContextMenus;
+}
+
+/** 席位服务：本入口用到的注册与注入。 */
+interface SlotsLike extends OverlaySlots {
+	register(meta: Record<string, unknown>, component: (...args: never[]) => React.ReactElement | null): unknown;
+}
+
+/** 会话服务：列表快照与每个会话的保留信息订阅。 */
+interface SessionsServiceLike {
+	retainInfo(id: string): { getSnapshot(): SessionRetain | undefined; subscribe(listener: () => void): () => void };
+}
+
+/** 侧栏正文组件收到的席位属性。 */
+interface GitGraphTabProps {
+	readonly sessionId: string;
+	readonly useSessions?: SessionsSelectorHook | undefined;
+	readonly useSessionRetainInfo?: ((sessionId: string, selector: (retain: SessionRetain | undefined) => unknown) => unknown) | undefined;
+	readonly useTabInfo?: TabInfoHook | undefined;
+	readonly inputActions?: InputActionsLike | undefined;
+	readonly uiWorkspace?: { readonly pickDirectory?: () => Promise<string | null> } | undefined;
+	readonly terminals?: TerminalsLike | undefined;
+	readonly sidebarRightService?: SidebarRightLike | undefined;
+	readonly revealPath?: ((path: string) => Promise<unknown>) | undefined;
+}
+
+/** 会话列表快照：`ids` 给出顺序，`byId` 给出各会话记录。 */
+interface SessionsSnapshot {
+	readonly ids?: readonly unknown[];
+	readonly byId?: Readonly<Record<string, { readonly cwd?: unknown; readonly origin?: unknown } | null | undefined>>;
+}
 
 
 /** 页类型身份：正文与标题席位都用它当键。 */
@@ -60,7 +127,7 @@ const DIFF_TAB_KIND = 'devGitGraphDiff';
  * @param props.useTabInfo - 席位标准 hook，提供 tab.actions.openResource。
  * @returns 面板元素。
  */
-function GitGraphTab(props) {
+function GitGraphTab(props: GitGraphTabProps): React.ReactElement {
 	useLocaleRevision();
 	const { sessionId, useSessions, useSessionRetainInfo, useTabInfo, inputActions } = props;
 	/**
@@ -78,7 +145,7 @@ function GitGraphTab(props) {
 	}, [inputActions]);
 	const hook = typeof useSessions === 'function' ? useSessions : EMPTY_SESSIONS;
 	const cwd = hook((sessions) => {
-		const entry = sessions?.byId?.[sessionId];
+		const entry = sessions.byId?.[sessionId];
 		return entry?.cwd;
 	});
 	/*
@@ -89,8 +156,9 @@ function GitGraphTab(props) {
 	 * `activeWorkspaceOf` 同一判据（`retainedBy.mainView` 是引用计数，不是布尔）；
 	 * 侧栏页可见性取宿主算好的 `tab.visible`。
 	 */
-	const retainInfoHook = typeof useSessionRetainInfo === 'function' ? useSessionRetainInfo : EMPTY_RETAIN_INFO;
-	const sessionDisplayed = retainInfoHook(sessionId, (retain) => isSessionDisplayed(retain));
+	const sessionDisplayed = typeof useSessionRetainInfo === 'function'
+		? useSessionRetainInfo(sessionId, (retain) => isSessionDisplayed(retain))
+		: EMPTY_RETAIN_INFO(sessionId, (retain) => isSessionDisplayed(retain));
 	const tabInfoForVisibility = typeof useTabInfo === 'function' ? useTabInfo() : null;
 	const tabVisible = tabInfoForVisibility?.tab?.visible === true;
 	const onScreen = sessionDisplayed === true && tabVisible;
@@ -99,14 +167,13 @@ function GitGraphTab(props) {
 		logClient('D', 'panel', t(`上屏条件：会话显示={__p0__}、侧栏页可见={__p1__}、合计={__p2__}`, { __p0__: String(sessionDisplayed === true), __p1__: String(tabVisible), __p2__: String(onScreen) }));
 	}, [sessionDisplayed, tabVisible, onScreen]);
 	// 目录选择器由 ui-workspace 提供；未装载时克隆流程在选目录处说明原因。
-	const pickDirectory = React.useMemo(() => {
+	const pickDirectory = React.useMemo<(() => Promise<string | null>) | undefined>(() => {
 		const service = props.uiWorkspace;
-		return service === undefined || typeof service.pickDirectory !== 'function'
-			? undefined
-			: () => service.pickDirectory() as Promise<string | null>;
+		if (service === undefined || typeof service.pickDirectory !== 'function') return undefined;
+		return () => service.pickDirectory?.() ?? Promise.resolve(null);
 	}, [props.uiWorkspace]);
 	// 终端由 ui-sidebar-terminal 与 terminal-controller 提供；未装载时提示手动克隆。
-	const runInTerminal = React.useMemo(() => {
+	const runInTerminal = React.useMemo<((sessionId: string, command: string) => Promise<boolean>) | undefined>(() => {
 		if (props.terminals === undefined || props.sidebarRightService === undefined) return undefined;
 		return (targetSessionId: string, command: string) => runInTerminalCommand(
 			{ sidebarRight: props.sidebarRightService, terminals: props.terminals }, targetSessionId, command,
@@ -124,13 +191,13 @@ function GitGraphTab(props) {
 	}, [props.revealPath]);
 	const tabInfo = typeof useTabInfo === 'function' ? useTabInfo() : null;
 	const tabActions = tabInfo?.tab?.actions;
-	const onOpenDiff = React.useCallback((tab) => {
+	const onOpenDiff = React.useCallback((tab: unknown) => {
 		if (tabActions === undefined) return;
-		const diff = tab?.diff ?? {};
-		const path = String(diff.path ?? '');
+		const diff: Record<string, unknown> = ((tab as { readonly diff?: Record<string, unknown> } | null | undefined)?.diff) ?? {};
+		const path = typeof diff.path === 'string' ? diff.path : '';
 		// 未跟踪的新文件没有可比差异：交给普通文件页打开，地址为 dsh-resource://file/…。
 		if (diff.kind === 'file') {
-			const address = diffFileAddress(sessionId, String(diff.repoRoot ?? cwd ?? ''), path);
+			const address = diffFileAddress(sessionId, typeof diff.repoRoot === 'string' ? diff.repoRoot : (typeof cwd === 'string' ? cwd : ''), path);
 			if (address === null) return;
 			try {
 				tabActions.openResource(address);
@@ -139,7 +206,8 @@ function GitGraphTab(props) {
 			}
 			return;
 		}
-		const hash = diff.kind === 'worktree' ? '*' : (diff.hashFull ?? diff.hash ?? '*');
+		const rawHash = diff.hashFull ?? diff.hash;
+		const hash = diff.kind === 'worktree' ? '*' : (typeof rawHash === 'string' && rawHash !== '' ? rawHash : '*');
 		const staged = diff.kind === 'worktree' && diff.staged === true;
 		const repoRoot = typeof diff.repoRoot === 'string' ? diff.repoRoot : null;
 		// 两提交对比：旧侧哈希随参数传递，差异页据此取 `baseHash → hash` 的内容。
@@ -161,7 +229,7 @@ function GitGraphTab(props) {
 	return React.createElement(GitGraphPanel, {
 		sessionId,
 		onInsertText: insertText,
-		cwd: typeof cwd === 'string' ? cwd : null,
+		cwd: typeof cwd === 'string' ? cwd : undefined,
 		onOpenDiff,
 		onRevealPath: revealPath,
 		pickDirectory,
@@ -183,7 +251,7 @@ function GitGraphTitle() {
 }
 
 /** 会话 header 图标按钮。 */
-function GitGraphHeaderAction(props) {
+function GitGraphHeaderAction(props: { readonly open: () => void }): React.ReactElement {
 	useLocaleRevision();
 	return React.createElement(
 		'button',
@@ -196,13 +264,13 @@ function GitGraphHeaderAction(props) {
 }
 
 /** git-diff 页正文入口：订阅 locale 变化触发重渲染，保留组件身份与局部选择状态。 */
-function GitDiffTabEntry(props) {
+function GitDiffTabEntry(props: GitDiffTabProps): React.ReactElement {
 	useLocaleRevision();
 	return React.createElement(GitDiffTab, { ...props });
 }
 
 /** git-diff 页标题：当前文件的类型图标与比较作用域。 */
-function GitDiffTitle(props) {
+function GitDiffTitle(props: { readonly useTabInfo?: TabInfoHook | undefined }): React.ReactElement {
 	useLocaleRevision();
 	// `useTabInfo` 是 hook，必须每次渲染直接调用：把它的返回值存进 state 会把快照冻在旧引用上。
 	const tabInfo = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null;
@@ -210,7 +278,7 @@ function GitDiffTitle(props) {
 	// 显示侧一变更就要重算标题：地址不变，但本页可能已切到对侧内容。
 	React.useEffect(() => subscribeShownSide(refresh), []);
 	const address = tabInfo?.tab?.navigation?.address ?? '';
-	const parsed = parseGitDiffAddress(address);
+			const parsed = parseGitDiffAddress(address);
 	// 页标题给比较作用域（跟随本页实际显示的一侧）；文件名在正文首行单独给出。
 	const scope = parsed === null ? null : titleScopeOf(address, parsed.scope);
 	const name = scope !== null ? gitDiffTitle(scope) : t('差异');
@@ -238,18 +306,20 @@ function GitDiffTitle(props) {
  * @param ctx - Cordis 上下文。
  * @returns 取消订阅的函数；服务缺失时为空操作。
  */
-function startWorkspacePreload(ctx) {
+function startWorkspacePreload(ctx: ClientContextLike): () => void {
 	const sessions = ctx.get?.('sessions');
 	const list = sessionsListOf(sessions);
-	if (list === undefined || typeof sessions.retainInfo !== 'function') return () => {};
+	const sessionService = sessions as Partial<SessionsServiceLike> | undefined;
+	if (list === undefined || sessionService === undefined || typeof sessionService.retainInfo !== 'function') return () => {};
+	const retainInfo = sessionService.retainInfo.bind(sessionService);
 	/** 失败后已重试过的工作区根：同一工作区只重试一次，避免失败状态下反复取数。 */
-	const retried = new Set();
+	const retried = new Set<string>();
 	/** 已订阅的会话 id -> 取消订阅；列表变化时增删，只留仍在列表里的会话。 */
-	const retainSubscriptions = new Map();
+	const retainSubscriptions = new Map<string, () => void>();
 	/** 最近一次重放时被主视图持有的会话 id。 */
-	let retainedIds = new Set();
+	let retainedIds = new Set<string>();
 	/** 最近一次声明给宿主的工作区集合；按内容去重，避免每次会话变动都发一条命令。 */
-	let declaredRoots = null;
+	let declaredRoots: string | null = null;
 	/** 声明序号：每次真正发出递增，宿主据此丢弃后到的旧声明。 */
 	let declarationSeq = 0;
 	/**
@@ -262,18 +332,18 @@ function startWorkspacePreload(ctx) {
 	let disposed = false;
 
 	/** 读一个会话的保留信息快照。 */
-	const retainSnapshot = (id) => {
+	const retainSnapshot = (id: string): SessionRetain | undefined => {
 		try {
-			return sessions.retainInfo(id).getSnapshot();
+			return retainInfo(id).getSnapshot();
 		} catch {
 			return undefined;
 		}
 	};
 	/** 读会话列表快照；缺失时为 null。 */
-	const listSnapshot = () => {
+	const listSnapshot = (): SessionsSnapshot | null => {
 		try {
-			const snapshot = list.getSnapshot();
-			return snapshot !== null && typeof snapshot === 'object' ? snapshot : null;
+		const snapshot = list.getSnapshot();
+		return snapshot !== null && typeof snapshot === 'object' ? snapshot : null;
 		} catch {
 			return null;
 		}
@@ -284,24 +354,24 @@ function startWorkspacePreload(ctx) {
 	 * 按 `ids` 的顺序取会话，其后补上 `byId` 里不在 `ids` 的保留会话（子代理回退行等）：
 	 * 后者同样可能被主视图持有，排在列表成员之后。
 	 */
-	const sessionsOf = (snapshot) => {
-		const byId = snapshot?.byId ?? {};
-		const infos = [];
-		const seen = new Set();
-		const push = (id) => {
+	const sessionsOf = (snapshot: SessionsSnapshot): SessionInfo[] => {
+		const byId = snapshot.byId ?? {};
+		const infos: SessionInfo[] = [];
+		const seen = new Set<string>();
+		const push = (id: unknown): void => {
 			if (typeof id !== 'string' || seen.has(id)) return;
 			const row = byId[id];
 			if (row === undefined || row === null) return;
 			seen.add(id);
-			infos.push({ id, cwd: row.cwd, origin: row.origin, retain: retainSnapshot(id) });
+			infos.push({ id, cwd: typeof row.cwd === 'string' ? row.cwd : undefined, origin: typeof row.origin === 'string' ? row.origin : undefined, retain: retainSnapshot(id) });
 		};
-		for (const id of Array.isArray(snapshot?.ids) ? snapshot.ids : []) push(id);
+		for (const id of Array.isArray(snapshot.ids) ? snapshot.ids : []) push(id);
 		for (const id of Object.keys(byId)) push(id);
 		return infos;
 	};
 	/** 让保留信息订阅覆盖当前被主视图持有的会话。 */
-	const syncRetainSubscriptions = (infos) => {
-		const next = new Set();
+	const syncRetainSubscriptions = (infos: readonly SessionInfo[]): void => {
+		const next = new Set<string>();
 		for (const info of infos) if (isSessionDisplayed(info.retain)) next.add(info.id);
 		if (next.size === retainedIds.size && [...next].every((id) => retainedIds.has(id))) return;
 		retainedIds = next;
@@ -313,7 +383,7 @@ function startWorkspacePreload(ctx) {
 		for (const id of next) {
 			if (retainSubscriptions.has(id)) continue;
 			try {
-				const unsubscribe = sessions.retainInfo(id).subscribe(apply);
+				const unsubscribe = retainInfo(id).subscribe(apply);
 				retainSubscriptions.set(id, unsubscribe);
 			} catch {
 				/* 订阅不上时不影响列表订阅 */
@@ -333,8 +403,8 @@ function startWorkspacePreload(ctx) {
 	 * @param infos - 当前会话信息。
 	 * @returns 无。
 	 */
-	function syncActiveWorkspaces(infos) {
-		const roots = [];
+	function syncActiveWorkspaces(infos: readonly SessionInfo[]): void {
+		const roots: string[] = [];
 		for (const info of infos) {
 			if (!isSessionDisplayed(info.retain)) continue;
 			if (typeof info.cwd !== 'string' || info.cwd === '') continue;
@@ -350,14 +420,14 @@ function startWorkspacePreload(ctx) {
 		});
 	}
 
-	function apply() {
+	function apply(): void {
 		if (disposed) return;
 		const snapshot = listSnapshot();
 		if (snapshot === null) return;
 		const infos = sessionsOf(snapshot);
 		syncRetainSubscriptions(infos);
 		syncActiveWorkspaces(infos);
-		let active = null;
+		let active: ReturnType<typeof activeWorkspaceOf> = null;
 		try {
 			active = activeWorkspaceOf(infos);
 		} catch {
@@ -390,7 +460,7 @@ function startWorkspacePreload(ctx) {
  * @param ctx - Cordis 上下文。
  * @returns 无。
  */
-export function apply(ctx) {
+export function apply(ctx: ClientContextLike): void {
 	// 每个插件实例持有自己的 Remote 贡献、失败转报钩子与共享菜单服务；卸载时归还默认引用。
 	const runtime = createClientRuntime();
 	activateClientRuntime(runtime);
@@ -423,8 +493,8 @@ export function apply(ctx) {
 		ctx.inject(['remote'], (scope) => {
 			const remote = scope.get('remote') as ClientRemoteService | undefined;
 			if (remote === undefined || typeof remote.$mount !== 'function') return;
-			scope.effect(() => runtime.remote.install(remote, () => {
-				const namespaced = (scope.get as (name: string) => unknown)('remote.sourceControl') as SourceControlRemoteNamespace | undefined;
+			scope.effect?.(() => runtime.remote.install(remote, () => {
+				const namespaced = scope.get('remote.sourceControl') as SourceControlRemoteNamespace | undefined;
 				return namespaced ?? remote.sourceControl;
 			}));
 		});
@@ -432,16 +502,16 @@ export function apply(ctx) {
 	if (typeof ctx.inject === 'function') {
 		ctx.inject(['locale'], (scope) => {
 			const locale = scope.get('locale');
-			if (locale !== undefined) scope.effect(() => installClientLocale(locale));
+			if (locale !== undefined) scope.effect?.(() => installClientLocale(locale as LocaleServiceLike));
 		});
 	}
 	logClient('I', 'panel', t("源代码管理面板已装载，命令通道 remote.sourceControl"));
 	// ── 后台预加载仓库树 ───────────────────────────────────────
 	// 与页签是否打开无关：页签打开时直接呈现已取回的树。
-	if (typeof ctx.effect === 'function') ctx.effect(() => startWorkspacePreload(ctx));
+	ctx.effect(() => startWorkspacePreload(ctx));
 
-	const slots = ctx.slots ?? ctx.get?.('slots');
-	if (slots === undefined) return;
+	const slots = (ctx.slots ?? ctx.get?.('slots')) as SlotsLike | null | undefined;
+	if (slots === undefined || slots === null) return;
 
 	// 覆盖层：弹窗与轻量提示渲染进根级席位，不直接挂到 document.body。
 	ctx.effect(() => installOverlay(slots));
@@ -453,7 +523,7 @@ export function apply(ctx) {
 	 * 也不影响插件其余部分；服务卸载时作用域回到这里清空。
 	 */
 	if (typeof ctx.inject === 'function') {
-		ctx.inject(['contextMenus'], (scope: { contextMenus?: ContextMenus; effect?: (run: () => () => void) => void }) => {
+		ctx.inject(['contextMenus'], (scope) => {
 			const menus = scope.contextMenus;
 			if (menus === undefined) return;
 			runtime.menu.use(menus);
@@ -516,12 +586,12 @@ export function apply(ctx) {
 			return false;
 		}
 	};
-	const gitGraphTab = (props) => React.createElement(GitGraphTab, {
-		...props,
+	const gitGraphTab = (props: Record<string, unknown>) => React.createElement(GitGraphTab, {
+		...(props as unknown as GitGraphTabProps),
 		revealPath,
-		uiWorkspace: ctx.get?.('uiWorkspace'),
-		terminals: ctx.get?.('webTerminals'),
-		sidebarRightService: ctx.get?.('sidebarRight'),
+		uiWorkspace: ctx.get?.('uiWorkspace') as GitGraphTabProps['uiWorkspace'],
+		terminals: ctx.get?.('webTerminals') as GitGraphTabProps['terminals'],
+		sidebarRightService: ctx.get?.('sidebarRight') as GitGraphTabProps['sidebarRightService'],
 	});
 	/** 注册一个侧栏页类型的正文与标题席位。 */
 	const registerTab = (key: string, body: (props: Record<string, unknown>) => React.ReactElement, title: (props: Record<string, unknown>) => React.ReactElement): void => {
@@ -535,7 +605,7 @@ export function apply(ctx) {
 		)));
 	};
 	registerTab(TAB_ID, gitGraphTab, GitGraphTitle);
-	registerTab(DIFF_TAB_ID, (props) => React.createElement(GitDiffTabEntry, { ...props, clientContext: ctx }), GitDiffTitle);
+	registerTab(DIFF_TAB_ID, (props) => React.createElement(GitDiffTabEntry, { ...(props as unknown as GitDiffTabProps), clientContext: ctx }), GitDiffTitle);
 
 	// ── 会话 header 打开入口 ───────────────────────────────────
 	const sidebarRight = ctx.sidebarRight;
@@ -562,13 +632,13 @@ export function apply(ctx) {
 
 	// ── 新建对话框右上角工作区状态入口 ────────────────────────
 	if (sidebarRight !== undefined && typeof sidebarRight.openTab === 'function') {
-		const controllers = new Map();
+		const controllers = new Map<string, WorkspaceDirtyController>();
 		ctx.effect(() => () => {
 			for (const controller of controllers.values()) controller.dispose();
 			controllers.clear();
 		});
 		/** 取一个会话的状态控制器；与席位实例同生命周期。 */
-		const controllerOf = (sessionId) => {
+		const controllerOf = (sessionId: string): WorkspaceDirtyController => {
 			let found = controllers.get(sessionId);
 			if (found === undefined) {
 				found = new WorkspaceDirtyController(ctx, sessionId, () => { sidebarRight.openTab(TAB_KIND); });
@@ -582,7 +652,7 @@ export function apply(ctx) {
 				id: HERO_OPTION_ID,
 				order: HERO_OPTION_ORDER,
 				label: () => t('源代码管理'),
-				inject: (sessionId) => controllerOf(sessionId).face(),
+				inject: (sessionId: string) => controllerOf(sessionId).face(),
 			},
 			WorkspaceStatusOption,
 		)));

@@ -55,7 +55,7 @@ export interface TranslateItem {
  * @returns 接收正文、返回译文的函数。
  */
 function bodyTranslator(
-	workingTreePath: string | null,
+	workingTreePath: string,
 	locale: string,
 	controller: AbortController,
 ): (body: string) => Promise<string> {
@@ -327,7 +327,8 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	 * @returns 无。
 	 */
 	const translateCommit = React.useCallback((hash: string, text: string) => {
-		if (workingTreePath === null || !translateReady || translatingHash !== null || text.trim() === '') return;
+		const repo = workingTreePath;
+		if (repo === null || !translateReady || translatingHash !== null || text.trim() === '') return;
 		const source = text;
 		const locale = interfaceLanguage();
 		// 单条翻译也可取消：取消时中止请求，避免迟到的译文写回。
@@ -335,7 +336,7 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 		singleAbortRef.current = controller;
 		setTranslatingHash(hash);
 		void runTranslation(controller, singleAbortRef, () => { setTranslatingHash(null); }, async () => {
-			const translated = await translateCommitMessage(source, bodyTranslator(workingTreePath, locale, controller));
+			const translated = await translateCommitMessage(source, bodyTranslator(repo, locale, controller));
 			if (controller.signal.aborted) return;
 			storeTranslation(hash, source, translated);
 		});
@@ -351,7 +352,8 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	 */
 	const translateCommits = React.useCallback((items: readonly TranslateItem[]) => {
 		const targets = items.filter((item) => item.text.trim() !== '');
-		if (workingTreePath === null || !translateReady || graphTranslating !== null || targets.length === 0) return;
+		const repo = workingTreePath;
+		if (repo === null || !translateReady || graphTranslating !== null || targets.length === 0) return;
 		const controller = new AbortController();
 		graphAbortRef.current = controller;
 		graphBatchRef.current = targets.map((item) => item.hash);
@@ -360,7 +362,7 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 		void runTranslation(controller, graphAbortRef, () => { setGraphTranslating(null); }, async () => {
 			let done = 0;
 			for (const item of targets) {
-				const translated = await translateCommitMessage(item.text, bodyTranslator(workingTreePath, locale, controller));
+				const translated = await translateCommitMessage(item.text, bodyTranslator(repo, locale, controller));
 				// 取消后不写回：这一批要整体回退，写一半会留下半译状态。
 				if (controller.signal.aborted) return;
 				storeTranslation(item.hash, item.text, translated);

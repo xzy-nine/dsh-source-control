@@ -57,7 +57,8 @@ export const CHANGE_MENU_ACTIONS: readonly ChangeMenuActionMeta[] = source.actio
 	// JSON 里的目标是普通字符串，这里收窄成目标联合类型。
 	const targets = action.targets.filter((target): target is ChangeMenuTarget => target === 'folder' || target === 'file' || target === 'group');
 	const groupFor: Partial<Record<ChangeMenuTarget, string>> = {};
-	for (const target of targets) groupFor[target] = (action.groupByTarget ?? {})[target] ?? action.group;
+	const groupByTarget: Partial<Record<ChangeMenuTarget, string>> = action.groupByTarget ?? {};
+	for (const target of targets) groupFor[target] = groupByTarget[target] ?? action.group;
 	return {
 		id: action.id,
 		targets,

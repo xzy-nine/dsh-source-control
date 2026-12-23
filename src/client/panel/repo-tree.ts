@@ -5,6 +5,13 @@
  */
 import { getWorkspace, setWorkspace } from '../store/storage.ts';
 import { normalizePath } from '../shared/path-key.ts';
+import type { RepoNode } from '../shared/types.ts';
+
+/** 可见行：节点与它在树里的嵌套层级。 */
+export interface RepoTreeRow {
+	readonly node: RepoNode;
+	readonly depth: number;
+}
 
 /**
  * 按 id 查找节点。
@@ -13,11 +20,11 @@ import { normalizePath } from '../shared/path-key.ts';
  * @param {string|null} id - 节点 id。
  * @returns {object|null} 命中的节点。
  */
-export function findNode(nodes, id) {
+export function findNode(nodes: readonly RepoNode[], id: string | null | undefined): RepoNode | null {
 	if (id === null || id === undefined) return null;
-	for (const node of nodes ?? []) {
+	for (const node of nodes) {
 		if (node.id === id) return node;
-		const found = findNode(node.children ?? [], id);
+		const found = findNode(node.children, id);
 		if (found !== null) return found;
 	}
 	return null;
@@ -32,12 +39,12 @@ export function findNode(nodes, id) {
  * @param {Set<string>} expandedIds - 已展开的节点 id。
  * @returns {Array<object>} { node, depth } 行序列。
  */
-export function flattenVisible(nodes, expandedIds) {
-	const rows = [];
-	const walk = (list, level: number) => {
-		for (const node of list ?? []) {
+export function flattenVisible(nodes: readonly RepoNode[], expandedIds: ReadonlySet<string>): RepoTreeRow[] {
+	const rows: RepoTreeRow[] = [];
+	const walk = (list: readonly RepoNode[], level: number): void => {
+		for (const node of list) {
 			rows.push({ node, depth: level });
-			if ((node.children ?? []).length > 0 && expandedIds?.has(node.id)) walk(node.children, level + 1);
+			if (node.children.length > 0 && expandedIds.has(node.id)) walk(node.children, level + 1);
 		}
 	};
 	walk(nodes, 0);
@@ -55,10 +62,10 @@ export function flattenVisible(nodes, expandedIds) {
  * @param trail - 祖先记录数组，按由近及远压入；不收集时传 null。
  * @returns 命中的节点；没有命中时为 null。
  */
-function walkFor(nodes, matches, trail) {
-	for (const node of nodes ?? []) {
+function walkFor(nodes: readonly RepoNode[], matches: (node: RepoNode) => boolean, trail: string[] | null): RepoNode | null {
+	for (const node of nodes) {
 		if (matches(node)) return node;
-		const found = walkFor(node.children ?? [], matches, trail);
+		const found = walkFor(node.children, matches, trail);
 		if (found !== null) {
 			if (trail !== null) trail.push(node.id);
 			return found;
@@ -74,11 +81,11 @@ function walkFor(nodes, matches, trail) {
  * @param {string} id - 目标节点 id。
  * @returns {string[]} 从根到目标的 id 序列；未命中时为空。
  */
-export function ancestryOf(nodes, id) {
-	const trail = [];
+export function ancestryOf(nodes: readonly RepoNode[], id: string): string[] {
+	const trail: string[] = [];
 	if (walkFor(nodes, (node) => node.id === id, trail) === null) return [];
 	// trail 由近及远；对外按从根到目标排列，目标自身排最后。
-	return trail.toReversed().concat(id);
+	return [...trail].reverse().concat(id);
 }
 
 /**
@@ -93,18 +100,19 @@ export function ancestryOf(nodes, id) {
  * @param {object[]} nodes - 待去重的节点。
  * @returns {object[]} 保留首次出现的节点。
  */
-export function dedupeNodes(nodes) {
+export function dedupeNodes(nodes: readonly RepoNode[]): RepoNode[] {
 	if (!Array.isArray(nodes)) return [];
-	const seen = new Set();
-	const out = [];
-	for (const node of nodes) {
-		if (node === null || typeof node !== 'object') continue;
-		const id = node.id;
+	const seen = new Set<string>();
+	const out: RepoNode[] = [];
+	for (const candidate of nodes as readonly unknown[]) {
+		if (candidate === null || typeof candidate !== 'object') continue;
+		const node = candidate as RepoNode;
+		const id: unknown = node.id;
 		if (typeof id === 'string' && id !== '') {
 			if (seen.has(id)) continue;
 			seen.add(id);
 		}
-		const previous = node.children ?? [];
+		const previous = node.children;
 		const children = dedupeNodes(previous);
 		out.push(children.length === previous.length ? node : { ...node, children });
 	}
@@ -126,10 +134,10 @@ export function dedupeNodes(nodes) {
  * @param {Map<string, object[]>} childrenByPath - 仓库路径 -> 已补齐的 children。
  * @returns {object[]} 挂好 children 的节点。
  */
-export function attachChildren(nodes, childrenByPath) {
-	const merged = (nodes ?? []).map((node) => {
-		if ((node.children ?? []).length > 0) return node;
-		const children = childrenByPath?.get(node.path);
+export function attachChildren(nodes: readonly RepoNode[], childrenByPath: ReadonlyMap<string, RepoNode[]>): RepoNode[] {
+	const merged = nodes.map((node) => {
+		if (node.children.length > 0) return node;
+		const children = childrenByPath.get(node.path);
 		return children === undefined ? node : { ...node, children };
 	});
 	return dedupeNodes(merged);
@@ -142,7 +150,7 @@ export function attachChildren(nodes, childrenByPath) {
  * @param {string|null} path - 目标路径。
  * @returns {object|null} 命中的节点；不存在时为 null。
  */
-export function findNodeByPath(nodes, path) {
+export function findNodeByPath(nodes: readonly RepoNode[], path: string | null | undefined): RepoNode | null {
 	const target = normalizePath(path);
 	if (target === '') return null;
 	return walkFor(nodes, (node) => normalizePath(node.path) === target, null);
@@ -155,16 +163,16 @@ export function findNodeByPath(nodes, path) {
  * @param {string|null} restoredId - 持久化的节点 id。
  * @returns {object|null} 选中节点。
  */
-export function selectInitial(nodes, cwd, restoredId) {
+export function selectInitial(nodes: readonly RepoNode[], cwd: string | null | undefined, restoredId: string | null | undefined): RepoNode | null {
 	const restored = findNode(nodes, restoredId);
 	if (restored !== null) return restored;
 	const target = normalizePath(cwd);
 	if (target !== '') {
-		for (const node of nodes ?? []) {
+		for (const node of nodes) {
 			if (normalizePath(node.path) === target) return node;
 		}
 	}
-	return (nodes ?? [])[0] ?? null;
+	return nodes[0] ?? null;
 }
 
 /**
@@ -178,7 +186,7 @@ export function selectInitial(nodes, cwd, restoredId) {
  * @param {string|null} restoredId - 持久化的节点 id。
  * @returns {{ selectedId: string|null, pendingId: string|null }} 选中 id 与待认领 id。
  */
-export function planSelection(nodes, cwd, restoredId) {
+export function planSelection(nodes: readonly RepoNode[], cwd: string | null | undefined, restoredId: string | null | undefined): { selectedId: string | null; pendingId: string | null } {
 	const initial = selectInitial(nodes, cwd, restoredId);
 	const selectedId = initial === null ? null : initial.id;
 	const pendingId = restoredId !== null && restoredId !== undefined && selectedId !== restoredId ? restoredId : null;
@@ -192,7 +200,7 @@ export function planSelection(nodes, cwd, restoredId) {
  * @param {string|null} pendingId - 待认领的节点 id。
  * @returns {object|null} 命中的节点；仍不存在时为 null。
  */
-export function claimPendingSelection(nodes, pendingId) {
+export function claimPendingSelection(nodes: readonly RepoNode[], pendingId: string | null | undefined): RepoNode | null {
 	if (pendingId === null || pendingId === undefined) return null;
 	return findNode(nodes, pendingId);
 }
@@ -203,7 +211,7 @@ export function claimPendingSelection(nodes, pendingId) {
  * @param {string|null} cwd - 工作区根路径。
  * @returns {string|null} 节点 id。
  */
-export function loadSelection(cwd) {
+export function loadSelection(cwd: string | null | undefined): string | null {
 	return getWorkspace(cwd ?? '').selectedRepo;
 }
 
@@ -214,7 +222,7 @@ export function loadSelection(cwd) {
  * @param {string|null} id - 节点 id。
  * @returns {void}
  */
-export function saveSelection(cwd, id) {
+export function saveSelection(cwd: string | null | undefined, id: string | null): void {
 	setWorkspace(cwd ?? '', { selectedRepo: id });
 }
 
@@ -224,7 +232,7 @@ export function saveSelection(cwd, id) {
  * @param {string|null} cwd - 工作区根路径。
  * @returns {Set<string>} 节点 id 集合。
  */
-export function loadExpanded(cwd) {
+export function loadExpanded(cwd: string | null | undefined): Set<string> {
 	return new Set(getWorkspace(cwd ?? '').expandedRepos);
 }
 
@@ -235,6 +243,6 @@ export function loadExpanded(cwd) {
  * @param {Set<string>} ids - 节点 id 集合。
  * @returns {void}
  */
-export function saveExpanded(cwd, ids) {
+export function saveExpanded(cwd: string | null | undefined, ids: Iterable<string>): void {
 	setWorkspace(cwd ?? '', { expandedRepos: [...ids] });
 }

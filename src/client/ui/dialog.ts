@@ -507,7 +507,7 @@ function initialValues(fields: readonly FormField[]): Record<string, unknown> {
 	const initial: Record<string, unknown> = {};
 	for (const field of fields) {
 		if (field.type === 'checkbox') initial[field.name] = field.value === true;
-		else if (field.type === 'multiselect') initial[field.name] = Array.isArray(field.value) ? [...field.value] : [];
+		else if (field.type === 'multiselect') initial[field.name] = field.value === undefined ? [] : [...field.value];
 		else initial[field.name] = field.value ?? '';
 	}
 	return initial;

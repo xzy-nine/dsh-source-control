@@ -34,7 +34,16 @@ import { MotionRoot } from '../ui/motion.ts';
 import { t } from '../i18n.ts';
 import css from '../css/index.module.css';
 import shared from '../css/shared.module.css';
-import { EMPTY_SESSIONS } from './session-hooks.ts';
+import { EMPTY_SESSIONS, type InputActionsLike, type SessionsSelectorHook, type TabInfoHook } from './session-hooks.ts';
+
+/** git-diff 页正文收到的属性：宿主席位注入的会话 hook、页签信息、输入框动作与客户端上下文。 */
+export interface GitDiffTabProps {
+	readonly sessionId: string;
+	readonly useSessions?: SessionsSelectorHook | undefined;
+	readonly useTabInfo?: TabInfoHook | undefined;
+	readonly clientContext?: unknown;
+	readonly inputActions?: InputActionsLike | undefined;
+}
 
 /** 没有补丁块时的稳定空表：避免每次渲染新建数组让下游按引用记忆化失效。 */
 const NO_HUNKS: FileHunk[] = [];
@@ -80,7 +89,7 @@ function DiffToolButton({ label, children, tool, pressed, disabled, onClick, ari
 	});
 }
 
-export function GitDiffTab(props) {
+export function GitDiffTab(props: GitDiffTabProps): React.ReactElement {
 	const { sessionId, useSessions, useTabInfo, clientContext, inputActions } = props;
 	// 评论的终点是当前会话的输入框：插入一条定位引用，用户编辑后发送。
 	const addToInput = React.useCallback((text: string): boolean => {
@@ -125,7 +134,7 @@ export function GitDiffTab(props) {
 	const repoRoot = typeof navParams?.repoRoot === 'string' ? navParams.repoRoot : null;
 	const cwd = hook((sessions) => {
 		if (parsed === null) return null;
-		const entry = sessions?.byId?.[parsed.sessionId];
+		const entry = sessions.byId?.[parsed.sessionId];
 		return entry?.cwd ?? null;
 	});
 	const gitCwd = repoRoot ?? cwd;

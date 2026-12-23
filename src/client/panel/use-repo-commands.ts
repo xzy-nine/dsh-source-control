@@ -20,6 +20,7 @@ import { hasGitHubRemote } from '../shared/github.ts';
 import { textOf, trimmedTextOf } from '../shared/text.ts';
 import type { BusyFlags, PanelState, RepoNode, Settings } from '../shared/types.ts';
 import type { PanelActionDeps } from './action-deps.ts';
+import type { UserDetails } from './settings-types.ts';
 
 /** 仓库动作的依赖面。 */
 export interface RepoCommandDeps {
@@ -90,9 +91,9 @@ export interface RepoCommands {
 	/** 克隆进行中。 */
 	readonly cloneBusy: boolean;
 	/** 用户身份。 */
-	readonly userDetails: { userName?: unknown; userEmail?: unknown } | null;
+	readonly userDetails: UserDetails | null;
 	/** 设置写入器：设置面板与预取回填共用。 */
-	readonly setUserDetails: React.Dispatch<React.SetStateAction<{ userName?: unknown; userEmail?: unknown } | null>>;
+	readonly setUserDetails: React.Dispatch<React.SetStateAction<UserDetails | null>>;
 	/** 是否可创建 Pull Request。 */
 	readonly canCreatePullRequest: boolean;
 }
@@ -109,7 +110,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 		pickDirectory, runInTerminal, openDiff, actions, setState, rescanPending, setSettings,
 	} = deps;
 	const { run, withProgress, notify, announce } = actions;
-	const [userDetails, setUserDetails] = React.useState<{ userName?: unknown; userEmail?: unknown } | null>(null);
+	const [userDetails, setUserDetails] = React.useState<UserDetails | null>(null);
 	// 当前工作树的本地排除条目；有内容时提交框显示查看入口。
 	const [localExclude, setLocalExclude] = React.useState<LocalExcludeState | null>(null);
 
@@ -149,7 +150,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 	/** 读取用户身份。 */
 	const readUserDetails = React.useCallback(async (path: string): Promise<void> => {
 		const cfg = await loadConfig(path, remotes.map((remote) => remote.name));
-		const user = (cfg.config as { user?: { name?: unknown; email?: unknown } } | undefined)?.user;
+		const user = (cfg.config as { user?: { name?: UserDetails['userName']; email?: UserDetails['userEmail'] } } | undefined)?.user;
 		setUserDetails({ userName: user?.name, userEmail: user?.email });
 	}, [remotes]);
 

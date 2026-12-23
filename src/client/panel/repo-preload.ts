@@ -173,11 +173,13 @@ export function activeWorkspaceOf(
 	sessions: readonly SessionInfo[] | null,
 ): { readonly sessionId: string; readonly cwd: string } | null {
 	if (!Array.isArray(sessions)) return null;
-	for (const session of sessions) {
-		if (!isSessionDisplayed(session.retain)) continue;
-		if (typeof session.cwd !== 'string' || session.cwd === '') continue;
-		if (session.origin === 'subagent') continue;
-		return { sessionId: session.id, cwd: session.cwd };
+	for (const session of sessions as readonly unknown[]) {
+		if (session === null || typeof session !== 'object') continue;
+		const entry = session as SessionInfo;
+		if (!isSessionDisplayed(entry.retain)) continue;
+		if (typeof entry.cwd !== 'string' || entry.cwd === '') continue;
+		if (entry.origin === 'subagent') continue;
+		return { sessionId: entry.id, cwd: entry.cwd };
 	}
 	return null;
 }
@@ -260,7 +262,7 @@ function publish(entry: WorkspaceEntry, patch: Partial<WorkspaceSnapshot>): void
  * @returns 挂好 children 的节点。
  */
 function rebuildNodes(entry: WorkspaceEntry): RepoNode[] {
-	return attachChildren(entry.baseNodes, entry.childrenByPath) as RepoNode[];
+	return attachChildren(entry.baseNodes, entry.childrenByPath);
 }
 
 /**
