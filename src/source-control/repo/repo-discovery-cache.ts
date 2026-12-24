@@ -3,7 +3,6 @@
  */
 import { discoveryLimitsOf, nodeId } from './repo-node.js';
 import type { DiscoveryOptions, DiscoveryResult } from './repo-node.js';
-import { onRepositoryWrite } from '../git-exec.js';
 
 /** 发现结果缓存的存活毫秒数。 */
 const DISCOVERY_CACHE_TTL_MS = 60_000;
@@ -103,5 +102,16 @@ export function invalidateDiscoveryCacheFor(repo: string): void {
 	}
 }
 
-/* 仓库写命令会改变目录与仓库位置，命令结束后作废受影响的发现缓存。 */
-onRepositoryWrite((repo) => { invalidateDiscoveryCacheFor(repo); });
+/**
+ * 把写命令的作废监听挂到指定运行期。
+ *
+ * 监听器与 runGit 读同一份 writeListeners：运行期创建时由 createGitRuntime 挂载，
+ * 写命令结束后通知到本模块，发现缓存随写操作作废。
+ *
+ * @param runtime - 该插件实例的 git 运行期。
+ * @returns 取消订阅。
+ */
+export function attachDiscoveryCacheInvalidation(runtime: { readonly onRepositoryWrite: (listener: (repo: string) => void) => () => void }): () => void {
+	/* 仓库写命令会改变目录与仓库位置，命令结束后作废受影响的发现缓存。 */
+	return runtime.onRepositoryWrite((repo) => { invalidateDiscoveryCacheFor(repo); });
+}

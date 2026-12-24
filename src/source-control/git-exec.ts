@@ -17,6 +17,9 @@ import {
 } from './exec/operations.js';
 import { invalidateReadCacheIn, readGateStatsIn } from './exec/cache.js';
 import { notifyRepositoryWriteIn, onRepositoryWriteIn } from './exec/write.js';
+import { attachHostCacheInvalidation } from './git/host-cache.js';
+import { attachRepoFactsInvalidation } from './git/repo-facts.js';
+import { attachDiscoveryCacheInvalidation } from './repo/repo-discovery-cache.js';
 export { describeGitArgs, describeMaskedArgs, pathBatches } from './exec/args.js';
 export { isProbeCommand, normalizeRepo } from './exec/commands.js';
 export type { GitOptions, GitResult, WriteSurface } from './exec/state.js';
@@ -81,7 +84,7 @@ export interface GitRuntime {
 /** 造一份独立的 git 执行层运行期；每个插件实例一份。 */
 export function createGitRuntime(): GitRuntime {
 	const state = createGitRuntimeState();
-	return {
+	const runtime: GitRuntime = {
 		runGit: (args, cwd, options) => runGitIn(state, args, cwd, options),
 		gitOrThrow: (args, cwd) => gitOrThrowIn(state, args, cwd),
 		runGitAttempt: (args, repo) => runGitAttemptIn(state, args, repo),
@@ -96,6 +99,14 @@ export function createGitRuntime(): GitRuntime {
 		runningOperationInfos: () => runningOperationInfosIn(state),
 		readGateStats: () => readGateStatsIn(state),
 	};
+	/*
+	 * 宿主缓存、仓库事实与发现缓存的作废监听挂在运行期自身上：监听器与 runGit 读同一份
+	 * writeListeners，懒建的默认运行期与插件实例的运行期都覆盖到，不依赖调用方记得挂载。
+	 */
+	attachHostCacheInvalidation(runtime);
+	attachRepoFactsInvalidation(runtime);
+	attachDiscoveryCacheInvalidation(runtime);
+	return runtime;
 }
 
 /** 进程内默认的 git 运行期；由插件入口在装载时替换为实例自己的那一份。 */

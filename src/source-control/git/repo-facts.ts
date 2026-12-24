@@ -13,7 +13,6 @@ import { join, resolve } from 'node:path';
 import { getCached, noteRepoCommonDir, putCached } from './host-cache.js';
 import type { CacheEntry } from './host-cache.js';
 import { LruMap, TRIM_RATIO } from '../../shared/lru-map.js';
-import { onRepositoryWrite } from '../git-exec.js';
 import { gitCommonDirOf, gitDirAt, readHeadFile, readLooseRef } from './worktree-branches.js';
 import type { HeadRef } from './worktree-branches.js';
 
@@ -281,11 +280,22 @@ export function setRepoFactsTtlForTest(ms: number): void {
 	clearRepoFacts();
 }
 
-/*
- * 写命令结束后作废目标仓库的布局：仓库可能被换成工作树、被移除或重新初始化。
+/**
+ * 把写命令的作废监听挂到指定运行期。
  *
- * 只索引或工作区的写不改变 git 目录与引用，布局与打包引用因此仍然有效。
+ * 监听器与 runGit 读同一份 writeListeners：运行期创建时由 createGitRuntime 挂载，
+ * 写命令结束后通知到本模块，仓库事实缓存随写操作作废。
+ *
+ * @param runtime - 该插件实例的 git 运行期。
+ * @returns 取消订阅。
  */
-onRepositoryWrite((repo, surface) => {
-	if (surface === 'history') invalidateRepoFacts(repo);
-});
+export function attachRepoFactsInvalidation(runtime: { readonly onRepositoryWrite: (listener: (repo: string, surface: 'history' | 'index') => void) => () => void }): () => void {
+	/*
+	 * 写命令结束后作废目标仓库的布局：仓库可能被换成工作树、被移除或重新初始化。
+	 *
+	 * 只索引或工作区的写不改变 git 目录与引用，布局与打包引用因此仍然有效。
+	 */
+	return runtime.onRepositoryWrite((repo, surface) => {
+		if (surface === 'history') invalidateRepoFacts(repo);
+	});
+}

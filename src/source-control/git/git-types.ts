@@ -237,3 +237,10 @@ export interface RepoInfo {
 	readonly stashes: StashEntry[];
 	readonly error: ErrorInfo;
 }
+
+/** 一次写操作的影响面。
+ *
+ * `index`：只动索引或工作区，不改变 HEAD、引用与贮藏 —— 提交图窗口与仓库信息因此仍然有效。
+ * `history`：其余一切写操作，含未知子命令。
+ */
+export type WriteSurface = 'history' | 'index';

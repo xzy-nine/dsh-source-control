@@ -12,9 +12,8 @@
  * - 仓库信息：分支、远程、贮藏，变化频率低。
  * - 工作区快照：一次 `git status`，是三者中最慢的一条，有效期最短。
  */
-import { onRepositoryWrite, type WriteSurface } from '../git-exec.js';
 import type { WorkingTreeSnapshot } from './status-parse.js';
-import type { CommitNode, RepoInfo } from './git-types.js';
+import type { CommitNode, RepoInfo, WriteSurface } from './git-types.js';
 import { LruMap, TRIM_RATIO } from '../../shared/lru-map.js';
 import { logDebug } from '../log/logger.js';
 import type { DebugCache } from '../../shared/debug-info.js';
@@ -539,13 +538,15 @@ export function invalidateOnWrite(repo: string, surface: WriteSurface = 'history
 	forEachSiblingWorktree(repo, invalidateRepo);
 }
 
-/*
- * 每次仓库写命令结束后按仓库作废：写命令会改变引用、提交历史、工作区或仓库配置。
+/**
+ * 把写命令的作废监听挂到指定运行期。
  *
- * 不作废全部缓存：别的仓库的数据不受该次写入影响，清表会让同时打开多个仓库的面板各自
- * 重取一遍（一次自动抓取就能触发多个面板的全量刷新）。
+ * 监听器与 runGit 读同一份 writeListeners：运行期创建时由 createGitRuntime 挂载，
+ * 写命令结束后通知到本模块，宿主缓存随写操作作废。
  *
- * 同一仓库的主工作树与链接工作树是两个不同路径，但共享同一 git 公共目录，
- * 由 {@link invalidateOnWrite} 一并覆盖。
+ * @param runtime - 该插件实例的 git 运行期。
+ * @returns 取消订阅。
  */
-onRepositoryWrite((repo, surface) => { invalidateOnWrite(repo, surface); });
+export function attachHostCacheInvalidation(runtime: { readonly onRepositoryWrite: (listener: (repo: string, surface: WriteSurface) => void) => () => void }): () => void {
+	return runtime.onRepositoryWrite((repo, surface) => { invalidateOnWrite(repo, surface); });
+}
