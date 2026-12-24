@@ -157,7 +157,7 @@ test('apply 注册右侧栏页类型与 header 入口', () => {
 	try {
 	const { client } = loadBundle();
 	assert.equal(typeof client.apply, 'function', '入口应导出 apply');
-	assert.deepEqual(client.inject, ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote.desktopFiles']);
+	assert.deepEqual(client.inject, ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote']);
 	const registered = [];
 	const effects = [];
 	const slots = {

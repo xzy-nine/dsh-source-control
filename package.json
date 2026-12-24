@@ -84,6 +84,7 @@
     "lint:fix": "oxlint --type-aware --fix src",
     "hooks:install": "node scripts/install-hooks.mjs",
     "check:duplication": "node scripts/check-duplication.mjs",
+    "check:dual-track": "node scripts/check-dual-track-baseline.mjs",
     "check:comment-prose": "tsx scripts/verify-comment-prose.ts",
     "check:dependencies": "tsx scripts/verify-dependencies.ts",
     "verify-dependencies": "tsx scripts/verify-dependencies.ts",
@@ -97,7 +98,7 @@
     "verify-archived-agent-notes": "tsx scripts/verify-archived-agent-notes.ts",
     "verify-skill-invocation-metadata": "tsx scripts/verify-skill-invocation-metadata.ts",
     "test:docs": "tsx scripts/verify-all.ts",
-    "pretest": "pnpm run build && pnpm run check:duplication && pnpm run check:comment-prose && pnpm run check:dependencies",
+    "pretest": "pnpm run build && pnpm run check:duplication && pnpm run check:dual-track && pnpm run check:comment-prose && pnpm run check:dependencies",
     "test": "node --test --test-concurrency=4 --test-timeout=120000 --import ./test/setup.mjs test/**/*.test.mjs"
   },
   "dsh": {
@@ -115,7 +116,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.3.0-rc.2 <0.3.1-0"
+    "dsh": ">=0.3.0-rc.2 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.0-alpha.2"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "3.20.1",
@@ -164,10 +165,10 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1 || ~4.0.5 || ~4.0.6-alpha.1 || ~4.0.6-alpha.2 || ~4.1.0",
-    "@deepseek-ai/dsh-client-store": ">=0.3.0-rc.2 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.2 <0.3.1-0",
-    "@deepseek-ai/dsh-home-paths": ">=0.3.0-rc.2 <0.3.1-0",
-    "@deepseek-ai/dsh-storage-domain": ">=0.3.0-rc.2 <0.3.1-0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.2 <0.3.1-0"
+    "@deepseek-ai/dsh-client-store": ">=0.3.0-rc.2 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.0-alpha.2",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.2 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.0-alpha.2",
+    "@deepseek-ai/dsh-home-paths": ">=0.3.0-rc.2 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.0-alpha.2",
+    "@deepseek-ai/dsh-storage-domain": ">=0.3.0-rc.2 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.0-alpha.2",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.2 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.0-alpha.2"
   }
 }

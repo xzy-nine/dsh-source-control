@@ -1,5 +1,5 @@
 /**
- * Client Remote 接入：挂载本包生成的 Host-for-Client 贡献，并经 `remote.sourceControl` 调用。
+ * Client Remote 接入：挂载本包生成的 Host-for-Client 贡献，并经 `remote:sourceControl` 关联服务调用。
  */
 import contribution from 'dsh-source-control/remote';
 import type * as RemoteTypes from '../../remote-types.ts';
@@ -137,7 +137,7 @@ export interface ClientRemoteRuntime {
 	 * 安装本包的 Remote 贡献。
 	 *
 	 * @param service - 页面 `remote` 服务。
-	 * @param namespaceOf - 取已挂载的 `remote.sourceControl` 子服务。
+	 * @param namespaceOf - 取已挂载的 `remote:sourceControl` 关联服务。
 	 * @returns 卸载函数。
 	 */
 	install(service: ClientRemoteService, namespaceOf: () => SourceControlRemoteNamespace | undefined): () => void;
@@ -177,7 +177,7 @@ export function createClientRemote(): ClientRemoteRuntime {
 				}
 				if (namespace === undefined) {
 					await dispose();
-					throw new Error(t("未挂载 remote.sourceControl 命名空间"));
+					throw new Error(t("未挂载 remote:sourceControl 命名空间"));
 				}
 				return namespace;
 			});
@@ -242,7 +242,7 @@ export function setDefaultClientRemote(runtime: ClientRemoteRuntime | undefined)
  * 安装本包的 Remote 贡献。
  *
  * @param service - 页面 `remote` 服务。
- * @param namespaceOf - 取已挂载的 `remote.sourceControl` 子服务。
+ * @param namespaceOf - 取已挂载的 `remote:sourceControl` 关联服务。
  * @returns 卸载函数。
  */
 export function installClientRemote(

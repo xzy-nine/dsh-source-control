@@ -22,6 +22,7 @@ import {
 	type ClientRemoteService, type SourceControlRemoteNamespace,
 } from './api/index.ts';
 import { activateClientRuntime, createClientRuntime, releaseClientRuntime } from './runtime.ts';
+import { REMOTE_DESKTOP_FILES_KEYS, REMOTE_SOURCE_CONTROL_KEYS, remoteNamespaceOf } from './api/remote-keys.ts';
 import { subscribeShownSide, titleScopeOf } from './diff/shown-side.ts';
 import { runInTerminal as runInTerminalCommand } from './git/terminal-run.ts';
 import { PluginLogoIcon } from './ui/plugin-icon.ts';
@@ -494,7 +495,7 @@ export function apply(ctx: ClientContextLike): void {
 			const remote = scope.get('remote') as ClientRemoteService | undefined;
 			if (remote === undefined || typeof remote.$mount !== 'function') return;
 			scope.effect?.(() => runtime.remote.install(remote, () => {
-				const namespaced = scope.get('remote.sourceControl') as SourceControlRemoteNamespace | undefined;
+				const namespaced = remoteNamespaceOf(scope, REMOTE_SOURCE_CONTROL_KEYS, 'sourceControl') as SourceControlRemoteNamespace | undefined;
 				return namespaced ?? remote.sourceControl;
 			}));
 		});
@@ -568,8 +569,7 @@ export function apply(ctx: ClientContextLike): void {
 	/** 在系统文件管理器中定位一个路径；宿主不具备桌面能力时返回 false。 */
 	const revealPath = async (path: string): Promise<boolean> => {
 		try {
-			const remote = ctx.get?.('remote') as { desktopFiles?: { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ ok?: boolean; value?: { opened: true }; error?: { code?: string } }> } } | undefined;
-			const desktopFiles = remote?.desktopFiles;
+			const desktopFiles = remoteNamespaceOf(ctx, REMOTE_DESKTOP_FILES_KEYS, 'desktopFiles') as { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ ok?: boolean; value?: { opened: true }; error?: { code?: string } }> } | undefined;
 			if (desktopFiles === undefined || typeof desktopFiles.open !== 'function') {
 				logClient('W', 'open-in-app', t(`宿主未提供文件管理器能力，无法定位路径 {__p0__}`, { __p0__: path }));
 				return false;
@@ -660,11 +660,10 @@ export function apply(ctx: ClientContextLike): void {
 }
 
 /*
- * `remote` 与 `remote.desktopFiles` 是宿主 Remote 命名空间，"在文件管理器中打开"走它。
- * 两项都要：Cordis 会按 inject 列表校验嵌套属性访问（`ctx.get('remote').desktopFiles`），
- * 缺一项会抛 `cannot get property "remote.desktopFiles" without inject`。
+ * `remote` 是宿主 Remote 服务；桌面文件命名空间由 remote-keys.ts 按冒号键、点号键依次读取。
+ * 关联键名不放进 inject：只登记点号键的宿主没有冒号键，声明为必需会让插件停在等待态。
  */
-export const inject = ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote.desktopFiles'];
+export const inject = ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote'];
 export { __forgeAdapter } from './diff/forge-adapter.tsx';
 /**
  * 合并视图与分段轨道的可测面。
