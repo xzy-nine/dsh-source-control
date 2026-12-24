@@ -29,7 +29,7 @@ Status: implemented
 
 ### 客户端按工作区分键
 
-`panel/storage.ts` 的 `getSession` / `setSession` 换成 `getWorkspace` / `setWorkspace`，入参是工作区根路径而非会话 id。`repo-tree.ts` 的 `loadSelection` / `saveSelection` / `loadExpanded` / `saveExpanded` 与 `use-repos.ts` 随之改为按 `cwd` 键；`useRepos` 不再需要 `sessionId`。
+`store/storage.ts` 的 `getSession` / `setSession` 换成 `getWorkspace` / `setWorkspace`，入参是工作区根路径而非会话 id。`repo-tree.ts` 的 `loadSelection` / `saveSelection` / `loadExpanded` / `saveExpanded` 与 `use-repos.ts` 随之改为按 `cwd` 键；`useRepos` 不再需要 `sessionId`。
 
 ## Alternatives considered
 

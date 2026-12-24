@@ -30,6 +30,8 @@
 /* 一棵文件夹子树：包裹文件夹行与其全部下级行，限制该行的吸顶范围。 */
 .subtree{display:flex;flex-direction:column;min-width:0}
 
+.subtreeChildren{display:flex;flex-direction:column;min-width:0}
+
 /* 图形区展开块：其上方还有一条钉住的提交行，文件夹行的落点因此让开一行。 */
 .detailChanges{--sc-row-level-base:1;--sc-sticky-bg:var(--dsw-alias-bg-layer-1);padding:0}
 
@@ -80,6 +82,10 @@
 
 .logTree .change{padding:1px 4px}
 
+.logDay{display:flex;flex-direction:column;gap:1px;min-width:0}
+
+.logDayFiles{display:flex;flex-direction:column;gap:1px;min-width:0;overflow:hidden}
+
 /* 只读行列表的行尾文本（日志体积等）：按内容宽、不换行，与变更区的定宽状态列不同。 */
 .fileTail{flex:none;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums}
 
@@ -121,7 +127,7 @@
 .changeBtn:hover{background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary)}
 
 /* 「插入对话引用」按钮用 @ 字形当图标：字形按行内文字排版，字号略小以与 14px 图标等高。 */
-.mentionBtn{font-family:var(--dsw-font-family-code,monospace);font-size:13px;font-weight:600;line-height:1}
+.mentionBtn{font-family:var(--ds-font-family-code, monospace);font-size:13px;font-weight:600;line-height:1}
 
 /* 文件状态字符与文件夹数量共用最右一列：定宽使两者左右边界都对齐。 */
 

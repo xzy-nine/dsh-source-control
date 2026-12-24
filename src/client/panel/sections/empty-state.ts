@@ -48,9 +48,10 @@ export interface WorkspaceEmptyProps {
  * @returns 空态元素。
  */
 export function WorkspaceEmpty({ empty, busy, onAction, fill, style }: WorkspaceEmptyProps): React.ReactElement {
+	const className = cx(css.workspaceEmpty, fill && css.isFill);
 	return React.createElement(
 		'div',
-		{ className: cx(css.workspaceEmpty, fill && css.isFill), style },
+		{ className, style },
 		React.createElement('div', { className: css.workspaceEmptyTitle }, empty.title),
 		React.createElement('div', { className: css.workspaceEmptyText }, empty.description),
 		empty.action !== null && React.createElement(Button, {

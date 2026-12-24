@@ -5,17 +5,25 @@
  */
 import React from 'react';
 import { IconDownloadOutlineRegular, IconGoalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
-import { CommitGraph } from '../../graph/index.ts';
+import { CommitGraph, type CommitGraphProps } from '../../graph/index.ts';
 import type { ScrollToRowRequest } from '../../graph/use-graph-windowing.ts';
 import { RepoIcon, TranslateIcon } from '../../ui/ref-icons.ts';
 import { GitGraphIcon } from '../../ui/plugin-icon.ts';
-import { CommitDetail } from '../changes.ts';
-import { interfaceLanguage, needsTranslationMemo } from '../language.ts';
-import type { UseCommitStatsResult } from '../use-commit-stats.ts';
-import type { BusyFlags, Commit, CommitCacheMaps, CommitFile, PanelPhase, RefInfo, RepoNode, Settings } from '../../shared/types.ts';
-import { iconButton, stopThen } from './icon-button.ts';
+import { CommitDetail } from '../changes/changes.ts';
+import { interfaceLanguage, needsTranslationMemo } from '../../ui/language.ts';
+import type { UseCommitStatsResult } from '../commit/use-commit-stats.ts';
+import type { BusyFlags, Commit, CommitCacheMaps, CommitFile, PanelPhase, RepoNode, Settings } from '../../shared/types.ts';
+import { iconButton } from './icon-button.ts';
+import { stopThen } from '../../ui/stop-then.ts';
 import { t } from '../../i18n.ts';
-import { WorkspaceEmpty, refreshButton, SectionHead, css, shared, cx, type SectionEmptyFields } from './section-kit.ts';
+import { WorkspaceEmpty } from './empty-state.ts';
+import type { SectionEmptyFields } from './empty-state.ts';
+import { refreshButton } from './refresh-button.ts';
+import { SectionHead } from './section-head.ts';
+import { CollapseRegion } from '../../ui/motion.ts';
+import css from '../../css/sections.module.css';
+import shared from '../../css/shared.module.css';
+import { cx } from '../../css/cx.ts';
 /** 进入提交对比用的修饰键名，按平台显示：macOS 用 ⌘、其余用 Ctrl。 */
 const COMPARE_MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent)
 	? '⌘'
@@ -25,6 +33,9 @@ const COMPARE_MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.
 export interface GraphSectionProps extends CommitCacheMaps, SectionEmptyFields, Pick<
 	UseCommitStatsResult,
 	'graphTranslated' | 'graphTranslating'
+>, Pick<CommitGraphProps,
+	| 'commits' | 'head' | 'selectedHash' | 'onLoadMore' | 'onContextMenu'
+	| 'formatDate' | 'formatDetail' | 'issueLinking'
 > {
 	readonly open: boolean;
 	readonly height: number;
@@ -33,9 +44,6 @@ export interface GraphSectionProps extends CommitCacheMaps, SectionEmptyFields, 
 	readonly commitCount: number;
 	readonly selectedNode: RepoNode | null;
 	readonly graphScrollRef: React.RefObject<HTMLDivElement | null>;
-	readonly commits: readonly Commit[];
-	readonly head: string | null;
-	readonly selectedHash: string | null;
 	/** 提交图的定位请求：把目标提交所在行滚到可视区顶部。 */
 	readonly scrollTo: ScrollToRowRequest | null;
 	/** 领先/落后标记：云端领先的上游尖端与本地领先的 HEAD。 */
@@ -65,9 +73,6 @@ export interface GraphSectionProps extends CommitCacheMaps, SectionEmptyFields, 
 	readonly onToggleChange: (key: string, path: string) => void;
 	readonly onOpenDiff: (hash: string, path: string, staged: boolean, isNew?: boolean, baseHash?: string, files?: readonly string[]) => Promise<void>;
 	readonly onToggleCommit: (hash: string, additive?: boolean) => void;
-	readonly onLoadMore: () => void;
-	/** 提交行右键：引用标记另带该远程分支所属的远程名。 */
-	readonly onContextMenu: (args: { commit: Commit; refInfo: RefInfo | null; event: React.MouseEvent<HTMLElement> }) => void;
 	readonly onHoverCommit: (hash: string | null) => void;
 	readonly onOpenFilter: () => void;
 	/** 引用筛选摘要：显示当前模式或已选数量。 */
@@ -78,9 +83,6 @@ export interface GraphSectionProps extends CommitCacheMaps, SectionEmptyFields, 
 	readonly onFetch: () => void;
 	readonly onRefresh: () => void;
 	readonly onResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void;
-	readonly formatDate: (seconds: number) => string;
-	readonly formatDetail: (seconds: number) => string;
-	readonly issueLinking: unknown;
 	/** 提交图是否正在后台刷新；标题栏据此给出进行中指示。 */
 	readonly refreshing: boolean;
 	/** 「上次刷新」文案；为空串时不显示。 */
@@ -256,7 +258,7 @@ function GraphSectionView({
 				refreshButton(busy.read, refreshing, lastRefresh, onRefresh),
 			),
 		}),
-		open && graphBody(),
+		React.createElement(CollapseRegion, { open }, graphBody()),
 	);
 }
 

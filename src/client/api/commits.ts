@@ -1,7 +1,8 @@
 /**
  * 提交改动、完整提交信息、包含分支与文件差异内容查询。
  */
-import { callApi, stringsOf } from './http.ts';
+import { callApi } from './http.ts';
+import { stringListOf } from '../../shared/record-list.ts';
 import { fileHunksOf } from './merge.ts';
 import type { ConflictKind } from '../../shared/conflict-kind.ts';
 import type { FileHunk } from './merge.ts';
@@ -162,7 +163,7 @@ export async function loadCommitMessage(cwd: string, hash: string, signal?: Abor
  */
 export async function branchesContaining(cwd: string, hash: string): Promise<{ local: string[]; remote: string[]; foreign: string[] }> {
 	const payload = await callApi(cwd, { command: 'branchesContaining', commitHash: hash });
-	return { local: stringsOf(payload.local), remote: stringsOf(payload.remote), foreign: stringsOf(payload.foreign) };
+	return { local: stringListOf(payload.local), remote: stringListOf(payload.remote), foreign: stringListOf(payload.foreign) };
 }
 
 /** 差异内容。 */

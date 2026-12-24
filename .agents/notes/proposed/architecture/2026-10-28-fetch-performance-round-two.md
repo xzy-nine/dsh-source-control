@@ -23,7 +23,7 @@ Status: proposed
 | R3 `status` 不再算领先/落后 | `status --porcelain=v2 --branch` 每次算 `branch.ab`，成本随与上游的分叉深度增长 | 参考的 status 不带 `--branch`，领先/落后另取 | `loadWorkingTreeSnapshot` 增 `withSync`；false 时加 `--no-ahead-behind`（`branch.ab` 输出 `+? -?`，解析为未知），响应 `ahead/behind` 为 null，客户端沿用上次值。false 的时机：索引/工作区操作后的只取快照、事件驱动的 reconcile 刷新、兜底轮询；true：进入仓库、主动刷新、历史类写之后 | 典型仓库 0–5ms；领先 30000 的仓库 98.0→43.3ms | 中 |
 | R4 首屏远程信息读配置文件（**替代方案已实施**，见[取数对齐 VS Code](../../implemented/architecture/2026-12-13-git-fetch-parity-with-vscode.md)） | 首屏仓库信息批与设置面板各读配置；后者原先分三次读合并、本地、全局三份 | 参考读公共目录下的 `config` 并用 `parseGitRemotes` 解析，失败才回退 `git remote --verbose` | 落地方案改为一次 `config --list -z --includes --show-scope` 按作用域分流：设置面板 3 进程 → 1，首屏批不变；直接读 config 文件仍不做（`include` / `includeIf` 会改变结果） | 设置面板 git 进程 3→1 | 低 |
 | R5 未跟踪文件开关 | 只能全量枚举未跟踪文件 | `git.untrackedChanges = mixed / separate / hidden`，hidden 时 status 加 `-uno` | 新增设置项「列出未跟踪文件」，关闭时加 `-uno` | 10 万未跟踪文件 171.3→46.8ms，20000 文件 69.0→51.0ms | 需另案（改可见行为与设置项） |
-| R6 批量路径命令并行 | `working-tree.ts` 的 `gitInPathBatches` 逐批串行 | 参考用 `Limiter(5)` 并行下发分批路径 | 分批改成限流并行，上限 5 | 一次丢弃/暂存数千路径时墙钟按批数下降；不在刷新路径上 | 低 |
+| R6 批量路径命令并行 | `git-exec.ts` 的 `gitInPathBatches` 逐批串行 | 参考用 `Limiter(5)` 并行下发分批路径 | 分批改成限流并行，上限 5 | 一次丢弃/暂存数千路径时墙钟按批数下降；不在刷新路径上 | 低 |
 
 ### 已核对但确认不适用
 
@@ -75,8 +75,8 @@ Status: proposed
 ### 实施顺序
 
 1. R2（`repo-discovery.ts` + `repo-facts.repoHead`）：`test/repo/repo-discovery.test.mjs` 增「分离头指针与无提交仓库不启动 git」「多分支仓库只枚举当前分支」，与 `git for-each-ref` 独立推导对照；`test/git/fetch-path.test.mjs` 的 8 仓库用例改断言 0 个 git 进程。
-2. R1（`working-tree.ts` 的 `onRepositoryWrite` 影响面、`host-cache.ts` 与 `repo-discovery.ts` 的监听）：`test/state/host-cache.test.mjs` 增按影响面作废；`test/git/fetch-path.test.mjs` 增「索引类写之后 30 秒内的全量刷新只起 1 个进程」。
-3. R3（`working-tree.ts` 的解析、`routes.ts` 的参数、`api/repos.ts` 与 `use-graph-data.ts` 的未知值传递）：`test/state/status-snapshot.test.mjs` 增 `+? -?`；`test/git/fetch-path.test.mjs` 增进程数与「未知不覆盖」。
+2. R1（`git-exec.ts` 的 `onRepositoryWrite` 影响面、`host-cache.ts` 与 `repo-discovery.ts` 的监听）：`test/state/host-cache.test.mjs` 增按影响面作废；`test/git/fetch-path.test.mjs` 增「索引类写之后 30 秒内的全量刷新只起 1 个进程」。
+3. R3（`status-parse.ts` 的解析、`routes.ts` 的参数、`api/repos.ts` 与 `use-graph-data.ts` 的未知值传递）：`test/state/status-snapshot.test.mjs` 增 `+? -?`；`test/git/fetch-path.test.mjs` 增进程数与「未知不覆盖」。
 4. R4 / R6 视需要；R5 单独立项（设置项与可见行为）。
 5. `scripts/bench-git-info.mjs` 扩场景：写后刷新、无提交与分离头指针仓库的仓库树、领先 30000 的仓库、60 个带上游分支的仓库。
 6. 全量门禁：`pnpm lint` → `pnpm typecheck` → `pnpm test`（含 `check:duplication` 与 `build`），重复基线不动。

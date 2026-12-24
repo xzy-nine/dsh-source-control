@@ -137,7 +137,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // 初始化日志模块，让它把收尾钩子登记进上面收集的列表。
 try {
-	const logger = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'logger.js')).href);
+	const logger = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'log', 'logger.js')).href);
 	logger.initLog();
 } catch {
 	// 产物尚未构建时（例如只跑单个客户端测试）没有日志模块可初始化，不影响隔离本身。
@@ -148,7 +148,7 @@ try {
  * 宿主，因此用 Node 原生实现填满同一份能力面，让被测代码走的是它自己的那条路径。
  */
 try {
-	const runtime = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'host-runtime.js')).href);
+	const runtime = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'runtime', 'host-runtime.js')).href);
 	const fixture = await import(pathToFileURL(join(root, 'test', 'host-fixture.mjs')).href);
 	const fs = fixture.nodeBackedFs();
 	const subprocess = fixture.nodeBackedSubprocess();

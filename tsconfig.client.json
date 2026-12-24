@@ -8,8 +8,8 @@
       "DOM",
       "DOM.Iterable"
     ],
-    "strict": false,
-    "noImplicitAny": false,
+    "strict": true,
+    "noImplicitAny": true,
     "noEmit": true,
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true,

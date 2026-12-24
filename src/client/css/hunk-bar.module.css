@@ -16,7 +16,7 @@
  * 整列自己接收指针：指到这一列的任意位置都让按钮加深，而不是只有指到按钮上才有反应。
  * 列是让出来的空隙，里面没有正文，因此不挡文本选择；滚轮照常冒泡给滚动容器。
  */
-.lane{position:absolute;top:0;bottom:0;left:50%;width:20px;margin-left:-10px;pointer-events:auto}
+.lane{position:absolute;top:0;bottom:0;left:50%;width:var(--sc-hunk-lane-width);margin-left:calc(var(--sc-hunk-lane-width) / -2);pointer-events:auto}
 
 /*
  * 每块一个按钮，落在该块改动区间的中点：区间上下等分，按钮由自身高度居中。

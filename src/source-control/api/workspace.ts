@@ -1,22 +1,22 @@
 /**
  * 工作区相关命令：变更列表、快照、暂存、提交、丢弃、忽略规则、工作树与子模块、钩子探测、包含分支查询。
  */
-import { commitStaged, stagePaths, unstagePaths } from '../worktree-ops.js';
-import { discardPaths } from '../discard.js';
-import { removeWorktree } from '../worktree-remove.js';
-import { initSubmodule } from '../submodule-ops.js';
-import { detectHooks } from '../hooks.js';
-import { addToGitignore, addToLocalExclude, localExcludeState } from '../ignore.js';
-import { readHooksPath, readSnapshot, writeHooksPath, writeSnapshot } from '../host-cache.js';
-import { emptySnapshot, getWorkingTreeSnapshot } from '../git-query.js';
-import type { WorkingTreeSnapshot } from '../status-parse.js';
-import { branchesOfOtherWorktrees } from '../repo-discovery.js';
+import { commitStaged, stagePaths, unstagePaths } from '../git/worktree-ops.js';
+import { discardPaths } from '../git/discard.js';
+import { removeWorktree } from '../git/worktree-remove.js';
+import { initSubmodule } from '../git/submodule-ops.js';
+import { detectHooks } from '../git/hooks.js';
+import { addToGitignore, addToLocalExclude, localExcludeState } from '../git/ignore.js';
+import { readHooksPath, readSnapshot, writeHooksPath, writeSnapshot } from '../git/host-cache.js';
+import { emptySnapshot, getWorkingTreeSnapshot } from '../git/git-query.js';
+import type { WorkingTreeSnapshot } from '../git/status-parse.js';
+import { branchesOfOtherWorktrees } from '../repo/repo-discovery.js';
 import { gitOrThrow, runGit, whenLocalSettled } from '../git-exec.js';
-import { CONTAINS_REF_FORMAT, parseContainingRefs } from '../git-parse.js';
-import { repoHeadHash } from '../repo-facts.js';
-import { setActiveWorkspaces } from '../repo-watch-registry.js';
-import { clearUnsafeRepositories } from '../unsafe-repos.js';
-import { logDebug, logInfo } from '../logger.js';
+import { CONTAINS_REF_FORMAT, parseContainingRefs } from '../git/git-parse.js';
+import { repoHeadHash } from '../git/repo-facts.js';
+import { setActiveWorkspaces } from '../repo/repo-watch-registry.js';
+import { clearUnsafeRepositories } from '../git/unsafe-repos.js';
+import { logDebug, logInfo } from '../log/logger.js';
 import type { ApiContext } from './context.js';
 
 /**

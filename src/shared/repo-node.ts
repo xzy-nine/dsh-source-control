@@ -28,3 +28,33 @@ export interface RepoNode {
 	/** 工作树与子模块。 */
 	readonly children: RepoNode[];
 }
+
+/**
+ * 从节点列表里取出顶层仓库节点。
+ *
+ * @param nodes - 节点列表；只取 `kind === 'repo'` 的项。
+ * @returns 仓库节点，保持原顺序。
+ */
+function topLevelRepos<T extends { readonly kind: string }>(nodes: ReadonlyArray<T>): T[] {
+	return nodes.filter((node) => node.kind === 'repo');
+}
+
+/**
+ * 从节点列表里取出顶层仓库路径。
+ *
+ * @param nodes - 节点列表；只取 `kind === 'repo'` 的项。
+ * @returns 仓库路径列表，保持原顺序。
+ */
+export function repoPathsOf(nodes: ReadonlyArray<{ readonly kind: string; readonly path: string }>): string[] {
+	return topLevelRepos(nodes).map((node) => node.path);
+}
+
+/**
+ * 从节点列表里取出顶层仓库位置缓存条目。
+ *
+ * @param nodes - 节点列表；只取 `kind === 'repo'` 的项。
+ * @returns 路径与名称条目，保持原顺序。
+ */
+export function repoLocationsOf(nodes: ReadonlyArray<{ readonly kind: string; readonly path: string; readonly name: string }>): Array<{ readonly path: string; readonly name: string }> {
+	return topLevelRepos(nodes).map((node) => ({ path: node.path, name: node.name }));
+}

@@ -6,6 +6,12 @@
  * 同目录按职责拆分。
  */
 import React from 'react';
+import { usePanelStore } from './shell/use-panel-store.ts';
+import { useMaxCommits } from './shell/use-max-commits.ts';
+import { useRefreshNotice } from './shell/use-refresh-notice.ts';
+import { PanelSections } from './shell/panel-sections.ts';
+import { openRepoBranchMenu, openRepoMenu } from './repo-tree/repo-menu.ts';
+import { providerDisplayNameOf } from './settings/settings-ai.ts';
 import { errorText } from '../../shared/error-text.ts';
 import { unsafeRepositoryOf } from '../../shared/safe-directory.ts';
 import {
@@ -16,54 +22,41 @@ import {
 import { REPO_OPERATION_TEXT } from '../../shared/repo-operation.ts';
 import { unresolvedConflictCountOf } from './conflicts.ts';
 import { showCheckbox, showError, showMessageWithLinks, showText } from '../ui/dialog.ts';
-import { RefFilterDialog } from './ref-filter-dialog.ts';
-import { ChangesSection, GraphSection, RepoSection } from './sections.ts';
 import { reportError } from './errors.ts';
 import { showToast, type ToastTone } from './toast.ts';
 import {
 	checkedRefIds, computeSyncMarkers, currentBranchHashes, DEFAULT_REF_FILTER, filterSummaryOf,
 	readStoredFilter, revalidatedFilter, sortRefs, writeStoredFilter,
-} from './refs.ts';
-import type { AutoFilterContext, RefFilter } from './refs.ts';
-import { openCommitMenu, openRefMenu } from './commit-menu.ts';
-import {
-	getRefFilters, migrateLegacyDrafts, primeStorage, setRefFilters,
-	storageReady as storagePrimed,
-} from './storage.ts';
-import { logClient, migrateLegacyState } from '../api/index.ts';
-import { useAutoFetch } from './use-auto-fetch.ts';
-import { useCommitStats } from './use-commit-stats.ts';
-import { useRepositoryWriteEvents } from './use-repository-write-events.ts';
-import { dropGraphWindows, rememberedMaxCommits, useGraphData } from './use-graph-data.ts';
-import { discardNoticeOf } from './discard-notice.ts';
-import { backgroundFlagsOf, refreshNoticeSince } from './refresh-status.ts';
-import { lastRefreshText as relativeRefreshText } from './refresh-time.ts';
-import type { RefreshBaseline } from './refresh-status.ts';
-import { useRepos } from './use-repos.ts';
-import { findNodeByPath } from './repo-tree.ts';
-import { mentionPathOf } from './change-tree.ts';
-import { workspaceEmptyOf } from './workspace-empty.ts';
+} from './graph/refs.ts';
+import type { AutoFilterContext, RefFilter } from './graph/refs.ts';
+import { openCommitMenu, openRefMenu } from './commit/commit-menu.ts';
+import { getRefFilters, setRefFilters, registerStorageFailureReporter } from '../store/storage.ts';
+import { logClient } from '../api/index.ts';
+import { useAutoFetch } from './graph/use-auto-fetch.ts';
+import { useCommitStats } from './commit/use-commit-stats.ts';
+import { useRepositoryWriteEvents } from './graph/use-repository-write-events.ts';
+import { dropGraphWindows, useGraphData } from './graph/use-graph-data.ts';
+import { discardNoticeOf } from './changes/discard-notice.ts';
+import { backgroundFlagsOf } from './graph/refresh-status.ts';
+import { lastRefreshText as relativeRefreshText } from './graph/refresh-time.ts';
+import { useRepos } from './repo-tree/use-repos.ts';
+import { findNodeByPath } from './repo-tree/repo-tree.ts';
+import { mentionPathOf } from './changes/change-tree.ts';
+import { workspaceEmptyOf } from './repo-tree/workspace-empty.ts';
 import { addBusy, busyFlagsOf, removeBusy, setBusyLabel } from './busy.ts';
-import { primaryActionOf } from './submit-state.ts';
-import { AI_SECTION_ANCHOR, formatDate, loadSettings, SettingsPanel, type ExternalOpenHandlers } from './settings.ts';
-import { usePanelLayout, useRefreshClock } from './use-panel-layout.ts';
-import { useCommitComposer, useTranslateReady } from './use-commit-composer.ts';
+import { primaryActionOf } from './commit/submit-state.ts';
+import { AI_SECTION_ANCHOR, formatDate } from './settings/settings.ts';
+import type { ExternalOpenHandlers } from './settings/settings-types.ts';
+import { useCommitComposer, useTranslateReady } from './commit/use-commit-composer.ts';
 import { upstreamPartsOf, useRemoteSync } from './use-remote-sync.ts';
 import { useRepoCommands } from './use-repo-commands.ts';
-import { useCommitSelection } from './use-commit-selection.ts';
-import { CancelDialog, CancelRow } from './cancel-banner.ts';
+import { useCommitSelection } from './commit/use-commit-selection.ts';
 import { cancellableEntriesOf } from './busy.ts';
-import { openRepoBranchMenu, openRepoMenu } from './repo-menu.ts';
-import { PLUGIN_VERSION } from '../shared/version.ts';
-import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
-import css from '../css/panel.module.css';
+import type { BusyScope, Commit, ConflictAction, ConflictStages, PanelRun, RefInfo, RefItem, RepoNode, RepoOperation, RepoSync, Settings } from '../shared/types.ts';
 import shared from '../css/shared.module.css';
 import { t, useLocaleRevision } from '../i18n.ts';
 
 /** 初始加载的提交数；切换仓库时回到该值。 */
-const INITIAL_MAX_COMMITS = 200;
-
-
 /** 面板属性。 */
 export interface GitGraphPanelProps extends Pick<ExternalOpenHandlers, 'onRevealPath'> {
 	/** 会话工作区路径；没有工作区时为 undefined。 */
@@ -103,19 +96,10 @@ function issueLinkingConfigOf(settings: Settings): unknown {
  * @returns 面板元素。
  */
 export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
-	const [settings, setSettings] = React.useState<Settings>(() => loadSettings());
-	const [settingsOpen, setSettingsOpen] = React.useState(false);
-	/** 打开设置时直接落位的页签；仓库区标题行与反馈入口各自指定。 */
-	const [settingsTab, setSettingsTab] = React.useState<'repo' | 'global' | 'feedback'>('repo');
-	/** 设置面板打开后要滚动到的分区锚点；重复请求时用序号触发再次滚动。 */
-	const [settingsAnchor, setSettingsAnchor] = React.useState<{ id: string; serial: number } | null>(null);
-	/**
-	 * 待重扫标志：命令写进终端后置位，窗口重新获得焦点时重扫一次。
-	 *
-	 * 克隆在终端里何时结束无法观测，因此不在面板里定时重扫——定时重扫会在克隆期间
-	 * 反复做整棵仓库树的发现与领先/落后拉取，与服务端争抢资源。
-	 */
-	const rescanPending = React.useRef(false);
+	const {
+		settings, setSettings, aiModelRead, settingsOpen, setSettingsOpen, settingsTab, setSettingsTab, settingsAnchor, setSettingsAnchor,
+		rescanPending, layout, refreshClock, graphScrollRef, storageReady,
+	} = usePanelStore(cwd);
 	const [filterOpen, setFilterOpen] = React.useState(false);
 	const [filterSearch, setFilterSearch] = React.useState('');
 	/*
@@ -123,9 +107,6 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 * 引用；自动模式不落盘（持久化形状见 refs.ts）。
 	 */
 	const [refFilter, setRefFilter] = React.useState<RefFilter>(DEFAULT_REF_FILTER);
-	/** 宿主持久化是否已预取完成：筛选在完成之后再读，否则读到的是回退值。 */
-	const [storageReady, setStorageReady] = React.useState(() => storagePrimed());
-	/** 弹窗与手选校验用的全部引用；按仓库缓存。 */
 	const [refItems, setRefItems] = React.useState<{ repo: string; items: RefItem[] } | null>(null);
 	/** 引用清单的作废计数：分支/标签/远程变化后递增，手选筛选据此重新校验。 */
 	const [refsRevision, setRefsRevision] = React.useState(0);
@@ -143,37 +124,6 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	);
 	/** 各冲突路径的阶段；分组的动作可用性据此判定，随条目变化重取。 */
 	const [conflictStages, setConflictStages] = React.useState<ReadonlyMap<string, ConflictStages>>(new Map());
-	/*
-	 * 宿主状态预取。
-	 *
-	 * 预取是异步的，而上面这些 useState 的初始值在挂载时同步取过；那时缓存还空着，拿到的是回退值，
-	 * 且 useState 的初始值不会随预取完成自动重算 —— 不显式回填，每次进入都会显示默认值（表现为
-	 * 「设置每次都被重置」）。预取完成后因此把这几项按真实值重新写入。
-	 *
-	 * 状态迁移与预取串行，且预取完成才回填：设置面板、布局高度都只在用户打开时可见，与首屏三区
-	 * 无关，因此不占用首屏关键路径。仓库位置由宿主在发现命令里自行读取，这里不预取。
-	 */
-	React.useEffect(() => {
-		if (cwd === undefined) return undefined;
-		const cancelled = { current: false };
-		void (async () => {
-			// 先迁移浏览器里的旧数据，再预取：顺序反了会把旧值当成已迁移。
-			// 草稿是会话级数据，不经过宿主迁移，也不受宿主迁移标记约束。
-			migrateLegacyDrafts();
-			await migrateLegacyState(cwd);
-			await primeStorage(cwd);
-			if (cancelled.current) return;
-			setSettings(loadSettings());
-			layout.reload();
-			// 引用筛选也按仓库回填；标记就绪让载入 effect 重跑一次。
-			setStorageReady(true);
-		})();
-		return () => { cancelled.current = true; };
-	}, [cwd]);
-	const layout = usePanelLayout();
-	const refreshClock = useRefreshClock();
-	const graphScrollRef = React.useRef<HTMLDivElement | null>(null);
-
 	const {
 		repoNodes, treeStatus, treeNote, selectedId, expandedIds, visibleRows, syncById, selectedNode,
 		selectNode, toggleNode, setSelectedId, rescan, refreshTree, rescanTree, treeRefreshing,
@@ -208,18 +158,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		[hasWorkspace, treeStatus, selectedNode, workspaceIsRepo],
 	);
 
-	/**
-	 * 已加载的提交数上限。
-	 *
-	 * 触底自动加载会持续累加，切换仓库时收回到该仓库上次的值（没有记录时用初始值）：避免跨仓库
-	 * 累积，同时保证切回同一仓库时提交图窗口缓存的键不变、不必重发 `git log`。初值同样取缓存，
-	 * 否则首帧按初始值取数后，又按恢复值重取一次。
-	 */
-	const [maxCommits, setMaxCommits] = React.useState(
-		() => (workingTreePath === null ? INITIAL_MAX_COMMITS : (rememberedMaxCommits(workingTreePath) ?? INITIAL_MAX_COMMITS)),
-	);
-
-	/** 当前选中节点的领先/落后与分支信息；随快照刷新写回。 */
+	const maxCommits = useMaxCommits(workingTreePath);
 	const currentSync = selectedId === null ? undefined : syncById.get(selectedId);
 	/**
 	 * 把筛选状态写回当前仓库。
@@ -394,7 +333,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 *
 	 * 进入新仓库属于「用户主动切换」：清空旧仓库的数据并置加载态，随后的加载走 full 模式。
 	 */
-	const selectNodeAndReset = React.useCallback((node) => {
+	const selectNodeAndReset = React.useCallback((node: RepoNode) => {
 		if (node.id === selectedId) return;
 		selectNode(node);
 		setState((previous) => ({
@@ -528,6 +467,12 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	const notify = React.useCallback((message: string): Promise<void> => {
 		void showError(message);
 		return Promise.resolve();
+	}, []);
+
+	React.useEffect(() => {
+		return registerStorageFailureReporter((reason) => {
+			void showError(t('状态未能保存到宿主：{__p0__}', { __p0__: reason }));
+		});
 	}, []);
 
 	/** 结果告知：动作已完成的结论与需要用户继续处理的状态，顶部轻量提示，不打断操作。 */
@@ -748,8 +693,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			});
 			if (label === null) return;
 			await run('commit', async () => {
-				const error = await pushStash(workingTreePath as string, label, true);
-				if (error !== null) throw new Error(error);
+				await pushStash(workingTreePath as string, label, true);
 			}, undefined, undefined, { intent: t("贮藏改动") });
 		})();
 	}, [run, workingTreePath]);
@@ -776,16 +720,6 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		detail: state.detail, busyFlags, selectedNode, pickDirectory, runInTerminal, openDiff,
 		actions: { run, withProgress, notify, announce }, setState, rescanPending, setSettings,
 	});
-
-	/*
-	 * 切换仓库时把已加载提交数收回到该仓库上次的值（没有记录时用初始值）：避免跨仓库累积，
-	 * 同时保证切回同一仓库时窗口缓存的键不变、不必重发 `git log`。
-	 */
-	React.useEffect(() => {
-		setMaxCommits(workingTreePath === null
-			? INITIAL_MAX_COMMITS
-			: (rememberedMaxCommits(workingTreePath) ?? INITIAL_MAX_COMMITS));
-	}, [workingTreePath]);
 
 	/*
 	 * 后台刷新指示：两个分区各自按作用面取进行中标志，「上次刷新」文案每 30 秒重算一次，
@@ -821,31 +755,9 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 */
 	const overwriteChoicesAvailable = showSyncButton && remoteSync.overwriteChoicesAvailable;
 
-	/*
-	 * 后台刷新完成后的轻量告知：只在条目数或已加载提交数变化时给一次，不打断操作。
-	 *
-	 * 判据是 `lastRefreshAt` 推进——它只由后台刷新写入，用户主动刷新（`full`）不经过
-	 * 后台登记，因此不会被告知「结果就在眼前的那一次刷新」。
-	 *
-	 * 只有取数范围相同且两轮都已就绪时才比较计数：换仓库、换引用起点、加载更多与加载中
-	 * 的计数不是同一批数据，差值会被误报成「提交图 ±全部提交数」。
-	 */
-	const noticeBaselineRef = React.useRef<RefreshBaseline | null>(null);
-	React.useEffect(() => {
-		if (state.lastRefreshAt <= 0) return;
-		if (noticeBaselineRef.current?.at === state.lastRefreshAt) return;
-		const current: RefreshBaseline = {
-			at: state.lastRefreshAt,
-			scope: graphScope,
-			ready: state.phase === 'ready',
-			entries: state.entries.length,
-			// 已加载的日志记录数：宿主给出的下一页偏移，不含贮藏行与未提交伪提交行。
-			commits: state.nextSkip,
-		};
-		const notice = refreshNoticeSince(noticeBaselineRef.current, current);
-		noticeBaselineRef.current = current;
-		if (notice !== '') showToast(notice);
-	}, [state.lastRefreshAt, state.phase, state.entries, state.nextSkip, graphScope]);
+	useRefreshNotice({
+		lastRefreshAt: state.lastRefreshAt, phase: state.phase, entriesCount: state.entries.length, nextSkip: state.nextSkip, graphScope,
+	});
 
 
 	/* ── 右键菜单组装 ─────────────────────────────────────────── */
@@ -915,8 +827,10 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	}, [loadMore]);
 	/** 从所有远程抓取。抓取可能长时间无响应，因此允许用户手动停止。 */
 	const fetchAll = React.useCallback(() => {
+		const repo = workingTreePath;
+		if (repo === null) return;
 		void run('network', async (cancelKey) => {
-			await fetchRepo(workingTreePath, null, settings.fetchAndPrune, settings.fetchAndPruneTags, null, cancelKey);
+			await fetchRepo(repo, null, settings.fetchAndPrune, settings.fetchAndPruneTags, null, cancelKey);
 		}, undefined, undefined, { intent: t("从所有远程抓取"), cancellable: true, label: t("抓取") });
 	}, [run, workingTreePath, settings.fetchAndPrune, settings.fetchAndPruneTags]);
 	/** 打开设置面板。 */
@@ -1027,152 +941,112 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		return React.createElement('div', { className: shared.empty }, t("该会话没有工作区目录"));
 	}
 
-	return React.createElement(
-		'div',
-		{ className: css.root },
-
-		React.createElement(SettingsPanel, {
-			open: settingsOpen, onClose: () => { setSettingsOpen(false); }, initialTab: settingsTab,
-		scrollTo: settingsAnchor?.id ?? null, scrollSerial: settingsAnchor?.serial ?? 0,
-			cwd: workingTreePath, pluginVersion: PLUGIN_VERSION,
-			onOpenFile: openLogFile, onRevealPath,
-			settings, onChange: repoCommands.changeSettings, remotes: state.remotes, onDeleteRemote: repoCommands.deleteRemoteByName,
-			onAddRemote: repoCommands.handleAddRemote, onEditRemote: repoCommands.handleEditRemote, onExportConfig: repoCommands.handleExportConfig,
-			onCheckSsh: remoteSync.handleCheckSsh,
-			userDetails: repoCommands.userDetails, onEditUserDetails: repoCommands.handleEditUserDetails, onDeleteUserDetails: repoCommands.handleDeleteUserDetails,
-		}),
-
-		filterOpen && React.createElement(RefFilterDialog, {
-			refs: dialogRefs,
-			selected: checkedIds, search: filterSearch,
-			onSearch: setFilterSearch,
-			/*
-			 * 勾选一处即转为手选：从当前生效集合出发增删；集合清空时回退自动
-			 * （VS Code 的手选没有「空集合」状态）。
-			 */
-			onToggle: (id: string) => {
-				const next = new Set(checkedIds);
-				if (next.has(id)) next.delete(id);
-				else next.add(id);
-				const ids = dialogRefs.filter((ref) => next.has(ref.id)).map((ref) => ref.id);
-				patchFilter(ids.length === 0 ? DEFAULT_REF_FILTER : { mode: 'manual', ids });
-			},
-			onSelectAll: (checked: boolean) => { patchFilter(checked ? { mode: 'all', ids: [] } : DEFAULT_REF_FILTER); },
-			// 勾选态一律由模式决定，不看勾选内容反推：模式是唯一事实来源。
-			allChecked: refFilter.mode === 'all',
-			autoChecked: refFilter.mode === 'auto',
-			// 「自动」与「全部」互斥：取消其中一个即落到另一个，不留未选状态。
-			onToggleAuto: (checked: boolean) => { patchFilter(checked ? DEFAULT_REF_FILTER : { mode: 'all', ids: [] }); },
-			onClose: () => { setFilterOpen(false); },
-		}),
-
-		// ── 存储库 ──────────────────────────────────────────────
-		React.createElement(RepoSection, {
-			open: layout.repoSecOpen, height: layout.repoHeight, busy: busyFlags,
-			treeStatus, treeNote, visibleRows, selectedId, expandedIds, syncById,
-			/*
-			 * 选中行用快照值；但快照属于**已加载的那个仓库**，选中节点不是它时不得借用。
-			 *
-			 * 未检出的子模块没有可读数据，取数目标为 null，快照仍是上一个仓库的；照搬会让该行显示
-			 * 父仓库的分支。
-			 */
-			selectedSync: selectedNode === null || workingTreePath !== selectedNode.path ? null : selectedSync,
-			loadedPath: workingTreePath,
-			headHash: headCommitHash,
-			onToggleSection: layout.toggleRepoSec,
-			onOpenSettings: openSettingsPanel,
-			onOpenFeedback: openFeedbackPanel,
-			onClone: repoCommands.handleClone, cloneBusy: repoCommands.cloneBusy,
-			refreshing: treeRefreshing, onRescanTree: rescanTree,
-			onSelect: selectNodeAndReset,
-			onToggle: toggleNode,
-			onMoreActions: (node, event) => { openRepoMenu({ workingTreePath, state, settings, pushHookActive: composer.hooksState.push, runHooks: composer.runHooks, setRunHooks: composer.setRunHooks, setState, selectNodeAndReset, setSelectedId, run, refresh, rescan, refreshTree, pushCurrentBranch: remoteSync.pushCurrentBranch }, node, event); },
-			onBranchClick: (node, event) => { openRepoBranchMenu({ workingTreePath, state, settings, pushHookActive: composer.hooksState.push, runHooks: composer.runHooks, setRunHooks: composer.setRunHooks, setState, selectNodeAndReset, setSelectedId, run, refresh, rescan, refreshTree, pushCurrentBranch: remoteSync.pushCurrentBranch }, node, event); },
-			onResizeStart: layout.startRepoResize,
-		}),
-
-		// ── 可停止操作的行内入口（非阻塞型）──────────────
-		React.createElement(CancelRow, {
-			busy: state.busy, onCancel: handleCancelOperation,
-			// 弹窗被「继续等待」收起时改由行内入口承载，停止入口始终可见。
-			extraRowKeys: cancelDialogDismissed === null ? [] : [cancelDialogDismissed],
-		}),
-
-		// ── 更改 ──────────────────────────────────────────────
-		React.createElement(ChangesSection, {
-			entries: state.entries, entriesTruncated: state.entriesTruncated, busy: busyFlags, phase: state.entriesPhase,
-			workingTreePath, head: state.head,
-			message: composer.message, onMessageChange: composer.setMessage, amend: composer.amend, onToggleAmend: composer.toggleAmend, onStash: handleStash,
-			// 任一类钩子存在即显示：同一个勾选项同时决定提交与推送是否带 --no-verify。
-			hooksActive: composer.hooksActive, runHooks: composer.runHooks, onToggleRunHooks: composer.setRunHooks,
-			showTranslate: composer.showTranslate, translateBusy: composer.translateBusy, onTranslate: composer.handleTranslate,
-			aiBusy: composer.aiBusy, aiWarning: composer.aiWarning, aiStats: composer.aiStats, onAiCommit: composer.handleAiCommit,
-			onOpenAiSettings: openAiSettings,
-			showSyncButton,
-			syncBehind: state.behind,
-			syncAhead: state.ahead,
-			onSync: remoteSync.handleSync,
-			showPublishButton, onPublish: remoteSync.handlePublish,
-			canSubmit: composer.canSubmit, onSubmit: composer.submit, onRefresh: refreshAll,
-			onSyncContextMenu: overwriteChoicesAvailable ? remoteSync.handleSyncContextMenu : undefined,
-			collapsedByGroup, groupExpanded, toggleChange, toggleGroup, run,
-			resolveConflict: async (repo, paths, action) => resolveConflictCommand(repo, paths, action),
-			onResolveConflict: handleResolveConflict,
-			unresolvedConflicts: unresolvedConflicts,
-			conflictStages,
-			onOpenConflict: handleOpenConflict,
-			stagePaths, unstagePaths, discardPaths: handleDiscardPaths, openDiff,
-			onAddToGitignore: repoCommands.handleAddToGitignore, onAddToLocalExclude: repoCommands.handleAddToLocalExclude,
-			onAddToChat: onInsertText === undefined ? undefined : handleAddToChat,
-			hasLocalExclude: (repoCommands.localExclude?.entries.length ?? 0) > 0, onShowLocalExclude: repoCommands.handleShowLocalExclude,
-			operation: state.operation, onAbortOperation: handleAbortOperation,
-			refreshing: backgroundFlags.entries, lastRefresh: lastRefreshText,
-			empty: workspaceEmpty, emptyBusy: emptyActionBusy,
-			onEmptyAction: () => { if (workspaceEmpty !== null) runEmptyAction(workspaceEmpty); },
-		}),
-
-		// ── 图形 ────────────────────────────────────────────────
-		React.createElement(GraphSection, {
-			open: layout.graphSecOpen, height: layout.graphHeight, busy: busyFlags, phase: state.phase,
-			commitCount: state.commits.length, selectedNode, graphScrollRef,
-			commits: state.commits,
-			head: state.head, selectedHash: state.selectedHash, scrollTo,
-			localTip: syncMarkers.localTip, remoteTip: syncMarkers.remoteTip, baseTip: syncMarkers.baseHash,
-			upstream: state.upstream,
-			moreCommitsAvailable: state.more, statsByHash, messageByHash,
-			translatedByHash, translatedFromByHash, translatingHash, translateReady, onTranslateCommit: translateCommit,
-			onCancelTranslateCommit: cancelTranslateCommit,
-			graphTranslated, graphTranslating,
-			onTranslateVisible: translateCommits, onCancelTranslate: cancelTranslateCommits,
-			detail: state.detail, detailCollapsed: collapsedByGroup.detail, settings,
-			onToggleSection: layout.toggleGraphSec,
-			onToggleChange: toggleChange,
-			onOpenDiff: openDiff,
-			onToggleCommit: toggleCommit,
-			// 触底追加一个窗口：宿主按 offset 返回下一段，客户端不持有完整历史。
-	onLoadMore: loadMoreCommits,
-			onContextMenu: handleContextMenu,
-			onHoverCommit: hoverCommit,
-			onOpenFilter: openFilterDialog,
-			filterSummary,
-			filterActive: refFilter.mode !== 'all',
-			onGoToHead: goToHead,
-			onFetch: fetchAll,
-			onRefresh: refreshAll,
-			onResizeStart: layout.startGraphResize,
-			formatDate: dateFmt, formatDetail: dateDetail,
-			issueLinking,
-			refreshing: backgroundFlags.graph, lastRefresh: lastRefreshText,
-			empty: workspaceEmpty, emptyBusy: emptyActionBusy,
-			onEmptyAction: () => { if (workspaceEmpty !== null) runEmptyAction(workspaceEmpty); },
-		}),
-
-		// ── 阻塞型可停止操作的弹窗：只覆盖插件面板，不干预 DSH 本体 ──
-		blockingCancellable !== null && cancelDialogDismissed !== blockingCancellable.cancelKey
-			? React.createElement(CancelDialog, {
-				busy: state.busy, onCancel: handleCancelOperation,
-				onClose: () => { setCancelDialogDismissed(blockingCancellable.cancelKey); },
-			})
-			: null,
-	);
+	return React.createElement(PanelSections, {
+		graphScrollRef,
+		state,
+		setState,
+		settings,
+		setSettings,
+		aiModelRead,
+		settingsOpen,
+		setSettingsOpen,
+		settingsTab,
+		settingsAnchor,
+		layout,
+		repoNodes,
+		treeStatus,
+		treeNote,
+		selectedId,
+		expandedIds,
+		visibleRows,
+		syncById,
+		selectedNode,
+		selectNodeAndReset,
+		toggleNode,
+		rescan,
+		refreshTree,
+		rescanTree,
+		treeRefreshing,
+		workingTreePath,
+		selectedSync,
+		headCommitHash,
+		busyFlags,
+		composer,
+		remoteSync,
+		repoCommands,
+		handleCancelOperation,
+		cancelDialogDismissed,
+		setCancelDialogDismissed,
+		showSyncButton,
+		showPublishButton,
+		refreshAll,
+		overwriteChoicesAvailable,
+		collapsedByGroup,
+		groupExpanded,
+		toggleChange,
+		toggleGroup,
+		resolveConflictCommand,
+		handleResolveConflict,
+		unresolvedConflicts,
+		conflictStages,
+		handleOpenConflict,
+		stagePaths,
+		unstagePaths,
+		handleDiscardPaths,
+		openDiff,
+		onInsertText,
+		handleAddToChat,
+		handleAbortOperation,
+		backgroundFlags,
+		lastRefreshText,
+		workspaceEmpty,
+		emptyActionBusy,
+		runEmptyAction,
+		scrollTo,
+		syncMarkers,
+		statsByHash,
+		messageByHash,
+		translatedByHash,
+		translatedFromByHash,
+		translatingHash,
+		translateReady,
+		translateCommit,
+		cancelTranslateCommit,
+		graphTranslated,
+		graphTranslating,
+		translateCommits,
+		cancelTranslateCommits,
+		toggleCommit,
+		handleContextMenu,
+		hoverCommit,
+		openFilterDialog,
+		filterSummary,
+		goToHead,
+		fetchAll,
+		dateFmt,
+		dateDetail,
+		issueLinking,
+		blockingCancellable,
+		handleStash,
+		filterOpen,
+		setFilterOpen,
+		dialogRefs,
+		checkedIds,
+		filterSearch,
+		setFilterSearch,
+		patchFilter,
+		refFilter,
+		run,
+		refresh,
+		setSelectedId,
+		openLogFile,
+		onRevealPath,
+		openRepoMenu,
+		openRepoBranchMenu,
+		openSettingsPanel,
+		openFeedbackPanel,
+		openAiSettings,
+		loadMoreCommits,
+		providerDisplayNameOf,
+	});
 }

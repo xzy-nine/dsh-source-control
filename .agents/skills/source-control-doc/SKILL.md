@@ -40,7 +40,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 5. 按该顺序写 `Summary`、`Table of Contents`、面向用户的内容、面向开发者的内容、可选的 `Further Exploration` 与最后的 `Dev Note`（文档类型允许时）。
 6. 校验页面与其声明的所有者一致：标题、列表、表格、代码与链接的布局保持稳定，改动不超出该页范围。
 7. 对照源码、测试、生成器、包元数据或当前决策所有者校验每条断言，并按下方事实核查流程实际运行页面所指示的操作。先更新所有者，再改任何派生产物。
-8. 先跑聚焦检查，再跑 `pnpm run test:docs`、`pnpm run verify-all`、`pnpm run lint` 与 `git diff --check`；完整复读 diff，先查正确性，再查简洁度与仓库契合度。
+8. 先跑聚焦检查，再跑 `pnpm run test:docs`、`pnpm run test:docs`、`pnpm run lint` 与 `git diff --check`；完整复读 diff，先查正确性，再查简洁度与仓库契合度。
 
 <a id="fact-check-procedure-test-do-not-assume"></a>
 
@@ -52,7 +52,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 2. **在当前检出上实际运行每个声称的操作。** 逐条执行文档将要展示的 CLI 命令、配置片段、profile 或 patch 示例；只记录你观察到的内容，包括确切输出、告警与失败形态。若某条断言依赖你没有的密钥或网络，说明这一点并点明验证所有者，而不是断言其行为。
 3. **删掉无法复现的内容。** 绝不凭记忆、类比或相邻包 README 搬运命令、字段、默认值或行为。断言无法复现时，改正断言——不是改正测试。
 4. **对照最新 master 检查旧文档。** 修订既有页面前先 `git fetch origin`，把该节与 `origin/master` 对比；配对 sidecar 可恢复任一侧最后确认的文本。master 上的过期陈述仍然是错的：按代码改正，而不是按旧散文。
-5. **每次编辑后跑门禁。** 每次改动都重跑 `pnpm run verify-all`，让机械检查覆盖新的内容。
+5. **每次编辑后跑门禁。** 每次改动都重跑 `pnpm run test:docs`，让机械检查覆盖新的内容。
 
 <a id="voice-rules"></a>
 
@@ -121,7 +121,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 - 生成的参考页：运行确定性新鲜度检查并报告检索规模指标。
 - 技能：运行仓库的技能调用元数据检查。
 
-在完整跑 `pnpm run verify-all` 之前，先用 `pnpm run test:docs` 跑快速综合文档检查（换行、链接、预算、技能元数据、Agent Note 门禁）。
+在完整跑 `pnpm run test:docs` 之前，先用 `pnpm run test:docs` 跑快速综合文档检查（换行、链接、预算、技能元数据、Agent Note 门禁）。
 
 <a id="dev-note"></a>
 

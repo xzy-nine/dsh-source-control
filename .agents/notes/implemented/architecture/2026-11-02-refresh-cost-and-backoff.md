@@ -21,7 +21,7 @@ Status: implemented
 
 ### 抓取退避
 
-`panel/change-events.ts` 的 `nextAutoFetchPeriodMs(currentMs, baseMs, changed)`：无新引用时在当前值上翻倍，上限为 `max(baseMs, AUTO_FETCH_BACKOFF_MAX_SECONDS × 1000)`；拉到新引用即复位到 `baseMs`。上限取与基础周期的较大者，基础周期本身超过 30 分钟时不把用户的选择压小。
+`shared/change-events.ts` 的 `nextAutoFetchPeriodMs(currentMs, baseMs, changed)`：无新引用时在当前值上翻倍，上限为 `max(baseMs, AUTO_FETCH_BACKOFF_MAX_SECONDS × 1000)`；拉到新引用即复位到 `baseMs`。上限取与基础周期的较大者，基础周期本身超过 30 分钟时不把用户的选择压小。
 
 `panel/use-auto-fetch.ts` 用 `periodMs` 承载当前周期；抓取抛错不改变周期（失败不等于「远端没有新引用」）。模块级 `lastFetchAt` 记各仓库上次抓取结束时刻：切仓库或切会话会重建循环，距上次不足一个基础周期时先补足剩余时间，来回切换因此不再各触发一次完整抓取。手动抓取走面板的 `run('network')`，不经本 hook。
 

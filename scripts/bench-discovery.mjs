@@ -2,14 +2,14 @@
  * 仓库发现耗时度量：直接调用宿主发现层，输出完整扫描与已知路径快路径的耗时。
  *
  * 用法：node scripts/bench-discovery.mjs <工作区根> [轮数]
- * 依赖宿主产物 lib/src/source-control/repo-discovery.js。
+ * 依赖宿主产物 lib/src/source-control/repo/repo-discovery.js。
  */
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const modulePath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
+const modulePath = join(root, 'lib', 'src', 'source-control', 'repo', 'repo-discovery.js');
 if (!existsSync(modulePath)) {
 	console.error('未找到宿主产物：' + modulePath);
 	process.exit(1);

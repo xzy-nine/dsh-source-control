@@ -19,20 +19,25 @@ import {
 	LANE_STROKE, MERGE_CORE_RADIUS, MERGE_NODE_RADIUS, NODE_RADIUS,
 	REMOTE_REF_COLOUR, RING_STROKE, ROW_HEIGHT, HEAD_REF_COLOUR,
 	laneCentre, laneSpanWidth, layoutCommits, nodeOuterRadius, segmentGeometry,
+	type LaneRow,
 } from './lanes.ts';
 import { RemoteRefIcon, TagRefIcon, TranslateIcon } from '../ui/ref-icons.ts';
 import { GitGraphIcon } from '../ui/plugin-icon.ts';
-import { interfaceLanguage, showTranslateEntry, translatedTitle } from '../panel/language.ts';
-import { remoteNameOfBranch } from '../panel/github.ts';
+import { interfaceLanguage, showTranslateEntry, translatedTitle } from '../ui/language.ts';
+import { remoteNameOfBranch } from '../shared/github.ts';
 import css from '../css/graph.module.css';
 import shared from '../css/shared.module.css';
 import { cx } from '../css/cx.ts';
 import {
-	avatarUrlsOf, groupText, labelsOf, titleOf,
+	avatarUrlsOf, groupText, labelsOf, titleOf, type RefLabel,
 } from './row-model.ts';
-import { useGraphWindowing } from './use-graph-windowing.ts';
-import { ROW_HEIGHT as ROW_HEIGHT_FOR_STICKY, useStuckFolders } from '../panel/use-stuck-folders.ts';
+import { useGraphWindowing, type ScrollToRowRequest } from './use-graph-windowing.ts';
+import { useStuckFolders } from '../shared/use-stuck-folders.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
+import { rowKeyHandler } from '../ui/row-keys.ts';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { collapseMotion } from '../ui/motion.ts';
+import type { Commit, CommitStats, RefInfo } from '../shared/types.ts';
 
 /** MarkdownText 所需的本地化标签。 */
 const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
@@ -45,7 +50,7 @@ const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, foo
  * @param props.urls - 候选地址，按优先次序。
  * @returns 头像元素。
  */
-function AvatarImage({ urls }) {
+function AvatarImage({ urls }: { readonly urls: readonly string[] }) {
 	const [index, setIndex] = React.useState(0);
 	const [failed, setFailed] = React.useState(false);
 	if (failed || index >= urls.length) {
@@ -76,7 +81,12 @@ function AvatarImage({ urls }) {
  * @param props.isUncommitted - 是否是工作区未提交行。
  * @returns SVG 元素。
  */
-function LaneCellView({ row, isHead, isMerge, isUncommitted }) {
+function LaneCellView({ row, isHead, isMerge, isUncommitted }: {
+	readonly row: LaneRow;
+	readonly isHead: boolean;
+	readonly isMerge: boolean;
+	readonly isUncommitted: boolean;
+}) {
 	const width = laneSpanWidth(row.width);
 	const half = ROW_HEIGHT / 2;
 	const colour = row.colour;
@@ -91,10 +101,10 @@ function LaneCellView({ row, isHead, isMerge, isUncommitted }) {
 	 * 每条直线对应一个 M-L 子路径，样式与位置与逐条绘制完全一致。
 	 */
 	const lineParts = new Map<string, string[]>();
-	const curves = [];
+	const curves: React.ReactElement[] = [];
 	// 未提交行的线用虚线，与真实提交区分。
 	const dash = isUncommitted ? { strokeDasharray: '2 2' } : {};
-	(row.segments ?? []).forEach((segment, index) => {
+	row.segments.forEach((segment, index) => {
 		// 未提交行不画节点，其出线因此从行顶起画、贯穿整行，不留节点处的断口。
 		const shaped = isUncommitted && !segment.fromTop ? { ...segment, fromTop: true } : segment;
 		const geometry = segmentGeometry(shaped, node);
@@ -122,11 +132,11 @@ function LaneCellView({ row, isHead, isMerge, isUncommitted }) {
 		})),
 		...curves,
 	];
-	const ring = (radius, key) => React.createElement('circle', {
+	const ring = (radius: number, key: string) => React.createElement('circle', {
 		key, cx, cy: half, r: radius, fill: 'none', stroke: colour, strokeWidth: RING_STROKE,
 	});
 	// 领先/落后指示：外圈实心 + 中圈透明 + 内圈虚线，虚线表示尚未同步。
-	const indicatorNodes = (nodeColour) => [
+	const indicatorNodes = (nodeColour: string) => [
 		React.createElement('circle', { key: 'outer', cx, cy: half, r: INDICATOR_NODE_RADIUS, fill: nodeColour }),
 		React.createElement('circle', { key: 'mid', cx, cy: half, r: INDICATOR_RING_RADIUS, fill: 'none' }),
 		React.createElement('circle', {
@@ -182,7 +192,7 @@ const REF_CLASSES: Record<string, string> = {
  * @param props.expanded - 是否把默认收起的种类展开为「图标 + 名称」药丸。
  * @returns 标记元素。
  */
-function RefChipView({ label, expanded = false }) {
+function RefChipView({ label, expanded = false }: { readonly label: RefLabel; readonly expanded?: boolean }) {
 	const icon = label.kind === 'remote'
 		? React.createElement(RemoteRefIcon)
 		: label.kind === 'tag'
@@ -226,27 +236,61 @@ const RefChip = React.memo(RefChipView);
  * @param props.onCancelTranslate - 取消该提交的翻译，回到原文。
  * @returns 卡片正文元素。
  */
+/** 日期格式化字段：悬停卡片、提交行与提交图共用。 */
+interface CommitFormatting {
+	readonly formatDate: (seconds: number) => string;
+	readonly formatDetail: (seconds: number) => string;
+}
+
+/** 单条提交的翻译状态：悬停卡片与提交行共用。 */
+interface CommitTranslationState {
+	readonly translation: string | null;
+	readonly translatedFrom: string | null;
+	readonly translating: boolean;
+	readonly translateReady: boolean;
+}
+
+/** 悬停卡片与提交行共用的译文与格式化字段。 */
+interface CommitTextFields extends CommitFormatting, CommitTranslationState {}
+
+/** 按提交哈希发起的翻译与取消回调。 */
+interface TranslateCommitCallbacks {
+	readonly onTranslateCommit?: ((hash: string, text: string) => void) | undefined;
+	readonly onCancelTranslateCommit?: ((hash: string) => void) | undefined;
+}
+
+interface CommitCardProps extends CommitTextFields {
+	readonly commit: Commit;
+	readonly labels: readonly RefLabel[];
+	readonly stats: CommitStats | null;
+	readonly markdown: boolean;
+	readonly showAvatars: boolean;
+	readonly message: string | null;
+	readonly onTranslate?: ((text: string) => void) | undefined;
+	readonly onCancelTranslate?: (() => void) | undefined;
+}
+
 function CommitCard({
 	commit, labels, stats, formatDate, formatDetail, markdown, showAvatars, message,
 	translation, translatedFrom, translating, translateReady, onTranslate, onCancelTranslate,
-}) {
+}: CommitCardProps) {
 	const isUncommitted = commit.hash === '*';
 	const dated = typeof commit.date === 'number' && Number.isFinite(commit.date);
 	const timeText = dated ? formatDate(commit.date) : '';
 	const detail = dated ? formatDetail(commit.date) : '';
 	const timeLabel = detail === '' || detail === timeText ? timeText : `${timeText}（${detail}）`;
 	// 完整提交信息优先：列表里的 message 来自 `%s`，只有标题一行。
-	const original = typeof message === 'string' && message !== '' ? message : String(commit.message ?? '');
+	const original = typeof message === 'string' && message !== '' ? message : (commit.message ?? '');
 	// 整条信息已翻译且内容未变时正文用译文；只译了标题时正文仍用原文。
-	const fullTranslated = translation !== null && translation !== undefined && translatedFrom === original;
+	const fullTranslated = translation !== null && translatedFrom === original;
 	const fullMessage = fullTranslated ? translation : original;
 	// 首行是标题，保持卡片自身字号；其余是正文，字号更小、行距更紧，且不留空行。
 	const [originalTitle, ...bodyLines] = fullMessage.split('\n');
 	// 标题：批量翻译只译标题，单条翻译译整条信息；两者都取译文首行。
 	const titleLine = translatedTitle(
-		titleOf(commit), original, translation ?? null, translatedFrom ?? null,
+		titleOf(commit), original, translation, translatedFrom ?? null,
 	) ?? originalTitle;
-	const body = bodyLines.filter((line) => line.trim() !== '');
+	const body = bodyLines.filter((line: string) => line.trim() !== '');
 	const avatars = showAvatars && !isUncommitted ? avatarUrlsOf(commit.email ?? commit.author, 40) : [];
 	// key 取首个候选：换作者时重建，尝试进度不跨提交沿用。
 	const avatarEl = avatars.length > 0
@@ -254,11 +298,11 @@ function CommitCard({
 		: React.createElement(IconUserOutlineRegular, { size: 13, className: css.cardIcon });
 	// 判定与提交信息框共用同一函数：服务可用、内容非空且以非当前语言为主。
 	const translatable = !isUncommitted && showTranslateEntry({
-		ready: translateReady === true, busy: false, text: original,
+		ready: translateReady, busy: false, text: original,
 		locale: interfaceLanguage(), translatedFrom,
 	});
 	// 已翻译或正在翻译时一律保留入口：进行中隐藏会让按钮在点击后消失，取消无处可点。
-	const showTranslate = !isUncommitted && (fullTranslated || translating === true || translatable);
+	const showTranslate = !isUncommitted && (fullTranslated || translating || translatable);
 	return React.createElement(
 		'div',
 		{ className: css.card },
@@ -275,17 +319,17 @@ function CommitCard({
 				className: cx(css.cardAction, fullTranslated && css.cardActionOn),
 				title: fullTranslated
 					? t("取消翻译，显示原文")
-					: (translating === true ? t("正在翻译…") : t("把提交信息翻译为当前语言")),
+					: (translating ? t("正在翻译…") : t("把提交信息翻译为当前语言")),
 				'aria-label': fullTranslated ? t("取消翻译") : t("翻译"),
 				'data-translated': fullTranslated ? '1' : undefined,
-				'data-translating': translating === true ? '1' : undefined,
+				'data-translating': translating ? '1' : undefined,
 				onClick: () => {
 					// 进行中或已译时再点即取消；否则发起翻译。
-					if (translating === true || fullTranslated) onCancelTranslate?.();
+					if (translating || fullTranslated) onCancelTranslate?.();
 					else onTranslate?.(original);
 				},
 			}, React.createElement(TranslateIcon, { inverted: fullTranslated }),
-				fullTranslated ? t("取消翻译") : (translating === true ? t("翻译中…") : t("翻译"))),
+				fullTranslated ? t("取消翻译") : (translating ? t("翻译中…") : t("翻译"))),
 		),
 		React.createElement(
 			'div',
@@ -300,7 +344,7 @@ function CommitCard({
 				: React.createElement('div', { className: css.cardBody },
 					...body.map((line, index) => React.createElement('div', { key: `line-${index}` }, line)))),
 		),
-		stats !== null && stats !== undefined && React.createElement(
+		stats !== null && React.createElement(
 			'div',
 			{ className: css.cardStats },
 			t(`已更改 {__p0__} 个文件，{__p1__} 行插入(+)，{__p2__} 行删除(-)`, { __p0__: stats.files, __p1__: stats.additions, __p2__: stats.deletions }),
@@ -332,24 +376,24 @@ function CommitCard({
  * @param issueLinking - { issueRegex, issueUrlTemplate }。
  * @returns 行内节点数组。
  */
-function renderSubject(message, issueLinking) {
+function renderSubject(message: string, issueLinking: unknown): React.ReactNode[] {
 	if (issueLinking === null || issueLinking === undefined) {
 		return [message];
 	}
-	const regexSource = issueLinking.issueRegex;
-	const template = issueLinking.issueUrlTemplate;
+	const regexSource = (issueLinking as { issueRegex?: unknown }).issueRegex;
+	const template = (issueLinking as { issueUrlTemplate?: unknown }).issueUrlTemplate;
 	if (typeof regexSource !== 'string' || regexSource === '' || typeof template !== 'string' || template === '') {
 		return [message];
 	}
-	let regex;
+	let regex: RegExp;
 	try {
 		regex = new RegExp(regexSource, 'g');
 	} catch {
 		return [message];
 	}
-	const parts = [];
+	const parts: React.ReactNode[] = [];
 	let last = 0;
-	let match;
+	let match: RegExpExecArray | null;
 	let key = 0;
 	while ((match = regex.exec(message)) !== null) {
 		const id = groupText(match, 1) ?? match[0];
@@ -387,12 +431,30 @@ function renderSubject(message, issueLinking) {
  * @param props.widthAnchorRef - 卡片宽度对齐用的图区元素。
  * @returns 行元素。
  */
+interface CommitRowProps extends CommitTextFields, TranslateCommitCallbacks {
+	readonly commit: Commit;
+	readonly row: LaneRow;
+	readonly head: string | null;
+	readonly selected: boolean;
+	readonly onSelect: (hash: string, additive?: boolean) => void;
+	readonly onContextMenu?: ((args: { commit: Commit; refInfo: RefInfo | null; event: React.MouseEvent<HTMLElement> }) => void) | undefined;
+	readonly issueLinking: unknown;
+	readonly markdown: boolean;
+	readonly showAvatars: boolean;
+	readonly muteMergeCommits: boolean;
+	readonly stats: CommitStats | null;
+	readonly message: string | null;
+	readonly onHover?: ((hash: string | null) => void) | undefined;
+	readonly widthAnchorRef?: React.RefObject<HTMLElement | null> | undefined;
+	readonly stickyHead?: boolean | undefined;
+}
+
 function CommitRowView({
 	commit, row, head, selected, onSelect, onContextMenu, formatDate, formatDetail, issueLinking,
 	markdown, showAvatars, muteMergeCommits,
 	stats, message, onHover, widthAnchorRef, stickyHead,
 	translation, translatedFrom, translating, translateReady, onTranslateCommit, onCancelTranslateCommit,
-}) {
+}: CommitRowProps) {
 	// 语言变化时重算行内文案（标题、引用标记、卡片译文按钮）并取消 memo 缓存。
 	useLocaleRevision();
 	const isUncommitted = commit.hash === '*';
@@ -405,24 +467,32 @@ function CommitRowView({
 	// 行标题：批量翻译或单条翻译的译文首行可用时用它，否则用原文。
 	const title = titleOf(commit);
 	const shownTitle = translatedTitle(title, message, translation, translatedFrom) ?? title;
+	const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
+		event.preventDefault();
+		const target = event.target as HTMLElement;
+		const refElement = target.closest('[data-ref-type]');
+		// 点在引用标记上取该标记；点在贮藏行的其他位置时等价于它的贮藏标记。
+		const refInfo: RefInfo | null = refElement !== null
+			? refInfoOf(refElement.getAttribute('data-ref-type'), refElement.getAttribute('data-ref-name'))
+			: (stashSelector === null ? null : { type: 'stash', name: stashSelector, remote: null });
+		onContextMenu?.({ commit, refInfo, event });
+	};
 	const anchor = React.createElement(
 		'div',
 		{
 			className: cx(css.row, selected && css.isSelected, isUncommitted && css.rowUncommitted, isMuted && css.rowMuted, stickyHead && css.rowStickyHead),
 			'data-hash': commit.hash,
+			role: 'button',
+			tabIndex: 0,
+			'aria-pressed': selected,
 			// Ctrl/Cmd 点击进入与已展开提交的对比；普通点击展开自身详情。
-			onClick: (event: React.MouseEvent<HTMLDivElement>) => onSelect(commit.hash, event.ctrlKey || event.metaKey),
+			onClick: (event: React.MouseEvent<HTMLDivElement>) => { onSelect(commit.hash, event.ctrlKey || event.metaKey); },
 			// 未提交行不对应真实提交：不给右键菜单，也不触发悬停卡片。
-			onContextMenu: isUncommitted ? undefined : (event: React.MouseEvent<HTMLDivElement>) => {
-				event.preventDefault();
-				const target = event.target as HTMLElement;
-				const refElement = target.closest('[data-ref-type]');
-				// 点在引用标记上取该标记；点在贮藏行的其他位置时等价于它的贮藏标记。
-				const refInfo = refElement !== null
-					? refInfoOf(refElement.getAttribute('data-ref-type'), refElement.getAttribute('data-ref-name'))
-					: (stashSelector === null ? null : { type: 'stash', name: stashSelector, remote: null });
-				onContextMenu?.({ commit, refInfo, event });
-			},
+			onContextMenu: isUncommitted ? undefined : handleContextMenu,
+			onKeyDown: rowKeyHandler<HTMLDivElement>({
+				onActivate: (event) => { onSelect(commit.hash, event.key === 'Enter' && (event.ctrlKey || event.metaKey)); },
+				onContextMenu: isUncommitted ? undefined : handleContextMenu,
+			}),
 			// 贮藏行与未提交行没有浮动卡片，不必预取统计与完整信息。
 			onPointerEnter: () => { if (!isUncommitted && stashSelector === null) onHover?.(commit.hash); },
 			onPointerLeave: () => { if (!isUncommitted && stashSelector === null) onHover?.(null); },
@@ -475,7 +545,7 @@ const CommitRow = React.memo(CommitRowView);
  * @param props.indicator - 'incoming' 云端领先、'outgoing' 本地领先。
  * @returns 行元素。
  */
-function IndicatorRowView({ row, indicator }) {
+function IndicatorRowView({ row, indicator }: { readonly row: LaneRow; readonly indicator: 'incoming' | 'outgoing' }) {
 	// 语言变化时刷新「云端领先／本地领先」文案并取消 memo 缓存。
 	useLocaleRevision();
 	return React.createElement(
@@ -495,9 +565,9 @@ const IndicatorRow = React.memo(IndicatorRowView);
  * @param props.row - 该行的布局。
  * @returns SVG 元素；没有向下线段时返回 null。
  */
-function DetailGutterView({ row }) {
+function DetailGutterView({ row }: { readonly row: LaneRow }) {
 	const width = laneSpanWidth(row.width);
-	const continued = (row.segments ?? []).filter((segment) => segment.toBottom);
+	const continued = row.segments.filter((segment) => segment.toBottom);
 	if (width === 0 || continued.length === 0) return null;
 	return React.createElement(
 		'svg',
@@ -516,11 +586,6 @@ function DetailGutterView({ row }) {
 }
 
 const DetailGutter = React.memo(DetailGutterView);
-
-/** 未给出格式化函数时的兜底：按本地时区显示。 */
-function defaultTimeFormat(seconds: number): string {
-	return new Date(seconds * 1000).toLocaleString();
-}
 
 /**
  * 由引用标记的 DOM 属性还原右键目标。
@@ -554,6 +619,36 @@ function refInfoOf(type: string | null, name: string | null): { type: string | n
  * @param props.renderDetail - 选中行的展开内容：({ commit, row }) => 元素或 null。
  * @returns 提交图元素。
  */
+/** 提交图属性：面板按已算好的提交、状态与回调组装。 */
+export interface CommitGraphProps extends CommitFormatting, TranslateCommitCallbacks {
+	readonly commits: readonly Commit[];
+	readonly head: string | null;
+	readonly selectedHash: string | null;
+	readonly onSelect: (hash: string, additive?: boolean) => void;
+	readonly onLoadMore: () => void;
+	readonly moreCommitsAvailable: boolean;
+	readonly onContextMenu: (args: { commit: Commit; refInfo: RefInfo | null; event: React.MouseEvent<HTMLElement> }) => void;
+	readonly issueLinking?: unknown;
+	readonly commitStats?: ReadonlyMap<string, CommitStats> | undefined;
+	readonly commitMessages?: ReadonlyMap<string, string> | undefined;
+	readonly onHoverCommit?: ((hash: string | null) => void) | undefined;
+	readonly renderDetail?: ((args: { commit: Commit; row: LaneRow }) => React.ReactNode) | undefined;
+	readonly localTip: string | null;
+	readonly remoteTip: string | null;
+	readonly baseTip: string | null;
+	readonly upstream: string | null;
+	readonly scrollTo: ScrollToRowRequest | null;
+	readonly markdown: boolean;
+	readonly showAvatars: boolean;
+	readonly muteMergeCommits: boolean;
+	readonly graphColours: readonly string[] | null;
+	readonly translatedMessages?: ReadonlyMap<string, string> | undefined;
+	readonly translatedFrom?: ReadonlyMap<string, string> | undefined;
+	readonly translatingHash: string | null;
+	readonly translateReady: boolean;
+	readonly onVisibleCommits?: ((items: readonly { hash: string; text: string }[]) => void) | undefined;
+}
+
 function CommitGraphView({
 	commits, head, selectedHash, onSelect, onLoadMore, moreCommitsAvailable,
 	onContextMenu, formatDate, formatDetail, issueLinking, commitStats, commitMessages, onHoverCommit, renderDetail,
@@ -561,21 +656,23 @@ function CommitGraphView({
 	markdown, showAvatars, muteMergeCommits, graphColours: _graphColours,
 	translatedMessages, translatedFrom, translatingHash, translateReady, onTranslateCommit, onCancelTranslateCommit,
 	onVisibleCommits,
-}) {
+}: CommitGraphProps) {
 	const layout = React.useMemo(
 		() => layoutCommits(commits, { head, upstream, baseTip, localTip, remoteTip }),
 		[commits, head, upstream, baseTip, localTip, remoteTip],
 	);
 	const rows = layout.rows;
-	const dateFmt = formatDate ?? defaultTimeFormat;
-	const detailFmt = formatDetail ?? defaultTimeFormat;
+	const reduceMotion = useReducedMotion();
+	const detailTransition = collapseMotion(reduceMotion);
+	const dateFmt = formatDate;
+	const detailFmt = formatDetail;
 
 	/*
 	 * 提交按哈希索引与选中行下标都记忆化：两者都是 O(提交数)，而滚动会逐帧重渲染，
 	 * 放在渲染体内会让每次滚动都重建一份（上万条时每帧约 1MB，持续滚动即上百 MB 垃圾）。
 	 */
 	const commitByHash = React.useMemo(() => {
-		const map = new Map();
+		const map = new Map<string, Commit>();
 		for (const commit of commits) map.set(commit.hash, commit);
 		return map;
 	}, [commits]);
@@ -592,17 +689,17 @@ function CommitGraphView({
 	 * 要让开那一行的高度，否则会被它压住。
 	 */
 	const foldersSignature = React.useMemo(
-		() => `${String(range.first)}-${String(range.last)}-${String(selectedHash ?? '')}`,
+		() => `${String(range.first)}-${String(range.last)}-${selectedHash ?? ''}`,
 		[range.first, range.last, selectedHash],
 	);
-	useStuckFolders(graphRef, foldersSignature, ROW_HEIGHT_FOR_STICKY);
+	useStuckFolders(graphRef, foldersSignature, ROW_HEIGHT);
 
 	// 上报可见窗口内的提交：标题栏的批量翻译按这一批下发。
 	const visibleCommits = React.useMemo(() => {
 		const out: { hash: string; text: string }[] = [];
 		for (let index = range.first; index < range.last; index++) {
 			const row = rows[index];
-			if (row.indicator !== undefined) continue;
+			if (row.indicator !== undefined || row.hash === null) continue;
 			const commit = commitByHash.get(row.hash);
 			// 未提交行与贮藏行不是提交，没有可翻译的提交信息。
 			if (commit === undefined || commit.hash === '*' || commit.stash !== null && commit.stash !== undefined) continue;
@@ -617,7 +714,7 @@ function CommitGraphView({
 		return React.createElement('div', { className: shared.empty }, t("这个仓库还没有提交"));
 	}
 	const { first, last } = range;
-	const items = [];
+	const items: React.ReactNode[] = [];
 	for (let index = first; index < last; index++) {
 		const row = rows[index];
 		// 领先/落后为虚拟行：没有对应提交，只画指示节点。
@@ -625,7 +722,7 @@ function CommitGraphView({
 			items.push(React.createElement(IndicatorRow, { key: `indicator:${index}`, row, indicator: row.indicator }));
 			continue;
 		}
-		const commit = commitByHash.get(row.hash);
+		const commit = row.hash === null ? undefined : commitByHash.get(row.hash);
 		if (commit === undefined) continue;
 		// 本提交的改动块展开时，这一行钉在图形区顶部：翻滚动的文件列表时提交信息仍可见。
 		const openDetail = renderDetail?.({ commit, row }) ?? null;
@@ -656,23 +753,22 @@ function CommitGraphView({
 			onHover: hoverOrDefer,
 			widthAnchorRef: graphRef,
 		})];
-		// 改动文件区是图形区的一部分：展开在该提交行下方。
-		if (openDetail !== null) {
-			nodeItems.push(React.createElement(
-				'div',
-				{ key: `${commit.hash}:detail`, className: css.detailInline, ref: measureDetail },
+		// 改动文件区是图形区的一部分：展开在该提交行下方，由 AnimatePresence 负责进入与退出。
+		nodeItems.push(React.createElement(AnimatePresence, { key: `${commit.hash}:detail-presence`, initial: false },
+			openDetail !== null && React.createElement(motion.div, {
+				key: `${commit.hash}:detail`, className: css.detailInline, ref: measureDetail,
+				initial: detailTransition.initial, animate: detailTransition.animate, exit: detailTransition.exit, transition: detailTransition.transition,
+				style: { overflow: 'clip' },
+			},
 				React.createElement(DetailGutter, { row }),
 				React.createElement('div', { className: css.detailBody }, openDetail),
-			));
-		}
+			)));
 		// 展开块存在时两者同属一棵子树：行在该子树内吸住，滚动完展开块后被推走。
-		items.push(nodeItems.length === 1
-			? nodeItems[0]
-			: React.createElement('div', { key: `${commit.hash}:node`, className: css.commitNode }, ...nodeItems));
+		items.push(React.createElement('div', { key: `${commit.hash}:node`, className: css.commitNode }, ...nodeItems));
 	}
 	return React.createElement(
 		'div',
-		{ className: css.graph, ref: graphRef, onScroll: handleScroll, 'data-graph-scroll': '' },
+		{ className: css.graph, ref: graphRef, onScroll: handleScroll, 'data-graph-scroll': '', style: { '--sc-row-height': `${ROW_HEIGHT}px` } },
 		// 未渲染部分用等高空占位撑起滚动条：提交行高固定，高度可直接由行数算出。
 		first > 0 && React.createElement('div', { key: 'spacerTop', style: { height: offsets[first] } }),
 		...items,

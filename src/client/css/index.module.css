@@ -27,7 +27,7 @@
 
 .heroOption:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
 
-.heroDot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-error-primary,#e5484d);box-shadow:0 0 0 1px var(--dsw-alias-bg-base)}
+.heroDot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-error-primary);box-shadow:0 0 0 1px var(--dsw-alias-bg-base)}
 
 /* ── 侧边栏差异查看页 ─────────────────────────────────────── */
 
@@ -46,7 +46,7 @@
 
 .fileButton[aria-expanded='true']{background:var(--dsw-alias-interactive-bg-hover)}
 
-.diffTabHash{font-size:11px;color:var(--dsw-alias-label-tertiary);font-family:var(--dsw-alias-font-mono,monospace);flex:none}
+.diffTabHash{font-size:11px;color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code, monospace);flex:none}
 
 /* 差异页正文：forge 的 DiffFile 只做横向滚动（`.code` 自带 overflow-x），纵向滚动由这里承担。
    `min-height:0` 让 flex 子项能收缩，`overflow:auto` 才是可滚动的那个视口；
@@ -61,12 +61,12 @@
    forge 的并排行是两个等宽格子，因此把每个格子收窄半个列宽即可空出中间那条。
    只有确实要画分段列时这里才加 `data-sc-lane`：单侧改动、折叠、提交作用域都没有分段
    按钮，那时不该白占宽度。 */
-[data-sc-lane] :global([data-diff-pair]){column-gap:20px}
+[data-sc-lane] :global([data-diff-pair]){column-gap:var(--sc-hunk-lane-width)}
 
-[data-sc-lane] :global([data-forge-notes]){column-gap:20px}
+[data-sc-lane] :global([data-forge-notes]){column-gap:var(--sc-hunk-lane-width)}
 
 /* 增减行数：与评审视图同色同字号。 */
-.counts{display:inline-flex;flex:none;gap:6px;align-items:center;font-family:var(--ds-font-family-code);font-size:12px;line-height:20px}
+.counts{display:inline-flex;flex:none;gap:6px;align-items:center;font-family:var(--ds-font-family-code, monospace);font-size:12px;line-height:20px}
 
 .added{color:var(--dsw-alias-state-success-primary)}
 

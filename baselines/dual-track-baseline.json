@@ -1,0 +1,7 @@
+{
+  "note": "记录关联服务键名双轨基线；插件主版本越过 pluginMajor 后，点号键回退须删除且 engines.dsh 下限须高于 engineFloor。",
+  "pluginMajor": 3,
+  "pluginVersion": "3.1.0",
+  "engineFloor": "0.3.0-rc.2",
+  "legacy": true
+}

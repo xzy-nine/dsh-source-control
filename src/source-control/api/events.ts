@@ -4,7 +4,7 @@
  * 推送不携带数据，接收方自行重读。传输是 `ctx.connection` 的一条 Fetch 路由，响应体是 SSE 流；
  * 帧格式与关闭语义由 `./http.ts` 的共享通道实现，连接断开由请求的 `signal` 反映。
  */
-import { logDebug, logInfo, logWarn } from '../logger.js';
+import { logDebug, logInfo, logWarn } from '../log/logger.js';
 import { jsonResponse, openSseStream, type SseChannel } from './http.js';
 
 /** 事件流的可配置面。 */
@@ -33,6 +33,18 @@ export function setEventStreamPolicy(next: EventStreamPolicy): void {
 
 /** 当前打开的事件流连接。 */
 const eventStreams = new Set<SseChannel>();
+
+/** 当前打开连接的释放函数；插件卸载时逐条释放并关闭流。 */
+const streamReleases = new Set<() => void>();
+
+/**
+ * 关闭全部打开的事件流并释放连接名额与保活定时器。
+ *
+ * @returns 无。
+ */
+export function closeEventStreams(): void {
+	for (const release of [...streamReleases]) release();
+}
 
 /**
  * 向所有事件流连接推送一条仓库变更。
@@ -108,12 +120,15 @@ function handleEvents(request: Request): Response {
 				request.signal.removeEventListener('abort', onAbort);
 				opened.close();
 				eventStreams.delete(opened);
+				streamReleases.delete(release);
 				logDebug('api', `面板已断开事件流，当前还剩 ${String(eventStreams.size)} 条连接`);
 			};
+			streamReleases.add(release);
 			request.signal.addEventListener('abort', onAbort, { once: true });
 		},
 		() => { release(); },
 	);
+	if (request.signal.aborted) onAbort();
 	return response;
 }
 

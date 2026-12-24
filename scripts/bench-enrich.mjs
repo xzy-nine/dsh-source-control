@@ -2,7 +2,7 @@
  * 后台补齐代价度量：统计 enrichRepositories 的耗时与 git spawn 次数。
  *
  * 用法：node scripts/bench-enrich.mjs <工作区根>
- * 依赖宿主产物 lib/src/source-control/repo-discovery.js。
+ * 依赖宿主产物 lib/src/source-control/repo/repo-discovery.js。
  */
 import cp from 'node:child_process';
 import { spawn } from 'node:child_process';
@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const modulePath = join(root, 'lib', 'src', 'source-control', 'repo-discovery.js');
+const modulePath = join(root, 'lib', 'src', 'source-control', 'repo', 'repo-discovery.js');
 if (!existsSync(modulePath)) { console.error('先 pnpm build:host'); process.exit(1); }
 const target = process.argv[2] ?? process.cwd();
 const discovery = await import(pathToFileURL(modulePath).href);

@@ -1,7 +1,7 @@
 /**
  * 反馈与日志：提交反馈、读取日志位置与最近文件。
  */
-import { callApi, commandError } from './http.ts';
+import { callApi } from './http.ts';
 import { textOf } from '../shared/text.ts';
 import type { FeedbackLogFields } from '../../shared/feedback-outcome.ts';
 
@@ -80,8 +80,8 @@ export async function submitFeedback(cwd: string | null, options: {
 	readonly exemptions: readonly string[];
 	readonly pluginVersion: string;
 }): Promise<SubmitFeedbackOutcome> {
-	const payload = await callApi(cwd ?? '', { command: 'submitFeedback', ...options });
-	const error = commandError(payload);
+	const payload = await callApi(cwd ?? '', { command: 'submitFeedback', ...options }, undefined, { partialErrors: true, resultError: true });
+	const error = typeof payload.error === 'string' && payload.error !== '' ? payload.error : null;
 	return {
 		url: textOf(payload.url),
 		error,

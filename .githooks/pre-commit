@@ -24,6 +24,11 @@ staged_ts_paths() {
 	git diff --cached --name-only --diff-filter=ACMR -z | grep -zE '^src/.*\.tsx?$' || true
 }
 
+# 显式文件模式只按传入的文件解析类型，仓库跟踪的 *.d.ts 环境声明随暂存文件一并传给 oxlint。
+ambient_ts_paths() {
+	git ls-files -z -- ':(glob)src/**/*.d.ts'
+}
+
 staged_count=$(staged_ts_paths | tr -cd '\000' | wc -c | tr -d ' ')
 
 # 暂存内容与工作区副本不一致的路径。一次 git diff 覆盖全部路径，避免逐文件起子进程；
@@ -44,7 +49,7 @@ fi
 
 if [ "$staged_count" -gt 0 ]; then
 	echo "pre-commit: oxlint 检查 $staged_count 个文件"
-	staged_ts_paths | xargs -0 node node_modules/oxlint/dist/cli.js --type-aware
+	{ staged_ts_paths; ambient_ts_paths; } | xargs -0 node node_modules/oxlint/dist/cli.js --type-aware
 fi
 
 # 注释散文门禁只查本次暂存的 TypeScript 文件：规则页见 Docs/AGENTS.md 与散文标准技能。
@@ -59,3 +64,13 @@ if [ -n "$staged_md" ]; then
 	echo "pre-commit: 文档门禁"
 	node node_modules/tsx/dist/cli.mjs scripts/verify-all.ts
 fi
+
+# 提交前运行全部门禁（模板基线 8522d42 的 pre-commit 契约）；失败即拒绝提交。
+# 上面的分段检查保留：oxlint 与注释散文只查暂存文件，此处再跑完整门禁。
+if [ ! -f node_modules/tsx/dist/cli.mjs ]; then
+	echo "pre-commit: 缺少 node_modules，先在仓库根运行 pnpm install。" >&2
+	exit 1
+fi
+
+echo "pre-commit: 运行 verify-all ..."
+exec node node_modules/tsx/dist/cli.mjs scripts/verify-all.ts

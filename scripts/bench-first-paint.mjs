@@ -5,7 +5,7 @@
  * 上一次的 `git worktree list` / `git status` 结果，读数偏小且不可复现。
  *
  * 用法：node scripts/bench-first-paint.mjs [仓库路径] [轮数]
- * 依赖宿主产物 lib/src/source-control/routes.js 与 lib/src/source-control/repo-discovery.js。
+ * 依赖宿主产物 lib/src/source-control/routes.js 与 lib/src/source-control/repo/repo-discovery.js。
  */
 import { pathToFileURL } from 'node:url';
 import { benchConnection, hostProduct } from './bench-connection.mjs';

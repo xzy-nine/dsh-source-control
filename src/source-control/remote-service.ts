@@ -5,195 +5,9 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import type { AiCommitDeps } from './ai-deps.js';
+import type { AiCommitDeps } from './ai/ai-deps.js';
 import { collectAiModels, generateAiCommit, handleApi } from './routes.js';
-import type {
-	AiCommitFrame,
-	AiCommitGenerateRequest,
-	AiModelsResult,
-	AbortOperationRequest,
-	AbortOperationResult,
-	AddRemoteRequest,
-	AddRemoteResult,
-	AddSafeDirectoryRequest,
-	AddSafeDirectoryResult,
-	AddTagRequest,
-	AddTagResult,
-	AddToGitignoreRequest,
-	AddToGitignoreResult,
-	AddToLocalExcludeRequest,
-	AddToLocalExcludeResult,
-	ApplyHunkRequest,
-	ApplyHunkResult,
-	ApplyMergeRequest,
-	ApplyMergeResult,
-	ApplyStashRequest,
-	ApplyStashResult,
-	BranchFromStashRequest,
-	BranchFromStashResult,
-	BranchesContainingRequest,
-	BranchesContainingResult,
-	CancelOperationRequest,
-	CancelOperationResult,
-	CheckoutBranchRequest,
-	CheckoutBranchResult,
-	CheckoutCommitRequest,
-	CheckoutCommitResult,
-	CherrypickCommitRequest,
-	CherrypickCommitResult,
-	CleanUntrackedFilesRequest,
-	CleanUntrackedFilesResult,
-	ClearDraftRequest,
-	ClearDraftResult,
-	CommitDetailsRequest,
-	CommitDetailsResult,
-	CommitStagedRequest,
-	CommitStagedResult,
-	CompareCommitsRequest,
-	CompareCommitsResult,
-	ConflictStagesRequest,
-	ConflictStagesResult,
-	CreateArchiveRequest,
-	CreateArchiveResult,
-	CreateBranchRequest,
-	CreateBranchResult,
-	CreatePullRequestRequest,
-	CreatePullRequestResult,
-	DebugInfoRequest,
-	DebugInfoResult,
-	DeleteBranchRequest,
-	DeleteBranchResult,
-	DeleteRemoteRequest,
-	DeleteRemoteResult,
-	DeleteRemoteBranchRequest,
-	DeleteRemoteBranchResult,
-	DeleteTagRequest,
-	DeleteTagResult,
-	DeleteUserDetailsRequest,
-	DeleteUserDetailsResult,
-	DiscardPathsRequest,
-	DiscardPathsResult,
-	DiscoverRepositoriesRequest,
-	DiscoverRepositoriesResult,
-	DropStashRequest,
-	DropStashResult,
-	EditRemoteRequest,
-	EditRemoteResult,
-	EditUserDetailsRequest,
-	EditUserDetailsResult,
-	EnrichRepositoriesRequest,
-	EnrichRepositoriesResult,
-	ExportRepoConfigRequest,
-	ExportRepoConfigResult,
-	FeedbackInfoRequest,
-	FeedbackInfoResult,
-	FetchRequest,
-	FetchResult,
-	FetchIntoLocalBranchRequest,
-	FetchIntoLocalBranchResult,
-	FileDiffContentRequest,
-	FileDiffContentResult,
-	FileHunksRequest,
-	FileHunksResult,
-	GhAccountRequest,
-	GhAccountResult,
-	GhCreateRepoRequest,
-	GhCreateRepoResult,
-	GhOwnersRequest,
-	GhOwnersResult,
-	GhRepoInfoRequest,
-	GhRepoInfoResult,
-	HooksStateRequest,
-	HooksStateResult,
-	InitRepositoryRequest,
-	InitRepositoryResult,
-	InitSubmoduleRequest,
-	InitSubmoduleResult,
-	InvalidateCacheRequest,
-	InvalidateCacheResult,
-	LoadBranchBaseRequest,
-	LoadBranchBaseResult,
-	LoadCommitsRequest,
-	LoadCommitsResult,
-	LoadConfigRequest,
-	LoadConfigResult,
-	LoadRefsRequest,
-	LoadRefsResult,
-	LoadRepoInfoRequest,
-	LoadRepoInfoResult,
-	LoadRepoSyncRequest,
-	LoadRepoSyncResult,
-	LoadReposSyncRequest,
-	LoadReposSyncResult,
-	LoadWorkingTreeSnapshotRequest,
-	LoadWorkingTreeSnapshotResult,
-	LocalExcludeStateRequest,
-	LocalExcludeStateResult,
-	LogEventRequest,
-	LogEventResult,
-	MergeRequest,
-	MergeResult,
-	MergeContentsRequest,
-	MergeContentsResult,
-	MergeIntoBranchRequest,
-	MergeIntoBranchResult,
-	MergeLegacyEntriesRequest,
-	MergeLegacyEntriesResult,
-	PopStashRequest,
-	PopStashResult,
-	PullBranchRequest,
-	PullBranchResult,
-	PushBranchRequest,
-	PushBranchResult,
-	PushStashRequest,
-	PushStashResult,
-	PushUpstreamRequest,
-	PushUpstreamResult,
-	ReadDraftRequest,
-	ReadDraftResult,
-	ReadRepoLocationsRequest,
-	ReadRepoLocationsResult,
-	ReadStateRequest,
-	ReadStateResult,
-	RebaseRequest,
-	RebaseResult,
-	RemoveWorktreeRequest,
-	RemoveWorktreeResult,
-	RenameBranchRequest,
-	RenameBranchResult,
-	ResetToCommitRequest,
-	ResetToCommitResult,
-	ResolveConflictRequest,
-	ResolveConflictResult,
-	RevertCommitRequest,
-	RevertCommitResult,
-	SetActiveWorkspacesRequest,
-	SetActiveWorkspacesResult,
-	SshStatusRequest,
-	SshStatusResult,
-	StagePathsRequest,
-	StagePathsResult,
-	SubmitFeedbackRequest,
-	SubmitFeedbackResult,
-	TranslateAvailableRequest,
-	TranslateAvailableResult,
-	TranslateTextRequest,
-	TranslateTextResult,
-	UnshallowRequest,
-	UnshallowResult,
-	UnstagePathsRequest,
-	UnstagePathsResult,
-	WriteLayoutRequest,
-	WriteLayoutResult,
-	WriteRefFiltersRequest,
-	WriteRefFiltersResult,
-	WriteRepoLocationsRequest,
-	WriteRepoLocationsResult,
-	WriteSettingsRequest,
-	WriteSettingsResult,
-	WriteWorkspaceRequest,
-	WriteWorkspaceResult,
-} from '../remote-types.js';
+import type * as RemoteTypes from '../remote-types.js';
 
 declare module '@deepseek-ai/cordis' {
 	interface Context {
@@ -202,7 +16,12 @@ declare module '@deepseek-ai/cordis' {
 	}
 }
 
-/** 向 Client 暴露源代码管理能力的 Host 服务。 */
+/**
+ * 向 Client 暴露源代码管理能力的 Host 服务。
+ *
+ * 每条 `@Remote` 方法是对应命令的强类型转发：参数与返回类型由签名给出，实现由命令分派与
+ * AI 提交信息模块承担；`models` 与流式 `commit` 直接委托给 AI 依赖。
+ */
 export class SourceControlRemote extends TypertRemoteService {
 	/**
 	 * @param ctx - 所属 Host 上下文。
@@ -226,1005 +45,464 @@ export class SourceControlRemote extends TypertRemoteService {
 		return JSON.parse(JSON.stringify(payload)) as T;
 	}
 
-	/**
-	 * `abortOperation` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('abortOperation')
-	abortOperation(request: AbortOperationRequest, signal: AbortSignal): Promise<AbortOperationResult> {
-		return this.runCommand<AbortOperationResult>('abortOperation', request, signal);
+	abortOperation(request: RemoteTypes.AbortOperationRequest, signal: AbortSignal): Promise<RemoteTypes.AbortOperationResult> {
+		return this.runCommand<RemoteTypes.AbortOperationResult>('abortOperation', request, signal);
 	}
 
-	/**
-	 * `addRemote` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('addRemote')
-	addRemote(request: AddRemoteRequest, signal: AbortSignal): Promise<AddRemoteResult> {
-		return this.runCommand<AddRemoteResult>('addRemote', request, signal);
+	addRemote(request: RemoteTypes.AddRemoteRequest, signal: AbortSignal): Promise<RemoteTypes.AddRemoteResult> {
+		return this.runCommand<RemoteTypes.AddRemoteResult>('addRemote', request, signal);
 	}
 
-	/**
-	 * `addSafeDirectory` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('addSafeDirectory')
-	addSafeDirectory(request: AddSafeDirectoryRequest, signal: AbortSignal): Promise<AddSafeDirectoryResult> {
-		return this.runCommand<AddSafeDirectoryResult>('addSafeDirectory', request, signal);
+	addSafeDirectory(request: RemoteTypes.AddSafeDirectoryRequest, signal: AbortSignal): Promise<RemoteTypes.AddSafeDirectoryResult> {
+		return this.runCommand<RemoteTypes.AddSafeDirectoryResult>('addSafeDirectory', request, signal);
 	}
 
-	/**
-	 * `addTag` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('addTag')
-	addTag(request: AddTagRequest, signal: AbortSignal): Promise<AddTagResult> {
-		return this.runCommand<AddTagResult>('addTag', request, signal);
+	addTag(request: RemoteTypes.AddTagRequest, signal: AbortSignal): Promise<RemoteTypes.AddTagResult> {
+		return this.runCommand<RemoteTypes.AddTagResult>('addTag', request, signal);
 	}
 
-	/**
-	 * `addToGitignore` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('addToGitignore')
-	addToGitignore(request: AddToGitignoreRequest, signal: AbortSignal): Promise<AddToGitignoreResult> {
-		return this.runCommand<AddToGitignoreResult>('addToGitignore', request, signal);
+	addToGitignore(request: RemoteTypes.AddToGitignoreRequest, signal: AbortSignal): Promise<RemoteTypes.AddToGitignoreResult> {
+		return this.runCommand<RemoteTypes.AddToGitignoreResult>('addToGitignore', request, signal);
 	}
 
-	/**
-	 * `addToLocalExclude` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('addToLocalExclude')
-	addToLocalExclude(request: AddToLocalExcludeRequest, signal: AbortSignal): Promise<AddToLocalExcludeResult> {
-		return this.runCommand<AddToLocalExcludeResult>('addToLocalExclude', request, signal);
+	addToLocalExclude(request: RemoteTypes.AddToLocalExcludeRequest, signal: AbortSignal): Promise<RemoteTypes.AddToLocalExcludeResult> {
+		return this.runCommand<RemoteTypes.AddToLocalExcludeResult>('addToLocalExclude', request, signal);
 	}
 
-	/**
-	 * `applyHunk` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('applyHunk')
-	applyHunk(request: ApplyHunkRequest, signal: AbortSignal): Promise<ApplyHunkResult> {
-		return this.runCommand<ApplyHunkResult>('applyHunk', request, signal);
+	applyHunk(request: RemoteTypes.ApplyHunkRequest, signal: AbortSignal): Promise<RemoteTypes.ApplyHunkResult> {
+		return this.runCommand<RemoteTypes.ApplyHunkResult>('applyHunk', request, signal);
 	}
 
-	/**
-	 * `applyMerge` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('applyMerge')
-	applyMerge(request: ApplyMergeRequest, signal: AbortSignal): Promise<ApplyMergeResult> {
-		return this.runCommand<ApplyMergeResult>('applyMerge', request, signal);
+	applyMerge(request: RemoteTypes.ApplyMergeRequest, signal: AbortSignal): Promise<RemoteTypes.ApplyMergeResult> {
+		return this.runCommand<RemoteTypes.ApplyMergeResult>('applyMerge', request, signal);
 	}
 
-	/**
-	 * `applyStash` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('applyStash')
-	applyStash(request: ApplyStashRequest, signal: AbortSignal): Promise<ApplyStashResult> {
-		return this.runCommand<ApplyStashResult>('applyStash', request, signal);
+	applyStash(request: RemoteTypes.ApplyStashRequest, signal: AbortSignal): Promise<RemoteTypes.ApplyStashResult> {
+		return this.runCommand<RemoteTypes.ApplyStashResult>('applyStash', request, signal);
 	}
 
-	/**
-	 * `branchFromStash` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('branchFromStash')
-	branchFromStash(request: BranchFromStashRequest, signal: AbortSignal): Promise<BranchFromStashResult> {
-		return this.runCommand<BranchFromStashResult>('branchFromStash', request, signal);
+	branchFromStash(request: RemoteTypes.BranchFromStashRequest, signal: AbortSignal): Promise<RemoteTypes.BranchFromStashResult> {
+		return this.runCommand<RemoteTypes.BranchFromStashResult>('branchFromStash', request, signal);
 	}
 
-	/**
-	 * `branchesContaining` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('branchesContaining')
-	branchesContaining(request: BranchesContainingRequest, signal: AbortSignal): Promise<BranchesContainingResult> {
-		return this.runCommand<BranchesContainingResult>('branchesContaining', request, signal);
+	branchesContaining(request: RemoteTypes.BranchesContainingRequest, signal: AbortSignal): Promise<RemoteTypes.BranchesContainingResult> {
+		return this.runCommand<RemoteTypes.BranchesContainingResult>('branchesContaining', request, signal);
 	}
 
-	/**
-	 * `cancelOperation` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('cancelOperation')
-	cancelOperation(request: CancelOperationRequest, signal: AbortSignal): Promise<CancelOperationResult> {
-		return this.runCommand<CancelOperationResult>('cancelOperation', request, signal);
+	cancelOperation(request: RemoteTypes.CancelOperationRequest, signal: AbortSignal): Promise<RemoteTypes.CancelOperationResult> {
+		return this.runCommand<RemoteTypes.CancelOperationResult>('cancelOperation', request, signal);
 	}
 
-	/**
-	 * `checkoutBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('checkoutBranch')
-	checkoutBranch(request: CheckoutBranchRequest, signal: AbortSignal): Promise<CheckoutBranchResult> {
-		return this.runCommand<CheckoutBranchResult>('checkoutBranch', request, signal);
+	checkoutBranch(request: RemoteTypes.CheckoutBranchRequest, signal: AbortSignal): Promise<RemoteTypes.CheckoutBranchResult> {
+		return this.runCommand<RemoteTypes.CheckoutBranchResult>('checkoutBranch', request, signal);
 	}
 
-	/**
-	 * `checkoutCommit` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('checkoutCommit')
-	checkoutCommit(request: CheckoutCommitRequest, signal: AbortSignal): Promise<CheckoutCommitResult> {
-		return this.runCommand<CheckoutCommitResult>('checkoutCommit', request, signal);
+	checkoutCommit(request: RemoteTypes.CheckoutCommitRequest, signal: AbortSignal): Promise<RemoteTypes.CheckoutCommitResult> {
+		return this.runCommand<RemoteTypes.CheckoutCommitResult>('checkoutCommit', request, signal);
 	}
 
-	/**
-	 * `cherrypickCommit` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('cherrypickCommit')
-	cherrypickCommit(request: CherrypickCommitRequest, signal: AbortSignal): Promise<CherrypickCommitResult> {
-		return this.runCommand<CherrypickCommitResult>('cherrypickCommit', request, signal);
+	cherrypickCommit(request: RemoteTypes.CherrypickCommitRequest, signal: AbortSignal): Promise<RemoteTypes.CherrypickCommitResult> {
+		return this.runCommand<RemoteTypes.CherrypickCommitResult>('cherrypickCommit', request, signal);
 	}
 
-	/**
-	 * `cleanUntrackedFiles` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('cleanUntrackedFiles')
-	cleanUntrackedFiles(request: CleanUntrackedFilesRequest, signal: AbortSignal): Promise<CleanUntrackedFilesResult> {
-		return this.runCommand<CleanUntrackedFilesResult>('cleanUntrackedFiles', request, signal);
+	cleanUntrackedFiles(request: RemoteTypes.CleanUntrackedFilesRequest, signal: AbortSignal): Promise<RemoteTypes.CleanUntrackedFilesResult> {
+		return this.runCommand<RemoteTypes.CleanUntrackedFilesResult>('cleanUntrackedFiles', request, signal);
 	}
 
-	/**
-	 * `clearDraft` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('clearDraft')
-	clearDraft(request: ClearDraftRequest, signal: AbortSignal): Promise<ClearDraftResult> {
-		return this.runCommand<ClearDraftResult>('clearDraft', request, signal);
+	clearDraft(request: RemoteTypes.ClearDraftRequest, signal: AbortSignal): Promise<RemoteTypes.ClearDraftResult> {
+		return this.runCommand<RemoteTypes.ClearDraftResult>('clearDraft', request, signal);
 	}
 
-	/**
-	 * `commitDetails` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
+	@Remote('writeDraft')
+	writeDraft(request: RemoteTypes.WriteDraftRequest, signal: AbortSignal): Promise<RemoteTypes.WriteDraftResult> {
+		return this.runCommand<RemoteTypes.WriteDraftResult>('writeDraft', request, signal);
+	}
+
 	@Remote('commitDetails')
-	commitDetails(request: CommitDetailsRequest, signal: AbortSignal): Promise<CommitDetailsResult> {
-		return this.runCommand<CommitDetailsResult>('commitDetails', request, signal);
+	commitDetails(request: RemoteTypes.CommitDetailsRequest, signal: AbortSignal): Promise<RemoteTypes.CommitDetailsResult> {
+		return this.runCommand<RemoteTypes.CommitDetailsResult>('commitDetails', request, signal);
 	}
 
-	/**
-	 * `commitStaged` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('commitStaged')
-	commitStaged(request: CommitStagedRequest, signal: AbortSignal): Promise<CommitStagedResult> {
-		return this.runCommand<CommitStagedResult>('commitStaged', request, signal);
+	commitStaged(request: RemoteTypes.CommitStagedRequest, signal: AbortSignal): Promise<RemoteTypes.CommitStagedResult> {
+		return this.runCommand<RemoteTypes.CommitStagedResult>('commitStaged', request, signal);
 	}
 
-	/**
-	 * `compareCommits` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('compareCommits')
-	compareCommits(request: CompareCommitsRequest, signal: AbortSignal): Promise<CompareCommitsResult> {
-		return this.runCommand<CompareCommitsResult>('compareCommits', request, signal);
+	compareCommits(request: RemoteTypes.CompareCommitsRequest, signal: AbortSignal): Promise<RemoteTypes.CompareCommitsResult> {
+		return this.runCommand<RemoteTypes.CompareCommitsResult>('compareCommits', request, signal);
 	}
 
-	/**
-	 * `conflictStages` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('conflictStages')
-	conflictStages(request: ConflictStagesRequest, signal: AbortSignal): Promise<ConflictStagesResult> {
-		return this.runCommand<ConflictStagesResult>('conflictStages', request, signal);
+	conflictStages(request: RemoteTypes.ConflictStagesRequest, signal: AbortSignal): Promise<RemoteTypes.ConflictStagesResult> {
+		return this.runCommand<RemoteTypes.ConflictStagesResult>('conflictStages', request, signal);
 	}
 
-	/**
-	 * `createArchive` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('createArchive')
-	createArchive(request: CreateArchiveRequest, signal: AbortSignal): Promise<CreateArchiveResult> {
-		return this.runCommand<CreateArchiveResult>('createArchive', request, signal);
+	createArchive(request: RemoteTypes.CreateArchiveRequest, signal: AbortSignal): Promise<RemoteTypes.CreateArchiveResult> {
+		return this.runCommand<RemoteTypes.CreateArchiveResult>('createArchive', request, signal);
 	}
 
-	/**
-	 * `createBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('createBranch')
-	createBranch(request: CreateBranchRequest, signal: AbortSignal): Promise<CreateBranchResult> {
-		return this.runCommand<CreateBranchResult>('createBranch', request, signal);
+	createBranch(request: RemoteTypes.CreateBranchRequest, signal: AbortSignal): Promise<RemoteTypes.CreateBranchResult> {
+		return this.runCommand<RemoteTypes.CreateBranchResult>('createBranch', request, signal);
 	}
 
-	/**
-	 * `createPullRequest` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('createPullRequest')
-	createPullRequest(request: CreatePullRequestRequest, signal: AbortSignal): Promise<CreatePullRequestResult> {
-		return this.runCommand<CreatePullRequestResult>('createPullRequest', request, signal);
+	createPullRequest(request: RemoteTypes.CreatePullRequestRequest, signal: AbortSignal): Promise<RemoteTypes.CreatePullRequestResult> {
+		return this.runCommand<RemoteTypes.CreatePullRequestResult>('createPullRequest', request, signal);
 	}
 
-	/**
-	 * `debugInfo` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('debugInfo')
-	debugInfo(request: DebugInfoRequest, signal: AbortSignal): Promise<DebugInfoResult> {
-		return this.runCommand<DebugInfoResult>('debugInfo', request, signal);
+	debugInfo(request: RemoteTypes.DebugInfoRequest, signal: AbortSignal): Promise<RemoteTypes.DebugInfoResult> {
+		return this.runCommand<RemoteTypes.DebugInfoResult>('debugInfo', request, signal);
 	}
 
-	/**
-	 * `deleteBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('deleteBranch')
-	deleteBranch(request: DeleteBranchRequest, signal: AbortSignal): Promise<DeleteBranchResult> {
-		return this.runCommand<DeleteBranchResult>('deleteBranch', request, signal);
+	deleteBranch(request: RemoteTypes.DeleteBranchRequest, signal: AbortSignal): Promise<RemoteTypes.DeleteBranchResult> {
+		return this.runCommand<RemoteTypes.DeleteBranchResult>('deleteBranch', request, signal);
 	}
 
-	/**
-	 * `deleteRemote` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('deleteRemote')
-	deleteRemote(request: DeleteRemoteRequest, signal: AbortSignal): Promise<DeleteRemoteResult> {
-		return this.runCommand<DeleteRemoteResult>('deleteRemote', request, signal);
+	deleteRemote(request: RemoteTypes.DeleteRemoteRequest, signal: AbortSignal): Promise<RemoteTypes.DeleteRemoteResult> {
+		return this.runCommand<RemoteTypes.DeleteRemoteResult>('deleteRemote', request, signal);
 	}
 
-	/**
-	 * `deleteRemoteBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('deleteRemoteBranch')
-	deleteRemoteBranch(request: DeleteRemoteBranchRequest, signal: AbortSignal): Promise<DeleteRemoteBranchResult> {
-		return this.runCommand<DeleteRemoteBranchResult>('deleteRemoteBranch', request, signal);
+	deleteRemoteBranch(request: RemoteTypes.DeleteRemoteBranchRequest, signal: AbortSignal): Promise<RemoteTypes.DeleteRemoteBranchResult> {
+		return this.runCommand<RemoteTypes.DeleteRemoteBranchResult>('deleteRemoteBranch', request, signal);
 	}
 
-	/**
-	 * `deleteTag` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('deleteTag')
-	deleteTag(request: DeleteTagRequest, signal: AbortSignal): Promise<DeleteTagResult> {
-		return this.runCommand<DeleteTagResult>('deleteTag', request, signal);
+	deleteTag(request: RemoteTypes.DeleteTagRequest, signal: AbortSignal): Promise<RemoteTypes.DeleteTagResult> {
+		return this.runCommand<RemoteTypes.DeleteTagResult>('deleteTag', request, signal);
 	}
 
-	/**
-	 * `deleteUserDetails` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('deleteUserDetails')
-	deleteUserDetails(request: DeleteUserDetailsRequest, signal: AbortSignal): Promise<DeleteUserDetailsResult> {
-		return this.runCommand<DeleteUserDetailsResult>('deleteUserDetails', request, signal);
+	deleteUserDetails(request: RemoteTypes.DeleteUserDetailsRequest, signal: AbortSignal): Promise<RemoteTypes.DeleteUserDetailsResult> {
+		return this.runCommand<RemoteTypes.DeleteUserDetailsResult>('deleteUserDetails', request, signal);
 	}
 
-	/**
-	 * `discardPaths` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('discardPaths')
-	discardPaths(request: DiscardPathsRequest, signal: AbortSignal): Promise<DiscardPathsResult> {
-		return this.runCommand<DiscardPathsResult>('discardPaths', request, signal);
+	discardPaths(request: RemoteTypes.DiscardPathsRequest, signal: AbortSignal): Promise<RemoteTypes.DiscardPathsResult> {
+		return this.runCommand<RemoteTypes.DiscardPathsResult>('discardPaths', request, signal);
 	}
 
-	/**
-	 * `discoverRepositories` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('discoverRepositories')
-	discoverRepositories(request: DiscoverRepositoriesRequest, signal: AbortSignal): Promise<DiscoverRepositoriesResult> {
-		return this.runCommand<DiscoverRepositoriesResult>('discoverRepositories', request, signal);
+	discoverRepositories(request: RemoteTypes.DiscoverRepositoriesRequest, signal: AbortSignal): Promise<RemoteTypes.DiscoverRepositoriesResult> {
+		return this.runCommand<RemoteTypes.DiscoverRepositoriesResult>('discoverRepositories', request, signal);
 	}
 
-	/**
-	 * `dropStash` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('dropStash')
-	dropStash(request: DropStashRequest, signal: AbortSignal): Promise<DropStashResult> {
-		return this.runCommand<DropStashResult>('dropStash', request, signal);
+	dropStash(request: RemoteTypes.DropStashRequest, signal: AbortSignal): Promise<RemoteTypes.DropStashResult> {
+		return this.runCommand<RemoteTypes.DropStashResult>('dropStash', request, signal);
 	}
 
-	/**
-	 * `editRemote` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('editRemote')
-	editRemote(request: EditRemoteRequest, signal: AbortSignal): Promise<EditRemoteResult> {
-		return this.runCommand<EditRemoteResult>('editRemote', request, signal);
+	editRemote(request: RemoteTypes.EditRemoteRequest, signal: AbortSignal): Promise<RemoteTypes.EditRemoteResult> {
+		return this.runCommand<RemoteTypes.EditRemoteResult>('editRemote', request, signal);
 	}
 
-	/**
-	 * `editUserDetails` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('editUserDetails')
-	editUserDetails(request: EditUserDetailsRequest, signal: AbortSignal): Promise<EditUserDetailsResult> {
-		return this.runCommand<EditUserDetailsResult>('editUserDetails', request, signal);
+	editUserDetails(request: RemoteTypes.EditUserDetailsRequest, signal: AbortSignal): Promise<RemoteTypes.EditUserDetailsResult> {
+		return this.runCommand<RemoteTypes.EditUserDetailsResult>('editUserDetails', request, signal);
 	}
 
-	/**
-	 * `enrichRepositories` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('enrichRepositories')
-	enrichRepositories(request: EnrichRepositoriesRequest, signal: AbortSignal): Promise<EnrichRepositoriesResult> {
-		return this.runCommand<EnrichRepositoriesResult>('enrichRepositories', request, signal);
+	enrichRepositories(request: RemoteTypes.EnrichRepositoriesRequest, signal: AbortSignal): Promise<RemoteTypes.EnrichRepositoriesResult> {
+		return this.runCommand<RemoteTypes.EnrichRepositoriesResult>('enrichRepositories', request, signal);
 	}
 
-	/**
-	 * `exportRepoConfig` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('exportRepoConfig')
-	exportRepoConfig(request: ExportRepoConfigRequest, signal: AbortSignal): Promise<ExportRepoConfigResult> {
-		return this.runCommand<ExportRepoConfigResult>('exportRepoConfig', request, signal);
+	exportRepoConfig(request: RemoteTypes.ExportRepoConfigRequest, signal: AbortSignal): Promise<RemoteTypes.ExportRepoConfigResult> {
+		return this.runCommand<RemoteTypes.ExportRepoConfigResult>('exportRepoConfig', request, signal);
 	}
 
-	/**
-	 * `feedbackInfo` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('feedbackInfo')
-	feedbackInfo(request: FeedbackInfoRequest, signal: AbortSignal): Promise<FeedbackInfoResult> {
-		return this.runCommand<FeedbackInfoResult>('feedbackInfo', request, signal);
+	feedbackInfo(request: RemoteTypes.FeedbackInfoRequest, signal: AbortSignal): Promise<RemoteTypes.FeedbackInfoResult> {
+		return this.runCommand<RemoteTypes.FeedbackInfoResult>('feedbackInfo', request, signal);
 	}
 
-	/**
-	 * `fetch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('fetch')
-	fetch(request: FetchRequest, signal: AbortSignal): Promise<FetchResult> {
-		return this.runCommand<FetchResult>('fetch', request, signal);
+	fetch(request: RemoteTypes.FetchRequest, signal: AbortSignal): Promise<RemoteTypes.FetchResult> {
+		return this.runCommand<RemoteTypes.FetchResult>('fetch', request, signal);
 	}
 
-	/**
-	 * `fetchIntoLocalBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('fetchIntoLocalBranch')
-	fetchIntoLocalBranch(request: FetchIntoLocalBranchRequest, signal: AbortSignal): Promise<FetchIntoLocalBranchResult> {
-		return this.runCommand<FetchIntoLocalBranchResult>('fetchIntoLocalBranch', request, signal);
+	fetchIntoLocalBranch(request: RemoteTypes.FetchIntoLocalBranchRequest, signal: AbortSignal): Promise<RemoteTypes.FetchIntoLocalBranchResult> {
+		return this.runCommand<RemoteTypes.FetchIntoLocalBranchResult>('fetchIntoLocalBranch', request, signal);
 	}
 
-	/**
-	 * `fileDiffContent` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('fileDiffContent')
-	fileDiffContent(request: FileDiffContentRequest, signal: AbortSignal): Promise<FileDiffContentResult> {
-		return this.runCommand<FileDiffContentResult>('fileDiffContent', request, signal);
+	fileDiffContent(request: RemoteTypes.FileDiffContentRequest, signal: AbortSignal): Promise<RemoteTypes.FileDiffContentResult> {
+		return this.runCommand<RemoteTypes.FileDiffContentResult>('fileDiffContent', request, signal);
 	}
 
-	/**
-	 * `fileHunks` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('fileHunks')
-	fileHunks(request: FileHunksRequest, signal: AbortSignal): Promise<FileHunksResult> {
-		return this.runCommand<FileHunksResult>('fileHunks', request, signal);
+	fileHunks(request: RemoteTypes.FileHunksRequest, signal: AbortSignal): Promise<RemoteTypes.FileHunksResult> {
+		return this.runCommand<RemoteTypes.FileHunksResult>('fileHunks', request, signal);
 	}
 
-	/**
-	 * `ghAccount` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('ghAccount')
-	ghAccount(request: GhAccountRequest, signal: AbortSignal): Promise<GhAccountResult> {
-		return this.runCommand<GhAccountResult>('ghAccount', request, signal);
+	ghAccount(request: RemoteTypes.GhAccountRequest, signal: AbortSignal): Promise<RemoteTypes.GhAccountResult> {
+		return this.runCommand<RemoteTypes.GhAccountResult>('ghAccount', request, signal);
 	}
 
-	/**
-	 * `ghCreateRepo` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('ghCreateRepo')
-	ghCreateRepo(request: GhCreateRepoRequest, signal: AbortSignal): Promise<GhCreateRepoResult> {
-		return this.runCommand<GhCreateRepoResult>('ghCreateRepo', request, signal);
+	ghCreateRepo(request: RemoteTypes.GhCreateRepoRequest, signal: AbortSignal): Promise<RemoteTypes.GhCreateRepoResult> {
+		return this.runCommand<RemoteTypes.GhCreateRepoResult>('ghCreateRepo', request, signal);
 	}
 
-	/**
-	 * `ghOwners` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('ghOwners')
-	ghOwners(request: GhOwnersRequest, signal: AbortSignal): Promise<GhOwnersResult> {
-		return this.runCommand<GhOwnersResult>('ghOwners', request, signal);
+	ghOwners(request: RemoteTypes.GhOwnersRequest, signal: AbortSignal): Promise<RemoteTypes.GhOwnersResult> {
+		return this.runCommand<RemoteTypes.GhOwnersResult>('ghOwners', request, signal);
 	}
 
-	/**
-	 * `ghRepoInfo` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('ghRepoInfo')
-	ghRepoInfo(request: GhRepoInfoRequest, signal: AbortSignal): Promise<GhRepoInfoResult> {
-		return this.runCommand<GhRepoInfoResult>('ghRepoInfo', request, signal);
+	ghRepoInfo(request: RemoteTypes.GhRepoInfoRequest, signal: AbortSignal): Promise<RemoteTypes.GhRepoInfoResult> {
+		return this.runCommand<RemoteTypes.GhRepoInfoResult>('ghRepoInfo', request, signal);
 	}
 
-	/**
-	 * `hooksState` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('hooksState')
-	hooksState(request: HooksStateRequest, signal: AbortSignal): Promise<HooksStateResult> {
-		return this.runCommand<HooksStateResult>('hooksState', request, signal);
+	hooksState(request: RemoteTypes.HooksStateRequest, signal: AbortSignal): Promise<RemoteTypes.HooksStateResult> {
+		return this.runCommand<RemoteTypes.HooksStateResult>('hooksState', request, signal);
 	}
 
-	/**
-	 * `initRepository` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('initRepository')
-	initRepository(request: InitRepositoryRequest, signal: AbortSignal): Promise<InitRepositoryResult> {
-		return this.runCommand<InitRepositoryResult>('initRepository', request, signal);
+	initRepository(request: RemoteTypes.InitRepositoryRequest, signal: AbortSignal): Promise<RemoteTypes.InitRepositoryResult> {
+		return this.runCommand<RemoteTypes.InitRepositoryResult>('initRepository', request, signal);
 	}
 
-	/**
-	 * `initSubmodule` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('initSubmodule')
-	initSubmodule(request: InitSubmoduleRequest, signal: AbortSignal): Promise<InitSubmoduleResult> {
-		return this.runCommand<InitSubmoduleResult>('initSubmodule', request, signal);
+	initSubmodule(request: RemoteTypes.InitSubmoduleRequest, signal: AbortSignal): Promise<RemoteTypes.InitSubmoduleResult> {
+		return this.runCommand<RemoteTypes.InitSubmoduleResult>('initSubmodule', request, signal);
 	}
 
-	/**
-	 * `invalidateCache` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('invalidateCache')
-	invalidateCache(request: InvalidateCacheRequest, signal: AbortSignal): Promise<InvalidateCacheResult> {
-		return this.runCommand<InvalidateCacheResult>('invalidateCache', request, signal);
+	invalidateCache(request: RemoteTypes.InvalidateCacheRequest, signal: AbortSignal): Promise<RemoteTypes.InvalidateCacheResult> {
+		return this.runCommand<RemoteTypes.InvalidateCacheResult>('invalidateCache', request, signal);
 	}
 
-	/**
-	 * `loadBranchBase` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('loadBranchBase')
-	loadBranchBase(request: LoadBranchBaseRequest, signal: AbortSignal): Promise<LoadBranchBaseResult> {
-		return this.runCommand<LoadBranchBaseResult>('loadBranchBase', request, signal);
+	loadBranchBase(request: RemoteTypes.LoadBranchBaseRequest, signal: AbortSignal): Promise<RemoteTypes.LoadBranchBaseResult> {
+		return this.runCommand<RemoteTypes.LoadBranchBaseResult>('loadBranchBase', request, signal);
 	}
 
-	/**
-	 * `loadCommits` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('loadCommits')
-	loadCommits(request: LoadCommitsRequest, signal: AbortSignal): Promise<LoadCommitsResult> {
-		return this.runCommand<LoadCommitsResult>('loadCommits', request, signal);
+	loadCommits(request: RemoteTypes.LoadCommitsRequest, signal: AbortSignal): Promise<RemoteTypes.LoadCommitsResult> {
+		return this.runCommand<RemoteTypes.LoadCommitsResult>('loadCommits', request, signal);
 	}
 
-	/**
-	 * `loadConfig` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('loadConfig')
-	loadConfig(request: LoadConfigRequest, signal: AbortSignal): Promise<LoadConfigResult> {
-		return this.runCommand<LoadConfigResult>('loadConfig', request, signal);
+	loadConfig(request: RemoteTypes.LoadConfigRequest, signal: AbortSignal): Promise<RemoteTypes.LoadConfigResult> {
+		return this.runCommand<RemoteTypes.LoadConfigResult>('loadConfig', request, signal);
 	}
 
-	/**
-	 * `loadRefs` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('loadRefs')
-	loadRefs(request: LoadRefsRequest, signal: AbortSignal): Promise<LoadRefsResult> {
-		return this.runCommand<LoadRefsResult>('loadRefs', request, signal);
+	loadRefs(request: RemoteTypes.LoadRefsRequest, signal: AbortSignal): Promise<RemoteTypes.LoadRefsResult> {
+		return this.runCommand<RemoteTypes.LoadRefsResult>('loadRefs', request, signal);
 	}
 
-	/**
-	 * `loadRepoInfo` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('loadRepoInfo')
-	loadRepoInfo(request: LoadRepoInfoRequest, signal: AbortSignal): Promise<LoadRepoInfoResult> {
-		return this.runCommand<LoadRepoInfoResult>('loadRepoInfo', request, signal);
+	loadRepoInfo(request: RemoteTypes.LoadRepoInfoRequest, signal: AbortSignal): Promise<RemoteTypes.LoadRepoInfoResult> {
+		return this.runCommand<RemoteTypes.LoadRepoInfoResult>('loadRepoInfo', request, signal);
 	}
 
-	/**
-	 * `loadRepoSync` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('loadRepoSync')
-	loadRepoSync(request: LoadRepoSyncRequest, signal: AbortSignal): Promise<LoadRepoSyncResult> {
-		return this.runCommand<LoadRepoSyncResult>('loadRepoSync', request, signal);
+	loadRepoSync(request: RemoteTypes.LoadRepoSyncRequest, signal: AbortSignal): Promise<RemoteTypes.LoadRepoSyncResult> {
+		return this.runCommand<RemoteTypes.LoadRepoSyncResult>('loadRepoSync', request, signal);
 	}
 
-	/**
-	 * `loadReposSync` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('loadReposSync')
-	loadReposSync(request: LoadReposSyncRequest, signal: AbortSignal): Promise<LoadReposSyncResult> {
-		return this.runCommand<LoadReposSyncResult>('loadReposSync', request, signal);
+	loadReposSync(request: RemoteTypes.LoadReposSyncRequest, signal: AbortSignal): Promise<RemoteTypes.LoadReposSyncResult> {
+		return this.runCommand<RemoteTypes.LoadReposSyncResult>('loadReposSync', request, signal);
 	}
 
-	/**
-	 * `loadWorkingTreeSnapshot` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('loadWorkingTreeSnapshot')
-	loadWorkingTreeSnapshot(request: LoadWorkingTreeSnapshotRequest, signal: AbortSignal): Promise<LoadWorkingTreeSnapshotResult> {
-		return this.runCommand<LoadWorkingTreeSnapshotResult>('loadWorkingTreeSnapshot', request, signal);
+	loadWorkingTreeSnapshot(request: RemoteTypes.LoadWorkingTreeSnapshotRequest, signal: AbortSignal): Promise<RemoteTypes.LoadWorkingTreeSnapshotResult> {
+		return this.runCommand<RemoteTypes.LoadWorkingTreeSnapshotResult>('loadWorkingTreeSnapshot', request, signal);
 	}
 
-	/**
-	 * `localExcludeState` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('localExcludeState')
-	localExcludeState(request: LocalExcludeStateRequest, signal: AbortSignal): Promise<LocalExcludeStateResult> {
-		return this.runCommand<LocalExcludeStateResult>('localExcludeState', request, signal);
+	localExcludeState(request: RemoteTypes.LocalExcludeStateRequest, signal: AbortSignal): Promise<RemoteTypes.LocalExcludeStateResult> {
+		return this.runCommand<RemoteTypes.LocalExcludeStateResult>('localExcludeState', request, signal);
 	}
 
-	/**
-	 * `logEvent` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('logEvent')
-	logEvent(request: LogEventRequest, signal: AbortSignal): Promise<LogEventResult> {
-		return this.runCommand<LogEventResult>('logEvent', request, signal);
+	logEvent(request: RemoteTypes.LogEventRequest, signal: AbortSignal): Promise<RemoteTypes.LogEventResult> {
+		return this.runCommand<RemoteTypes.LogEventResult>('logEvent', request, signal);
 	}
 
-	/**
-	 * `merge` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('merge')
-	merge(request: MergeRequest, signal: AbortSignal): Promise<MergeResult> {
-		return this.runCommand<MergeResult>('merge', request, signal);
+	merge(request: RemoteTypes.MergeRequest, signal: AbortSignal): Promise<RemoteTypes.MergeResult> {
+		return this.runCommand<RemoteTypes.MergeResult>('merge', request, signal);
 	}
 
-	/**
-	 * `mergeContents` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('mergeContents')
-	mergeContents(request: MergeContentsRequest, signal: AbortSignal): Promise<MergeContentsResult> {
-		return this.runCommand<MergeContentsResult>('mergeContents', request, signal);
+	mergeContents(request: RemoteTypes.MergeContentsRequest, signal: AbortSignal): Promise<RemoteTypes.MergeContentsResult> {
+		return this.runCommand<RemoteTypes.MergeContentsResult>('mergeContents', request, signal);
 	}
 
-	/**
-	 * `mergeIntoBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('mergeIntoBranch')
-	mergeIntoBranch(request: MergeIntoBranchRequest, signal: AbortSignal): Promise<MergeIntoBranchResult> {
-		return this.runCommand<MergeIntoBranchResult>('mergeIntoBranch', request, signal);
+	mergeIntoBranch(request: RemoteTypes.MergeIntoBranchRequest, signal: AbortSignal): Promise<RemoteTypes.MergeIntoBranchResult> {
+		return this.runCommand<RemoteTypes.MergeIntoBranchResult>('mergeIntoBranch', request, signal);
 	}
 
-	/**
-	 * `mergeLegacyEntries` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('mergeLegacyEntries')
-	mergeLegacyEntries(request: MergeLegacyEntriesRequest, signal: AbortSignal): Promise<MergeLegacyEntriesResult> {
-		return this.runCommand<MergeLegacyEntriesResult>('mergeLegacyEntries', request, signal);
+	mergeLegacyEntries(request: RemoteTypes.MergeLegacyEntriesRequest, signal: AbortSignal): Promise<RemoteTypes.MergeLegacyEntriesResult> {
+		return this.runCommand<RemoteTypes.MergeLegacyEntriesResult>('mergeLegacyEntries', request, signal);
 	}
 
-	/**
-	 * `popStash` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('popStash')
-	popStash(request: PopStashRequest, signal: AbortSignal): Promise<PopStashResult> {
-		return this.runCommand<PopStashResult>('popStash', request, signal);
+	popStash(request: RemoteTypes.PopStashRequest, signal: AbortSignal): Promise<RemoteTypes.PopStashResult> {
+		return this.runCommand<RemoteTypes.PopStashResult>('popStash', request, signal);
 	}
 
-	/**
-	 * `pullBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('pullBranch')
-	pullBranch(request: PullBranchRequest, signal: AbortSignal): Promise<PullBranchResult> {
-		return this.runCommand<PullBranchResult>('pullBranch', request, signal);
+	pullBranch(request: RemoteTypes.PullBranchRequest, signal: AbortSignal): Promise<RemoteTypes.PullBranchResult> {
+		return this.runCommand<RemoteTypes.PullBranchResult>('pullBranch', request, signal);
 	}
 
-	/**
-	 * `pushBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('pushBranch')
-	pushBranch(request: PushBranchRequest, signal: AbortSignal): Promise<PushBranchResult> {
-		return this.runCommand<PushBranchResult>('pushBranch', request, signal);
+	pushBranch(request: RemoteTypes.PushBranchRequest, signal: AbortSignal): Promise<RemoteTypes.PushBranchResult> {
+		return this.runCommand<RemoteTypes.PushBranchResult>('pushBranch', request, signal);
 	}
 
-	/**
-	 * `pushStash` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('pushStash')
-	pushStash(request: PushStashRequest, signal: AbortSignal): Promise<PushStashResult> {
-		return this.runCommand<PushStashResult>('pushStash', request, signal);
+	pushStash(request: RemoteTypes.PushStashRequest, signal: AbortSignal): Promise<RemoteTypes.PushStashResult> {
+		return this.runCommand<RemoteTypes.PushStashResult>('pushStash', request, signal);
 	}
 
-	/**
-	 * `pushUpstream` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('pushUpstream')
-	pushUpstream(request: PushUpstreamRequest, signal: AbortSignal): Promise<PushUpstreamResult> {
-		return this.runCommand<PushUpstreamResult>('pushUpstream', request, signal);
+	pushUpstream(request: RemoteTypes.PushUpstreamRequest, signal: AbortSignal): Promise<RemoteTypes.PushUpstreamResult> {
+		return this.runCommand<RemoteTypes.PushUpstreamResult>('pushUpstream', request, signal);
 	}
 
-	/**
-	 * `readDraft` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('readDraft')
-	readDraft(request: ReadDraftRequest, signal: AbortSignal): Promise<ReadDraftResult> {
-		return this.runCommand<ReadDraftResult>('readDraft', request, signal);
+	readDraft(request: RemoteTypes.ReadDraftRequest, signal: AbortSignal): Promise<RemoteTypes.ReadDraftResult> {
+		return this.runCommand<RemoteTypes.ReadDraftResult>('readDraft', request, signal);
 	}
 
-	/**
-	 * `readRepoLocations` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('readRepoLocations')
-	readRepoLocations(request: ReadRepoLocationsRequest, signal: AbortSignal): Promise<ReadRepoLocationsResult> {
-		return this.runCommand<ReadRepoLocationsResult>('readRepoLocations', request, signal);
+	readRepoLocations(request: RemoteTypes.ReadRepoLocationsRequest, signal: AbortSignal): Promise<RemoteTypes.ReadRepoLocationsResult> {
+		return this.runCommand<RemoteTypes.ReadRepoLocationsResult>('readRepoLocations', request, signal);
 	}
 
-	/**
-	 * `readState` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('readState')
-	readState(request: ReadStateRequest, signal: AbortSignal): Promise<ReadStateResult> {
-		return this.runCommand<ReadStateResult>('readState', request, signal);
+	readState(request: RemoteTypes.ReadStateRequest, signal: AbortSignal): Promise<RemoteTypes.ReadStateResult> {
+		return this.runCommand<RemoteTypes.ReadStateResult>('readState', request, signal);
 	}
 
-	/**
-	 * `rebase` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('rebase')
-	rebase(request: RebaseRequest, signal: AbortSignal): Promise<RebaseResult> {
-		return this.runCommand<RebaseResult>('rebase', request, signal);
+	rebase(request: RemoteTypes.RebaseRequest, signal: AbortSignal): Promise<RemoteTypes.RebaseResult> {
+		return this.runCommand<RemoteTypes.RebaseResult>('rebase', request, signal);
 	}
 
-	/**
-	 * `removeWorktree` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('removeWorktree')
-	removeWorktree(request: RemoveWorktreeRequest, signal: AbortSignal): Promise<RemoveWorktreeResult> {
-		return this.runCommand<RemoveWorktreeResult>('removeWorktree', request, signal);
+	removeWorktree(request: RemoteTypes.RemoveWorktreeRequest, signal: AbortSignal): Promise<RemoteTypes.RemoveWorktreeResult> {
+		return this.runCommand<RemoteTypes.RemoveWorktreeResult>('removeWorktree', request, signal);
 	}
 
-	/**
-	 * `renameBranch` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('renameBranch')
-	renameBranch(request: RenameBranchRequest, signal: AbortSignal): Promise<RenameBranchResult> {
-		return this.runCommand<RenameBranchResult>('renameBranch', request, signal);
+	renameBranch(request: RemoteTypes.RenameBranchRequest, signal: AbortSignal): Promise<RemoteTypes.RenameBranchResult> {
+		return this.runCommand<RemoteTypes.RenameBranchResult>('renameBranch', request, signal);
 	}
 
-	/**
-	 * `resetToCommit` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('resetToCommit')
-	resetToCommit(request: ResetToCommitRequest, signal: AbortSignal): Promise<ResetToCommitResult> {
-		return this.runCommand<ResetToCommitResult>('resetToCommit', request, signal);
+	resetToCommit(request: RemoteTypes.ResetToCommitRequest, signal: AbortSignal): Promise<RemoteTypes.ResetToCommitResult> {
+		return this.runCommand<RemoteTypes.ResetToCommitResult>('resetToCommit', request, signal);
 	}
 
-	/**
-	 * `resolveConflict` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('resolveConflict')
-	resolveConflict(request: ResolveConflictRequest, signal: AbortSignal): Promise<ResolveConflictResult> {
-		return this.runCommand<ResolveConflictResult>('resolveConflict', request, signal);
+	resolveConflict(request: RemoteTypes.ResolveConflictRequest, signal: AbortSignal): Promise<RemoteTypes.ResolveConflictResult> {
+		return this.runCommand<RemoteTypes.ResolveConflictResult>('resolveConflict', request, signal);
 	}
 
-	/**
-	 * `revertCommit` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('revertCommit')
-	revertCommit(request: RevertCommitRequest, signal: AbortSignal): Promise<RevertCommitResult> {
-		return this.runCommand<RevertCommitResult>('revertCommit', request, signal);
+	revertCommit(request: RemoteTypes.RevertCommitRequest, signal: AbortSignal): Promise<RemoteTypes.RevertCommitResult> {
+		return this.runCommand<RemoteTypes.RevertCommitResult>('revertCommit', request, signal);
 	}
 
-	/**
-	 * `setActiveWorkspaces` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('setActiveWorkspaces')
-	setActiveWorkspaces(request: SetActiveWorkspacesRequest, signal: AbortSignal): Promise<SetActiveWorkspacesResult> {
-		return this.runCommand<SetActiveWorkspacesResult>('setActiveWorkspaces', request, signal);
+	setActiveWorkspaces(request: RemoteTypes.SetActiveWorkspacesRequest, signal: AbortSignal): Promise<RemoteTypes.SetActiveWorkspacesResult> {
+		return this.runCommand<RemoteTypes.SetActiveWorkspacesResult>('setActiveWorkspaces', request, signal);
 	}
 
-	/**
-	 * `sshStatus` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('sshStatus')
-	sshStatus(request: SshStatusRequest, signal: AbortSignal): Promise<SshStatusResult> {
-		return this.runCommand<SshStatusResult>('sshStatus', request, signal);
+	sshStatus(request: RemoteTypes.SshStatusRequest, signal: AbortSignal): Promise<RemoteTypes.SshStatusResult> {
+		return this.runCommand<RemoteTypes.SshStatusResult>('sshStatus', request, signal);
 	}
 
-	/**
-	 * `stagePaths` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('stagePaths')
-	stagePaths(request: StagePathsRequest, signal: AbortSignal): Promise<StagePathsResult> {
-		return this.runCommand<StagePathsResult>('stagePaths', request, signal);
+	stagePaths(request: RemoteTypes.StagePathsRequest, signal: AbortSignal): Promise<RemoteTypes.StagePathsResult> {
+		return this.runCommand<RemoteTypes.StagePathsResult>('stagePaths', request, signal);
 	}
 
-	/**
-	 * `submitFeedback` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('submitFeedback')
-	submitFeedback(request: SubmitFeedbackRequest, signal: AbortSignal): Promise<SubmitFeedbackResult> {
-		return this.runCommand<SubmitFeedbackResult>('submitFeedback', request, signal);
+	submitFeedback(request: RemoteTypes.SubmitFeedbackRequest, signal: AbortSignal): Promise<RemoteTypes.SubmitFeedbackResult> {
+		return this.runCommand<RemoteTypes.SubmitFeedbackResult>('submitFeedback', request, signal);
 	}
 
-	/**
-	 * `translateAvailable` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('translateAvailable')
-	translateAvailable(request: TranslateAvailableRequest, signal: AbortSignal): Promise<TranslateAvailableResult> {
-		return this.runCommand<TranslateAvailableResult>('translateAvailable', request, signal);
+	translateAvailable(request: RemoteTypes.TranslateAvailableRequest, signal: AbortSignal): Promise<RemoteTypes.TranslateAvailableResult> {
+		return this.runCommand<RemoteTypes.TranslateAvailableResult>('translateAvailable', request, signal);
 	}
 
-	/**
-	 * `translateText` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('translateText')
-	translateText(request: TranslateTextRequest, signal: AbortSignal): Promise<TranslateTextResult> {
-		return this.runCommand<TranslateTextResult>('translateText', request, signal);
+	translateText(request: RemoteTypes.TranslateTextRequest, signal: AbortSignal): Promise<RemoteTypes.TranslateTextResult> {
+		return this.runCommand<RemoteTypes.TranslateTextResult>('translateText', request, signal);
 	}
 
-	/**
-	 * `unshallow` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('unshallow')
-	unshallow(request: UnshallowRequest, signal: AbortSignal): Promise<UnshallowResult> {
-		return this.runCommand<UnshallowResult>('unshallow', request, signal);
+	unshallow(request: RemoteTypes.UnshallowRequest, signal: AbortSignal): Promise<RemoteTypes.UnshallowResult> {
+		return this.runCommand<RemoteTypes.UnshallowResult>('unshallow', request, signal);
 	}
 
-	/**
-	 * `unstagePaths` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('unstagePaths')
-	unstagePaths(request: UnstagePathsRequest, signal: AbortSignal): Promise<UnstagePathsResult> {
-		return this.runCommand<UnstagePathsResult>('unstagePaths', request, signal);
+	unstagePaths(request: RemoteTypes.UnstagePathsRequest, signal: AbortSignal): Promise<RemoteTypes.UnstagePathsResult> {
+		return this.runCommand<RemoteTypes.UnstagePathsResult>('unstagePaths', request, signal);
 	}
 
-	/**
-	 * `writeLayout` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('writeLayout')
-	writeLayout(request: WriteLayoutRequest, signal: AbortSignal): Promise<WriteLayoutResult> {
-		return this.runCommand<WriteLayoutResult>('writeLayout', request, signal);
+	writeLayout(request: RemoteTypes.WriteLayoutRequest, signal: AbortSignal): Promise<RemoteTypes.WriteLayoutResult> {
+		return this.runCommand<RemoteTypes.WriteLayoutResult>('writeLayout', request, signal);
 	}
 
-	/**
-	 * `writeRefFilters` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('writeRefFilters')
-	writeRefFilters(request: WriteRefFiltersRequest, signal: AbortSignal): Promise<WriteRefFiltersResult> {
-		return this.runCommand<WriteRefFiltersResult>('writeRefFilters', request, signal);
+	writeRefFilters(request: RemoteTypes.WriteRefFiltersRequest, signal: AbortSignal): Promise<RemoteTypes.WriteRefFiltersResult> {
+		return this.runCommand<RemoteTypes.WriteRefFiltersResult>('writeRefFilters', request, signal);
 	}
 
-	/**
-	 * `writeRepoLocations` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('writeRepoLocations')
-	writeRepoLocations(request: WriteRepoLocationsRequest, signal: AbortSignal): Promise<WriteRepoLocationsResult> {
-		return this.runCommand<WriteRepoLocationsResult>('writeRepoLocations', request, signal);
+	writeRepoLocations(request: RemoteTypes.WriteRepoLocationsRequest, signal: AbortSignal): Promise<RemoteTypes.WriteRepoLocationsResult> {
+		return this.runCommand<RemoteTypes.WriteRepoLocationsResult>('writeRepoLocations', request, signal);
 	}
 
-	/**
-	 * `writeSettings` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('writeSettings')
-	writeSettings(request: WriteSettingsRequest, signal: AbortSignal): Promise<WriteSettingsResult> {
-		return this.runCommand<WriteSettingsResult>('writeSettings', request, signal);
+	writeSettings(request: RemoteTypes.WriteSettingsRequest, signal: AbortSignal): Promise<RemoteTypes.WriteSettingsResult> {
+		return this.runCommand<RemoteTypes.WriteSettingsResult>('writeSettings', request, signal);
 	}
 
-	/**
-	 * `writeWorkspace` 命令。
-	 * @param request - 命令请求。
-	 * @param signal - 取消信号。
-	 * @returns 命令结果。
-	 */
 	@Remote('writeWorkspace')
-	writeWorkspace(request: WriteWorkspaceRequest, signal: AbortSignal): Promise<WriteWorkspaceResult> {
-		return this.runCommand<WriteWorkspaceResult>('writeWorkspace', request, signal);
+	writeWorkspace(request: RemoteTypes.WriteWorkspaceRequest, signal: AbortSignal): Promise<RemoteTypes.WriteWorkspaceResult> {
+		return this.runCommand<RemoteTypes.WriteWorkspaceResult>('writeWorkspace', request, signal);
 	}
 
 	/**
@@ -1232,7 +510,7 @@ export class SourceControlRemote extends TypertRemoteService {
 	 * @returns 供应方、模型与默认模型选择。
 	 */
 	@Remote('models')
-	models(): Promise<AiModelsResult> {
+	models(): Promise<RemoteTypes.AiModelsResult> {
 		return collectAiModels(this.aiDeps);
 	}
 
@@ -1243,7 +521,7 @@ export class SourceControlRemote extends TypertRemoteService {
 	 * @returns 告警、正文增量、统计与终止帧。
 	 */
 	@Remote({ mode: 'stream' })
-	async *commit(request: AiCommitGenerateRequest, signal: AbortSignal): AsyncIterable<AiCommitFrame> {
+	async *commit(request: RemoteTypes.AiCommitGenerateRequest, signal: AbortSignal): AsyncIterable<RemoteTypes.AiCommitFrame> {
 		yield* generateAiCommit(request, this.aiDeps, signal);
 	}
 }

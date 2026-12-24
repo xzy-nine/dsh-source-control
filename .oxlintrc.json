@@ -142,21 +142,6 @@
     },
     {
       "files": [
-        "src/client/**/*.{ts,tsx}"
-      ],
-      "rules": {
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-call": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off"
-      },
-      "plugins": [
-        "typescript"
-      ]
-    },
-    {
-      "files": [
         "src/**/*.{ts,tsx}"
       ],
       "rules": {

@@ -4,15 +4,15 @@
 import {
 	getBranchBase, getCommitComparison, getCommitDetails, getCommits, getConfig, getRefSummaries,
 	getRepoInfo, getRemoteNames, getStashDetails, getStashes, getUncommittedDetails, repoRoot,
-} from '../git-query.js';
-import { branchesOfOtherWorktrees } from '../repo-discovery.js';
-import { graphKey, noteOversizedRepo, readGraph, readRepoInfo, writeGraph, writeRepoInfo } from '../host-cache.js';
-import { repoHead } from '../repo-facts.js';
+} from '../git/git-query.js';
+import { branchesOfOtherWorktrees } from '../repo/repo-discovery.js';
+import { graphKey, noteOversizedRepo, readGraph, readRepoInfo, writeGraph, writeRepoInfo } from '../git/host-cache.js';
+import { repoHead } from '../git/repo-facts.js';
 import { whenLocalSettled } from '../git-exec.js';
-import { invalidateAllCaches } from '../invalidate.js';
-import { clearUnsafeRepositories } from '../unsafe-repos.js';
-import { logDebug } from '../logger.js';
-import type { CommitNode, CommitOrdering, RepoInfo, StashEntry } from '../git-types.js';
+import { invalidateAllCaches } from '../repo/invalidate.js';
+import { clearUnsafeRepositories } from '../git/unsafe-repos.js';
+import { logDebug } from '../log/logger.js';
+import type { CommitNode, CommitOrdering, RepoInfo, StashEntry } from '../git/git-types.js';
 import type { ApiContext } from './context.js';
 
 /**
