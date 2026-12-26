@@ -3,6 +3,9 @@
  */
 import { createLimiter } from '../runtime/limiter.js';
 import type { Limiter } from '../runtime/limiter.js';
+import type { WriteSurface } from '../git/git-types.js';
+
+export type { WriteSurface };
 
 /** 一次 git 调用的结果。 */
 export interface GitResult {
@@ -100,9 +103,3 @@ export function createGitRuntimeState(): GitRuntimeState {
 /** 操作类别中哪些属于只读；只读操作不参与 idle 判定，可自由并发。 */
 export const READ_ONLY_KINDS = new Set<GitOperationKind>(['status', 'log', 'refs', 'config', 'diff', 'other']);
 
-/** 一次写操作的影响面。
- *
- * `index`：只动索引或工作区，不改变 HEAD、引用与贮藏 —— 提交图窗口与仓库信息因此仍然有效。
- * `history`：其余一切写操作，含未知子命令。
- */
-export type WriteSurface = 'history' | 'index';
