@@ -10,6 +10,8 @@ export interface AiModelCatalog {
 	readonly providers: Array<{ id: string; name: string }>;
 	readonly modelsByProvider: Record<string, string[]>;
 	readonly fallback: { provider: string; model: string } | null;
+	/** 未配置专用模型时默认模式将使用的辅助模型路由；回退会话模型时为 null。 */
+	readonly defaultMode: { provider: string; model: string } | null;
 }
 
 /**

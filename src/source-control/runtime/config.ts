@@ -4,6 +4,7 @@
  * 默认值与各模块的内置常量一致。配置在插件激活时解析一次，`apply` 把结果传给需要它的模块。
  */
 import z from '@deepseek-ai/schemastery';
+import type { Volatile } from '@deepseek-ai/cordis';
 import { LOG_FILE_CHAR_LIMIT_MAX, LOG_FILE_CHAR_LIMIT_MIN } from '../log/log-retention.js';
 
 /** 插件配置。 */
@@ -28,9 +29,16 @@ export interface SourceControlConfig {
 	logDayLimitBytes: number;
 	/** 单份日志文件的字符上限。 */
 	logFileCharLimit: number;
+	/** 是否向 Agent 注册源代码管理工具（默认关闭）。 */
+	agentTools: boolean;
 }
 
-/** 默认配置；与各模块的内置常量一致。 */
+/** 传入 `apply` 的原始配置：`agentTools` 可为 volatile 引用或布尔值。 */
+export type PluginConfigInput = Partial<Omit<SourceControlConfig, 'agentTools'>> & {
+	agentTools?: boolean | Volatile<boolean>;
+};
+
+/** 默认配置；与各模块的内置常量一致。`agentTools` 为 volatile 字段，由 schema 默认 false 提供。 */
 export const DEFAULT_CONFIG: SourceControlConfig = {
 	maxEventStreams: 16,
 	eventStreamHeartbeatMs: 25000,
@@ -42,10 +50,11 @@ export const DEFAULT_CONFIG: SourceControlConfig = {
 	logRetentionDays: 15,
 	logDayLimitBytes: 15 * 1024 * 1024,
 	logFileCharLimit: 60000,
+	agentTools: false,
 };
 
 /** 配置 schema；默认值与 {@link DEFAULT_CONFIG} 一致。 */
-export const Config: z<SourceControlConfig> = z.object({
+export const Config = z.object({
 	maxEventStreams: z.natural().min(1).default(DEFAULT_CONFIG.maxEventStreams),
 	// 上界是 setInterval 的延迟上限：更大的值被 Node 收敛成 1ms，保活会变成高频写。
 	eventStreamHeartbeatMs: z.natural().min(1000).max(2_147_483_647).default(DEFAULT_CONFIG.eventStreamHeartbeatMs),
@@ -58,4 +67,6 @@ export const Config: z<SourceControlConfig> = z.object({
 	logDayLimitBytes: z.natural().min(1024).default(DEFAULT_CONFIG.logDayLimitBytes),
 	// 上限与反馈评论的字符预算绑定：更大的文件装不进一条评论，提交反馈时会被截断。
 	logFileCharLimit: z.natural().min(LOG_FILE_CHAR_LIMIT_MIN).max(LOG_FILE_CHAR_LIMIT_MAX).default(DEFAULT_CONFIG.logFileCharLimit),
+	// 热更新：开关变化时经 loader/volatile-update 重新注册或注销工具。
+	agentTools: z.boolean().default(DEFAULT_CONFIG.agentTools).volatile(),
 });

@@ -79,20 +79,23 @@ export function AiModelConfigSection({ provider, model, rules, onChange, onRules
 	const providers = catalog?.providers ?? [];
 	const modelsByProvider = catalog?.modelsByProvider ?? {};
 	const fallback = catalog?.fallback ?? null;
+	const defaultMode = catalog?.defaultMode ?? null;
 	const models = modelsByProvider[provider] ?? [];
 	return React.createElement(
 		'div',
 		{ className: css.setAiModel },
 		provider === '' && resolved?.failed === true
 			? React.createElement('div', { className: css.setNote }, t("未配置专用模型，且无法获取当前会话模型。"))
-			: provider === '' && fallback !== null
-				? React.createElement('div', { className: css.setNote }, t("未配置专用模型，将使用当前会话模型（{__p0__}/{__p1__}）。", { __p0__: fallback.provider, __p1__: fallback.model }))
-				: null,
+			: provider === '' && defaultMode !== null
+				? React.createElement('div', { className: css.setNote }, t("未配置专用模型，将使用辅助模型（{__p0__}/{__p1__}）。", { __p0__: defaultMode.provider, __p1__: defaultMode.model }))
+				: provider === '' && fallback !== null
+					? React.createElement('div', { className: css.setNote }, t("未配置专用模型，将使用当前会话模型（{__p0__}/{__p1__}）。", { __p0__: fallback.provider, __p1__: fallback.model }))
+					: null,
 		React.createElement(DropdownRow, {
 			label: t("供应商"),
 			value: provider,
 			options: [
-				{ value: '', label: t("（使用当前会话模型）") },
+				{ value: '', label: t("（使用辅助模型）") },
 				...providers.map((p) => ({ value: p.id, label: p.name || p.id })),
 			],
 			onChange: (next: string) => { onChange(next, ''); },

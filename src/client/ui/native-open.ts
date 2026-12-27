@@ -11,7 +11,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { parseNativeFileApplications } from '@deepseek-ai/dsh-native-command/types';
 import { logClient } from '../api/log.ts';
-import { REMOTE_DESKTOP_FILES_KEYS, remoteNamespaceOf } from '../api/remote-keys.ts';
+import { REMOTE_DESKTOP_FILES_KEY, remoteServiceOf } from '../api/remote-keys.ts';
 import css from '../css/native-open.module.css';
 import type {
 	DesktopFileOpenRequest, DesktopFileOpenValue, NativeFileApplication,
@@ -44,7 +44,7 @@ interface DesktopFilesRemote {
  * @returns 具备原生打开能力的 Remote 切片。
  */
 function remoteOf(ctx: unknown): DesktopFilesRemote | undefined {
-	const desktopFiles = remoteNamespaceOf(ctx as { get?: (name: string) => unknown } | null | undefined, REMOTE_DESKTOP_FILES_KEYS, 'desktopFiles') as DesktopFilesRemote | undefined;
+	const desktopFiles = remoteServiceOf(ctx as { get?: (name: string) => unknown } | null | undefined, REMOTE_DESKTOP_FILES_KEY) as DesktopFilesRemote | undefined;
 	return desktopFiles !== undefined && typeof desktopFiles.open === 'function' ? desktopFiles : undefined;
 }
 

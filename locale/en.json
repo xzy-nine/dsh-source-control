@@ -681,6 +681,10 @@
     "1 个月前": "1 month ago",
     "1 年前": "1 year ago",
     "使用当前会话模型生成变更内容": "Generate changes with the current session model",
-    "使用{__p0__}的{__p1__}生成变更内容": "Generate changes with {__p0__}'s {__p1__}"
+    "使用{__p0__}的{__p1__}生成变更内容": "Generate changes with {__p0__}'s {__p1__}",
+    "使用辅助模型生成变更内容": "Generate changes with the auxiliary model",
+    "（使用辅助模型）": "(Use auxiliary model)",
+    "未配置专用模型，将使用辅助模型（{__p0__}/{__p1__}）。": "No dedicated model configured; the auxiliary model ({__p0__}/{__p1__}) will be used.",
+    "未配置专用模型，使用辅助模型": "No dedicated model configured; using the auxiliary model"
   }
 }

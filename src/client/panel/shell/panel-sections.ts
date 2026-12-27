@@ -318,6 +318,7 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 			hooksActive: composer.hooksActive, runHooks: composer.runHooks, onToggleRunHooks: composer.setRunHooks,
 			showTranslate: composer.showTranslate, translateBusy: composer.translateBusy, onTranslate: composer.handleTranslate,
 			aiBusy: composer.aiBusy, aiProviderName: providerDisplayNameOf(aiModelRead?.catalog ?? null, settings.aiCommitProvider), settings, aiWarning: composer.aiWarning, aiStats: composer.aiStats, onAiCommit: composer.handleAiCommit,
+			aiDefaultRoute: aiModelRead?.catalog?.defaultMode ?? null,
 			onOpenAiSettings: openAiSettings,
 			showSyncButton,
 			syncBehind: state.behind,

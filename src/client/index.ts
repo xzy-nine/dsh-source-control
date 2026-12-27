@@ -22,7 +22,7 @@ import {
 	type ClientRemoteService, type SourceControlRemoteNamespace,
 } from './api/index.ts';
 import { activateClientRuntime, createClientRuntime, releaseClientRuntime } from './runtime.ts';
-import { REMOTE_DESKTOP_FILES_KEYS, REMOTE_SOURCE_CONTROL_KEYS, remoteNamespaceOf } from './api/remote-keys.ts';
+import { REMOTE_DESKTOP_FILES_KEY, REMOTE_SOURCE_CONTROL_KEY, remoteServiceOf } from './api/remote-keys.ts';
 import { subscribeShownSide, titleScopeOf } from './diff/shown-side.ts';
 import { runInTerminal as runInTerminalCommand } from './git/terminal-run.ts';
 import { PluginLogoIcon } from './ui/plugin-icon.ts';
@@ -37,6 +37,8 @@ import {
 	EMPTY_RETAIN_INFO, EMPTY_SESSIONS, type InputActionsLike, type SessionsSelectorHook, type TabInfoHook,
 } from './diff-tab/session-hooks.ts';
 import { GitDiffTab, type GitDiffTabProps } from './diff-tab/git-diff-tab.tsx';
+import { installSettingsSection } from './panel/settings/settings-registration.ts';
+import { installConfigFormsSource } from './panel/settings/agent-tools-setting.ts';
 import type { OverlaySlots } from './ui/overlay-host.ts';
 import type { SidebarRightLike, TerminalsLike } from './git/terminal-run.ts';
 
@@ -495,7 +497,7 @@ export function apply(ctx: ClientContextLike): void {
 			const remote = scope.get('remote') as ClientRemoteService | undefined;
 			if (remote === undefined || typeof remote.$mount !== 'function') return;
 			scope.effect?.(() => runtime.remote.install(remote, () => {
-				const namespaced = remoteNamespaceOf(scope, REMOTE_SOURCE_CONTROL_KEYS, 'sourceControl') as SourceControlRemoteNamespace | undefined;
+				const namespaced = remoteServiceOf(scope, REMOTE_SOURCE_CONTROL_KEY) as SourceControlRemoteNamespace | undefined;
 				return namespaced ?? remote.sourceControl;
 			}));
 		});
@@ -569,7 +571,7 @@ export function apply(ctx: ClientContextLike): void {
 	/** 在系统文件管理器中定位一个路径；宿主不具备桌面能力时返回 false。 */
 	const revealPath = async (path: string): Promise<boolean> => {
 		try {
-			const desktopFiles = remoteNamespaceOf(ctx, REMOTE_DESKTOP_FILES_KEYS, 'desktopFiles') as { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ ok?: boolean; value?: { opened: true }; error?: { code?: string } }> } | undefined;
+			const desktopFiles = remoteServiceOf(ctx, REMOTE_DESKTOP_FILES_KEY) as { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ ok?: boolean; value?: { opened: true }; error?: { code?: string } }> } | undefined;
 			if (desktopFiles === undefined || typeof desktopFiles.open !== 'function') {
 				logClient('W', 'open-in-app', t(`宿主未提供文件管理器能力，无法定位路径 {__p0__}`, { __p0__: path }));
 				return false;
@@ -608,6 +610,10 @@ export function apply(ctx: ClientContextLike): void {
 	registerTab(DIFF_TAB_ID, (props) => React.createElement(GitDiffTabEntry, { ...(props as unknown as GitDiffTabProps), clientContext: ctx }), GitDiffTitle);
 
 	// ── 会话 header 打开入口 ───────────────────────────────────
+	ctx.effect(() => installSettingsSection(slots));
+	// Agent 工具开关经 configForms 读写宿主 source-control 的 Config；服务缺席时开关区显示说明。
+	installConfigFormsSource(() => ctx.get?.('configForms'));
+	ctx.effect(() => () => { installConfigFormsSource(undefined); });
 	const sidebarRight = ctx.sidebarRight;
 	if (sidebarRight !== undefined && typeof sidebarRight.openTab === 'function') {
 		ctx.effect(() => slots.inject('conversation.session.header.utilities', () => slots.register(
@@ -660,8 +666,7 @@ export function apply(ctx: ClientContextLike): void {
 }
 
 /*
- * `remote` 是宿主 Remote 服务；桌面文件命名空间由 remote-keys.ts 按冒号键、点号键依次读取。
- * 关联键名不放进 inject：只登记点号键的宿主没有冒号键，声明为必需会让插件停在等待态。
+ * `remote` 是宿主 Remote 服务；桌面文件命名空间由 remote-keys.ts 按冒号键读取。
  */
 export const inject = ['sessions', 'slots', 'sidebarRight', 'sidebarRightTabs', 'remote'];
 export { __forgeAdapter } from './diff/forge-adapter.tsx';
@@ -679,3 +684,5 @@ export { CommitGraph, graphStyles } from './graph/index.ts';
 
 export { HunkLane } from './diff/hunk-bar.ts';
 export { hunkSlots } from './diff/hunk-lane.ts';
+/** 设置分区页签的可测面：按仓库上下文给出可见页签。 */
+export { settingsTabItems } from './panel/settings/settings-sections.ts';

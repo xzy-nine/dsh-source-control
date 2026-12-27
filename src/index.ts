@@ -17,8 +17,11 @@ import { installHostCapabilities, resetHostCapabilities, setHostRuntimePolicy, t
 import { createGitRuntime, killRunningGit, setDefaultGitRuntime } from './source-control/git-exec.js';
 import { installLogBridge } from './source-control/log/log-bridge.js';
 import { createLogger, setDefaultLogger } from './source-control/log/logger.js';
-import { Config, DEFAULT_CONFIG, type SourceControlConfig } from './source-control/runtime/config.js';
+import { Config, DEFAULT_CONFIG, type PluginConfigInput, type SourceControlConfig } from './source-control/runtime/config.js';
 import { SourceControlRemote } from './source-control/remote-service.js';
+import { AI_COMMIT_TASK } from './source-control/ai/ai-commit-task.js';
+import type { AiCommitDeps } from './source-control/ai/ai-deps.js';
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model';
 export { SourceControlRemote };
 export type * from './remote-types.js';
 
@@ -30,12 +33,12 @@ export const name = 'source-control';
  * `connection` 的精确 Fetch 路由要挂到 `webServer` 的路由上，因此 `webServer` 也是硬依赖：
  * 缺它时 connection 注册路由会抛错，插件在装载期失败而不是把面板放到运行时才发现不可用。
  */
-export const inject = ['connection', 'webServer', 'fs', 'subprocess', 'storageDomain'];
+export const inject = ['connection', 'webServer', 'fs', 'subprocess', 'storageDomain', 'tools'];
 
 export { Config };
 
-export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): void {
-	const resolved: SourceControlConfig = { ...DEFAULT_CONFIG, ...config };
+export function apply(ctx: Context, config: PluginConfigInput = {}): void {
+	const resolved = { ...DEFAULT_CONFIG, ...config } as SourceControlConfig & { agentTools: PluginConfigInput['agentTools'] };
 	// 每个插件实例持有自己的日志与 git 运行期；装载时替换为默认实例，卸载时归还。
 	const logger = createLogger();
 	setDefaultLogger(logger);
@@ -73,8 +76,15 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	// 可选能力按命令现场取：服务缺席时对应命令返回自己的降级结果。
 	const getLlm = (): unknown => ctx.get('llm');
 	const getAgentDefaultModel = (): unknown => ctx.get('agentDefaultModel');
+	const getAuxiliaryModel = (): unknown => ctx.get('auxiliaryModel');
 	// 翻译走官方 translator 服务；未装载时该服务取不到，翻译入口据此提示降级。
 	const getTranslator = (): unknown => ctx.get('translator');
+	// 提交信息任务的辅助模型槽位：设置页的插件行据此显示模型选择控件；声明失败只记日志。
+	try {
+		AuxiliaryModel.bindSlot(ctx, AI_COMMIT_TASK, 'bundle');
+	} catch (error) {
+		logger.logError('source-control', `声明辅助模型任务失败：${errorText(error)}`);
+	}
 	/*
 	 * 注入扫描实现：监视模块据此取树，不反向导入发现层。发现层的结果形状比扫描面更宽，
 	 * 这里只取它用得到的 `nodes`。
@@ -85,10 +95,23 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 	 * 命令照常成功、重启后改动丢失。
 	 */
 	const disposers: Array<() => void> = [];
+	/** 释放辅助模型任务、Agent 工具等异步装配的资源。 */
+	const asyncDisposers: Array<() => void> = [];
 	/** 插件已卸载。置位后，等待域打开的注册与预扫直接返回。 */
 	let unloaded = false;
-	const aiDeps = { getLlm, getAgentDefaultModel, getTranslator };
-	void ready.then(() => {
+	const aiDeps: AiCommitDeps = { getLlm, getAgentDefaultModel, getAuxiliaryModel, getTranslator };
+	const installAgentTools = (): void => {
+		/*
+		 * Agent 工具在运行时导入 `@deepseek-ai/dsh-tools`：插件关闭时只安装开关监听，不调用 `ctx.tools.register`。
+		 */
+		void import('./source-control/agent-tools.js').then((agentTools) => agentTools.installAgentToolsFromService(ctx, resolved, aiDeps))
+			.then((dispose) => {
+				if (unloaded) { dispose(); return; }
+				asyncDisposers.push(dispose);
+			})
+			.catch((error: unknown) => { logger.logError('source-control', `装配 Agent 工具失败：${errorText(error)}`); });
+	};
+	const attach = (): void => {
 		if (unloaded) return;
 		disposers.push(...registerGgRoutes(connection, asToolEvents(ctx), {
 			maxEventStreams: resolved.maxEventStreams,
@@ -97,8 +120,10 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 			discoverMaxDepth: resolved.discoverMaxDepth,
 		}));
 		new SourceControlRemote(ctx, aiDeps);
+		installAgentTools();
 		logger.logInfo('source-control', `已注册 ${String(disposers.length)} 项宿主接入与 sourceControl Remote 服务`);
-	}).catch((error: unknown) => {
+	};
+	void ready.then(attach).catch((error: unknown) => {
 		logger.logError('source-control', `状态存储域不可用，面板命令未注册：${errorText(error)}`);
 	});
 	// 清理与预扫要读已持久化的工作区根，同样排在域打开之后；失败只影响这一次启动的预扫与清理。
@@ -113,6 +138,7 @@ export function apply(ctx: Context, config: Partial<SourceControlConfig> = {}): 
 		unloaded = true;
 		logger.logInfo('source-control', '源代码管理插件正在卸载，关闭已注册的路由与事件流');
 		uninstallLogBridge();
+		for (const d of asyncDisposers.splice(0)) d();
 		for (const d of disposers) d();
 		setRepositoryScan(null);
 		killRunningGit();

@@ -2,9 +2,9 @@
  * 设置面板。
  */
 
-.settingsBackdrop{position:fixed;inset:0;z-index:40;background:var(--dsw-alias-bg-mask-1)}
+.settingsBackdrop{position:fixed;inset:0;z-index:240;background:var(--dsw-alias-bg-mask-1)}
 
-.settings{position:fixed;z-index:41;top:50%;left:50%;transform:translate(-50%,-50%);min-width:280px;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);box-shadow:var(--dsw-elevation-prominent)}
+.settings{position:fixed;z-index:241;top:50%;left:50%;transform:translate(-50%,-50%);min-width:280px;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);box-shadow:var(--dsw-elevation-prominent)}
 
 .settingsHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600}
 
@@ -103,3 +103,11 @@
 .dbgPath{font-family:var(--ds-font-family-code, monospace);font-size:11px;color:var(--dsw-alias-label-secondary);word-break:break-all;user-select:text}
 
 .dbgActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* ── 规范设置页：DSH 设置内容列 ─────────────────────────── */
+
+.specSettings{display:flex;flex-direction:column;gap:12px;width:100%;max-width:960px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:22px}
+
+.specSettingsHead{font-size:16px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary)}
+
+.specSettingsBody{display:flex;flex-direction:column;gap:14px;min-width:0}

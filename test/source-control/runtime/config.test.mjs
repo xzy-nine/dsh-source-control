@@ -14,10 +14,15 @@ import { tempPath } from '../../harness.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const lib = (rel) => pathToFileURL(join(root, 'lib', 'src', 'source-control', rel)).href;
 
-test('Config 的默认值与 DEFAULT_CONFIG 一致', async () => {
+test('Config 的默认值与 DEFAULT_CONFIG 一致，agentTools 为默认关闭的 volatile 引用', async () => {
 	const { Config, DEFAULT_CONFIG } = await import(lib('runtime/config.js'));
 	const resolved = Config({});
-	assert.deepEqual({ ...resolved }, { ...DEFAULT_CONFIG });
+	const { agentTools, ...plain } = { ...resolved };
+	assert.equal(typeof agentTools?.get, 'function', 'agentTools 是 volatile 引用');
+	assert.equal(agentTools.get(), false, 'agentTools 默认关闭');
+	assert.equal(DEFAULT_CONFIG.agentTools, false);
+	const { agentTools: _defaultAgentTools, ...expected } = DEFAULT_CONFIG;
+	assert.deepEqual(plain, expected, '其余默认值与 DEFAULT_CONFIG 一致');
 });
 
 test('Config 校验非法值并保留合法覆盖', async () => {

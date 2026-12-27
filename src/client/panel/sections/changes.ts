@@ -61,6 +61,8 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 	readonly aiBusy: boolean;
 	/** 当前设置所用供应商的显示名称；未配置时为空串。 */
 	readonly aiProviderName: string;
+	/** 默认模式将使用的辅助模型路由；回退会话模型或目录未加载时为 null。 */
+	readonly aiDefaultRoute: { readonly provider: string; readonly model: string } | null;
 	/** 当前设置；用于读取所选模型 id。 */
 	readonly settings: Settings;
 	readonly aiWarning: string;
@@ -120,7 +122,7 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 
 /** 提交框的属性：更改分区属性中与提交信息、AI 与主按钮有关的部分。 */
 export type CommitBoxProps = Pick<ChangesSectionProps,
-	| 'entries' | 'busy' | 'phase' | 'head' | 'message' | 'onMessageChange' | 'amend' | 'onToggleAmend' | 'settings' | 'aiProviderName'
+	| 'entries' | 'busy' | 'phase' | 'head' | 'message' | 'onMessageChange' | 'amend' | 'onToggleAmend' | 'settings' | 'aiProviderName' | 'aiDefaultRoute'
 	| 'hooksActive' | 'runHooks' | 'onToggleRunHooks' | 'onStash' | 'onAbortOperation'
 	| 'showTranslate' | 'translateBusy' | 'onTranslate' | 'aiBusy' | 'aiWarning' | 'aiStats' | 'onAiCommit' | 'onOpenAiSettings'
 	| 'showSyncButton' | 'syncBehind' | 'syncAhead' | 'onSync' | 'showPublishButton' | 'onPublish'
@@ -136,12 +138,14 @@ function CommitBoxView({
 	entries, busy, phase, head, message, onMessageChange, amend, onToggleAmend, hooksActive, runHooks, onToggleRunHooks,
 	onStash, onAbortOperation, showTranslate, translateBusy, onTranslate, aiBusy, aiWarning, aiStats, onAiCommit,
 	onOpenAiSettings, showSyncButton, syncBehind, syncAhead, onSync, showPublishButton, onPublish, canSubmit, onSubmit,
-	hasLocalExclude, onShowLocalExclude, operation, unresolvedConflicts, onSyncContextMenu, settings, aiProviderName,
+	hasLocalExclude, onShowLocalExclude, operation, unresolvedConflicts, onSyncContextMenu, settings, aiProviderName, aiDefaultRoute,
 }: CommitBoxProps): React.ReactElement {
 	const hasDedicatedModel = settings.aiCommitProvider !== '' && settings.aiCommitModel !== '';
 	const aiTooltip = hasDedicatedModel
 		? t('使用{__p0__}的{__p1__}生成变更内容', { __p0__: aiProviderName || settings.aiCommitProvider, __p1__: settings.aiCommitModel })
-		: t('使用当前会话模型生成变更内容');
+		: aiDefaultRoute === null
+			? t('使用当前会话模型生成变更内容')
+			: t('使用辅助模型生成变更内容');
 	/** 停着的合并：此时提交是结束合并的唯一动作，提交框据此放宽信息为空与主按钮的判据。 */
 	const merging = operation === 'merge';
 	/** AI 生成设置菜单的展开状态；两项都跳到全局设置里的同一分区。 */
@@ -346,6 +350,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 				hasLocalExclude: props.hasLocalExclude, onShowLocalExclude: props.onShowLocalExclude,
 				operation: props.operation, onSyncContextMenu: props.onSyncContextMenu,
 				unresolvedConflicts: props.unresolvedConflicts, settings: props.settings, aiProviderName: props.aiProviderName,
+				aiDefaultRoute: props.aiDefaultRoute ?? null,
 				}),
 				// 提交框与两个分组分开：提交框固定，只有变更列表滚动。
 				React.createElement(

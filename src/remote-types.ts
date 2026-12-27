@@ -2208,6 +2208,8 @@ export interface AiCommitStats {
 	readonly cacheReadTokens: number;
 	/** 缓存写入 token 数。 */
 	readonly cacheWriteTokens: number;
+	/** 生成请求实际使用的 `provider/model`。 */
+	readonly model: string;
 }
 
 /** AI 提交信息流的一个事件。 */
@@ -2242,4 +2244,6 @@ export interface AiModelsResult {
 	readonly modelsByProvider: Record<string, string[]>;
 	/** 默认模型选择；未配置时为 null。 */
 	readonly fallback: AiModelFallback | null;
+	/** 未配置专用模型时默认模式将使用的辅助模型路由；回退会话模型时为 null。 */
+	readonly defaultMode: AiModelFallback | null;
 }
