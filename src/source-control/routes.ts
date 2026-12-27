@@ -6,6 +6,8 @@
  */
 export { handleApi } from './routes/dispatch.js';
 export { collectAiModels, generateAiCommit } from './routes/ai.js';
+export { debugSnapshot } from './api/debug-info.js';
+export { onDebugChanged } from './runtime/debug-events.js';
 export { asToolEvents } from './routes/tool-events.js';
 export type { ToolEventMap, ToolEventsLike } from './routes/tool-events.js';
 export { EVENTS_PATH, registerGgRoutes } from './routes/register.js';

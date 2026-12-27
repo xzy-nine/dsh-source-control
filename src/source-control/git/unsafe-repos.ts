@@ -9,6 +9,8 @@
  * 命令带 \`fresh\`——后者以该轮的读取代替已有登记。
  */
 
+import { notifyDebugChanged } from '../runtime/debug-events.js';
+
 /**
  * 按 shell 引号写法给出一个参数。
  *
@@ -75,6 +77,7 @@ export function noteUnsafeRepository(repo: string, directory: string): void {
 	if (blocked.get(key) === directory) return;
 	blocked.set(key, directory);
 	roots.set(key, repo);
+	notifyDebugChanged();
 }
 
 /**
@@ -108,6 +111,7 @@ export function clearUnsafeRepositories(path: string): void {
 		blocked.delete(blockedKey);
 		roots.delete(blockedKey);
 	}
+	notifyDebugChanged();
 }
 
 /**

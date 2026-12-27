@@ -95,10 +95,10 @@ export function NativeOpenControl({ ctx, path }: { ctx: unknown; path: string })
 		void remote.open({ path, ...request }, new AbortController().signal)
 			.then((result) => {
 				if (result.ok === true) return;
-				logClient('W', 'open-in-app', t(`宿主拒绝原生打开 {__p0__}：{__p1__}`, { __p0__: path, __p1__: result.error?.code ?? 'unknown' }));
+				logClient('W', 'open-in-app', `宿主拒绝原生打开 ${path}：${result.error?.code ?? 'unknown'}`);
 			})
 			.catch((error: unknown) => {
-				logClient('W', 'open-in-app', t(`原生打开失败 {__p0__}：{__p1__}`, { __p0__: path, __p1__: errorText(error) }));
+				logClient('W', 'open-in-app', `原生打开失败 ${path}：${errorText(error)}`);
 			})
 			.finally(() => { setPending(false); });
 	}, [remote, path, pending]);

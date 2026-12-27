@@ -80,9 +80,9 @@ function logDaysOf(files: readonly LogFileInfo[]): LogDayGroup[] {
 const FAILURE_HINT: Readonly<Record<string, string>> = {
 	'missing-cli': "请安装 GitHub CLI（https://cli.github.com）并运行 gh auth login。",
 	'not-logged-in': "请运行 gh auth login 后重试。",
-	'missing-scope': "授权不足，请按提示补 scope 后重试。",
+	'missing-scope': "授权不足：请按提示补充 scope 后重试。",
 	forbidden: "当前账号没有该仓库的 issue 权限。",
-	invalid: "请检查标题与描述后重试。",
+	invalid: "请检查标题与描述。",
 };
 
 /**
@@ -169,13 +169,13 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 	 */
 	const revealPath = async (path: string): Promise<void> => {
 		if (onRevealPath === undefined) {
-			logClient('W', 'feedback', t(`宿主未提供文件管理器能力，跳过定位 {__p0__}`, { __p0__: path }));
+			logClient('W', 'feedback', `宿主未提供文件管理器能力，跳过定位 ${path}`);
 			return;
 		}
 		try {
 			await onRevealPath(path);
 		} catch (error) {
-			logClient('W', 'feedback', t(`定位日志位置失败 {__p0__}：{__p1__}`, { __p0__: path, __p1__: errorText(error) }));
+			logClient('W', 'feedback', `定位日志位置失败 ${path}：${errorText(error)}`);
 		}
 	};
 
@@ -197,7 +197,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 					pluginVersion,
 				});
 				if (outcome.error !== null) {
-					logClient('E', 'feedback', t(`反馈提交失败，原因分类 {__p0__}：{__p1__}`, { __p0__: outcome.kind, __p1__: outcome.error }));
+					logClient('E', 'feedback', `反馈提交失败，原因分类 ${outcome.kind}：${outcome.error}`);
 					const hintKey = FAILURE_HINT[outcome.kind] as string | undefined;
 					const hint = hintKey === undefined ? t("可手动在上游仓库创建 issue。") : t(hintKey);
 					await showMessage({
@@ -209,7 +209,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 				const { url, commentCount, commentError } = outcome;
 				const logsNote = commentCount === 0 ? t("（未附带日志）") : t("，日志评论 {__p0__} 条", { __p0__: String(commentCount) });
 				const errorNote = commentError === null ? '' : '，' + commentError;
-				logClient('I', 'feedback', t(`反馈已提交，issue 地址：{__p0__}{__p1__}{__p2__}`, { __p0__: url, __p1__: logsNote, __p2__: errorNote }));
+				logClient('I', 'feedback', `反馈已提交，issue 地址：${url}${logsNote}${errorNote}`);
 				setTitle('');
 				setDescription('');
 				// 去向全部在结果弹窗里：地址是一个可点入口，勾选只决定关闭后是否自动打开。
@@ -231,7 +231,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 				});
 				if (openNow && url !== '') onOpenExternal(url);
 			} catch (error) {
-				logClient('E', 'feedback', t(`反馈提交过程出错：{__p0__}`, { __p0__: errorText(error) }));
+				logClient('E', 'feedback', `反馈提交过程出错：${errorText(error)}`);
 				await showMessage({ title: t("反馈未提交"), message: errorText(error) });
 			} finally {
 				setBusy(false);
@@ -261,7 +261,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 		feedbackBlock('', React.createElement(Checkbox, {
 			checked: attachLogs, label: t("附带日志文件"),
 			onChange: setAttachLogs,
-		}), feedbackNote(t("日志以 logcat threadtime 格式记录，每次启动一个文件，单份写满 60000 字符时另起一份。提交的是脱敏后的文本副本，磁盘上的原始日志不变。"))),
+		}), feedbackNote(t("按 logcat threadtime 格式记录；每次启动一个文件，单份满 60000 字符另起一份。提交的是脱敏副本，磁盘原文不变。"))),
 		attachLogs && feedbackBlock(t("日志范围"), React.createElement(SegmentedControl, {
 			id: 'ggg-fb-log-days', label: t("日志范围"), value: String(logDays),
 			onChange: (next: string) => { setLogDays(Number(next)); },
@@ -270,7 +270,7 @@ export function FeedbackTab({ cwd, pluginVersion, onOpenExternal = openExternal,
 		attachLogs && feedbackBlock('', React.createElement(Checkbox, {
 			checked: disableRedaction, label: t("停用脱敏（提交原始内容）"),
 			onChange: setDisableRedaction,
-		}), feedbackNote(t("默认屏蔽 URL 中的账号口令、令牌串与系统用户名，替换为 <url-credential>、<token>、<user>。本地路径不处理。")),
+		}), feedbackNote(t("默认屏蔽 URL 中的账号口令、令牌串与系统用户名（替换为 <url-credential>、<token>、<user>）；本地路径不处理。")),
 			!disableRedaction && feedbackField(t("豁免字符串（每行一条，原样保留）"), React.createElement('textarea', {
 				className: css.fbTextarea, value: exemptions, rows: 2,
 				placeholder: t("确需保留的关键信息，逐行填写"),

@@ -6,8 +6,13 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { AiCommitDeps } from './ai/ai-deps.js';
-import { collectAiModels, generateAiCommit, handleApi } from './routes.js';
+import { collectAiModels, debugSnapshot, generateAiCommit, handleApi, onDebugChanged } from './routes.js';
 import type * as RemoteTypes from '../remote-types.js';
+
+/** 读取取消信号的状态；包一层避免类型检查把循环内的值收窄为初始 false。 */
+function aborted(signal: AbortSignal): boolean {
+	return signal.aborted;
+}
 
 declare module '@deepseek-ai/cordis' {
 	interface Context {
@@ -523,5 +528,39 @@ export class SourceControlRemote extends TypertRemoteService {
 	@Remote({ mode: 'stream' })
 	async *commit(request: RemoteTypes.AiCommitGenerateRequest, signal: AbortSignal): AsyncIterable<RemoteTypes.AiCommitFrame> {
 		yield* generateAiCommit(request, this.aiDeps, signal);
+	}
+	/**
+	 * 调试信息实时流：连上先推当前快照，此后宿主运行态计数变化时推一帧完整快照。
+	 * @param _request - 免仓库调试信息请求。
+	 * @param signal - 取消信号。
+	 * @returns 调试信息快照帧。
+	 */
+	@Remote({ mode: 'stream' })
+	async *watchDebug(_request: RemoteTypes.DebugInfoRequest, signal: AbortSignal): AsyncIterable<RemoteTypes.DebugInfoFrame> {
+		let dirty = true;
+		let wake: (() => void) | undefined;
+		const off = onDebugChanged(() => {
+			dirty = true;
+			const resume = wake;
+			wake = undefined;
+			resume?.();
+		});
+		const onAbort = (): void => {
+			const resume = wake;
+			wake = undefined;
+			resume?.();
+		};
+		signal.addEventListener('abort', onAbort);
+		try {
+			while (!aborted(signal)) {
+				if (!dirty) await new Promise<void>((resolve) => { wake = resolve; });
+				if (aborted(signal)) break;
+				dirty = false;
+				yield { type: 'info', info: JSON.parse(JSON.stringify(debugSnapshot())) as RemoteTypes.DebugInfoFrame['info'] };
+			}
+		} finally {
+			signal.removeEventListener('abort', onAbort);
+			off();
+		}
 	}
 }

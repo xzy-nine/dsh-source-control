@@ -93,7 +93,7 @@ export function openRepoMenu(deps: RepoMenuDeps, node: RepoNode, event: React.Mo
 				/** 恢复成功才重取：失败时这一行仍带浅克隆标记与入口。 */
 				let restored = false;
 				void run('network', async () => {
-					if (await restoreFullHistory(node.path)) throw new Error(t("该仓库仍是浅克隆：远端没有取回完整历史。"));
+					if (await restoreFullHistory(node.path)) throw new Error(t("该仓库仍是浅克隆：远程没有取回完整历史。"));
 					restored = true;
 				}, node.path, undefined, { intent: t(`恢复完整历史 {__p0__}`, { __p0__: node.name }) }).then(() => { if (restored) refreshTree(); });
 			},
@@ -112,7 +112,7 @@ export function openRepoMenu(deps: RepoMenuDeps, node: RepoNode, event: React.Mo
 					 * 检出（目录里没有 `.git`）时也能执行。该命令可能访问远端，按网络影响面记录。
 					 */
 					selectNodeAndReset(node);
-					logClient('I', 'action', t(`用户操作：初始化子模块 {__p0__}（{__p1__}）`, { __p0__: node.name, __p1__: node.path }));
+					logClient('I', 'action', `用户操作：初始化子模块 ${node.name}（${node.path}）`);
 					setState((previous) => ({ ...previous, busy: addBusy(previous.busy, node.path, 'network'), error: null }));
 					try {
 						await initSubmodule(node.path, node.path);
@@ -132,14 +132,14 @@ export function openRepoMenu(deps: RepoMenuDeps, node: RepoNode, event: React.Mo
 			title: t("移除工作树…"), danger: true, disabled: isRepoBusy(state.busy, deps.workingTreePath, 'history'),
 			onClick: checkboxThenRun({
 				title: t("移除工作树"),
-				message: t(`移除工作树 {__p0__}？\n工作树内有未提交改动时需要强制移除。`, { __p0__: node.path }),
+				message: t(`移除工作树 {__p0__}？\n有未提交改动时需强制移除。`, { __p0__: node.path }),
 				checkboxLabel: t("强制移除（丢弃工作树内的未提交改动）"), danger: true,
 			}, () => {
 					/*
 					 * 直接以该工作树路径为目标执行移除，不经面板的 `run`：被移除的可能正是当前
 					 * 选中的工作树，之后对它的 git 调用会因工作目录不存在而 `spawn git ENOENT`。
 					 */
-					logClient('I', 'action', t(`用户操作：移除工作树 {__p0__}（{__p1__}，强制）`, { __p0__: node.name, __p1__: node.path }));
+					logClient('I', 'action', `用户操作：移除工作树 ${node.name}（${node.path}，强制）`);
 					void (async () => {
 						try {
 							await removeWorktree(node.path, node.path, true);

@@ -27,6 +27,8 @@ DSH 插件：在 DSH Web GUI 内置右侧 Sidebar 中以「源代码管理」页
 
 每一项功能的完整说明见[功能说明](Docs/功能/功能说明.md)。
 
+数据与网络：本地 Git 命令读写当前仓库；发布、推送与 Pull Request 经 GitHub CLI 访问 GitHub；提交信息的 diff 发给「插件 → 源代码管理 → 设置」配置的模型（默认辅助模型）；反馈日志脱敏后发往 GitHub issue。
+
 ## 兼容性
 
 需要 DSH `>=0.4.0-alpha.1 <0.4.1-0` 与 `@deepseek-ai/cordis` `>=4.2.2-alpha.3 <5`。版本声明与锁文件解析见[构建与测试](Docs/实现/构建与测试.md#版本声明)。

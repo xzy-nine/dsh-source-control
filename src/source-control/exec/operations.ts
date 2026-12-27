@@ -5,6 +5,7 @@ import type { DebugOperation } from '../../shared/debug-info.js';
 import { normalizeRepo } from './commands.js';
 import { READ_ONLY_KINDS } from './state.js';
 import type { GitOperation, GitOperationKind, GitRuntimeState } from './state.js';
+import { notifyDebugChanged } from '../runtime/debug-events.js';
 
 /**
  * 登记一条操作开始。
@@ -19,6 +20,7 @@ export function startOperation(state: GitRuntimeState, repo: string, kind: GitOp
 	let set = state.runningOperations.get(repo);
 	if (set === undefined) { set = new Set(); state.runningOperations.set(repo, set); }
 	set.add(operation);
+	notifyDebugChanged();
 	return operation;
 }
 
@@ -35,6 +37,7 @@ export function endOperation(state: GitRuntimeState, repo: string, operation: Gi
 	if (set === undefined) return;
 	set.delete(operation);
 	if (set.size === 0) state.runningOperations.delete(repo);
+	notifyDebugChanged();
 	for (const notify of state.idleListeners) notify();
 }
 

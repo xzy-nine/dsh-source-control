@@ -347,7 +347,7 @@ function CommitCard({
 		stats !== null && React.createElement(
 			'div',
 			{ className: css.cardStats },
-			t(`已更改 {__p0__} 个文件，{__p1__} 行插入(+)，{__p2__} 行删除(-)`, { __p0__: stats.files, __p1__: stats.additions, __p2__: stats.deletions }),
+			t(`已更改 {__p0__} 个文件，{__p1__} 行插入（+），{__p2__} 行删除（-）`, { __p0__: stats.files, __p1__: stats.additions, __p2__: stats.deletions }),
 		),
 		labels.length > 0 && React.createElement(
 			'div',

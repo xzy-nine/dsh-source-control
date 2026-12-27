@@ -133,7 +133,7 @@ export const BUILDERS: MenuBuilders = {
 					conflicted.current = result.conflicted;
 			}, `${t(MERGE_MODE_TITLES[mode])} ${name}`);
 				if (conflicted.current) {
-					await deps.announce(t("已检出到该分支并保持待合并状态，请在变更列表中解决冲突后再提交。"));
+					await deps.announce(t("已检出该分支并保持待合并状态；请在变更列表解决冲突后提交。"));
 				}
 			})();
 		};
@@ -182,7 +182,7 @@ export const BUILDERS: MenuBuilders = {
 			void (async () => {
 				// 当前分支不可删除：直接说明原因，而不是置灰等 git 报错。
 				if (name === deps.head) {
-					await deps.notify(t(`分支 {__p0__} 是当前检出的分支，不能删除。请先切换到其他分支再删除。`, { __p0__: name }));
+					await deps.notify(t(`分支 {__p0__} 是当前检出的分支，请先切换到其他分支再删除。`, { __p0__: name }));
 					return;
 				}
 				/*
@@ -216,7 +216,7 @@ export const BUILDERS: MenuBuilders = {
 				}
 				const force = await showConfirmation({
 					title: t("分支尚未合并"),
-					message: t(`分支 {__p0__} 还有未合并到其他分支的提交，删除后无法通过该分支找回。\n\n确定要强制删除吗？`, { __p0__: name }),
+					message: t(`分支 {__p0__} 还有未合并的提交，删除后无法通过该分支找回。\n\n强制删除？`, { __p0__: name }),
 					confirmLabel: t("强制删除"), danger: true,
 				});
 				if (!force) return;

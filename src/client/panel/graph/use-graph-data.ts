@@ -184,7 +184,7 @@ function mergeWithTail(previous: readonly Commit[], window: readonly Commit[]): 
  * @returns 无。
  */
 function logRefreshDone(level: 'I' | 'D', label: string, repo: string, startedAt: number): void {
-	logClient(level, 'refresh', t(`{__p0__}，仓库 {__p1__}，耗时 {__p2__} ms`, { __p0__: label, __p1__: repo, __p2__: String(Date.now() - startedAt) }));
+	logClient(level, 'refresh', `${label}，仓库 ${repo}，耗时 ${String(Date.now() - startedAt)} ms`);
 }
 
 /**

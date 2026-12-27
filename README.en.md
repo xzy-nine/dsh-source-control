@@ -27,6 +27,8 @@ DSH displays this README as the plugin detail body. Do not create a DETAIL file 
 
 Full feature reference: [功能说明](Docs/功能/功能说明.md) (Chinese).
 
+Data and network: local Git commands access the current repository; publishing, pushing, and pull requests use the GitHub CLI. Commit-message diffs go to the model configured under **Plugins → Source control → Settings** (auxiliary by default). Feedback logs are sent redacted to the GitHub issue.
+
 ## Compatibility
 
 Requires DSH `0.4.0-alpha.1` through the `0.4.0` series (`>=0.4.0-alpha.1 <0.4.1-0`) and `@deepseek-ai/cordis` `>=4.2.2-alpha.3 <5`. Full version declarations and lockfile resolution: [构建与测试](Docs/实现/构建与测试.md#版本声明) (Chinese).

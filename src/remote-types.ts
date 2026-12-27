@@ -1,4 +1,5 @@
 /** 源代码管理 Remote 方法与 wire 载荷共用的公开类型。 */
+import type { DebugInfo } from './shared/debug-info.js';
 
 /** 可跨 wire 传输的 JSON 值。 */
 export type SourceControlJsonValue = null | boolean | number | string | SourceControlJsonValue[] | SourceControlJsonObject;
@@ -608,6 +609,9 @@ export interface DebugInfoRequest {
 	/** 仓库根路径。 */
 	readonly repo: string;
 }
+
+/** 调试信息实时流帧：连上先推当前快照，此后每次变化推一帧完整快照。 */
+export type DebugInfoFrame = { readonly type: 'info'; readonly info: DebugInfo };
 
 /** `debugInfo` 命令结果。 */
 export interface DebugInfoResult {

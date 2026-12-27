@@ -7,6 +7,7 @@
  * 登记用于两件事：把已解析的路径折算成所属仓库，以及按工作区根发起扫描。
  */
 import { nodeId } from './repo-node.js';
+import { notifyDebugChanged } from '../runtime/debug-events.js';
 
 /** 同时登记的仓库数上限；超出按登记顺序淘汰最早的。 */
 const MAX_WATCHED_REPOS = 32;
@@ -64,13 +65,17 @@ function trimRegistry(registry: Map<string, string>, limit: number): string[] {
  * @returns 被淘汰的仓库标识。
  */
 export function registerRepositories(repos: readonly string[]): string[] {
+	let changed = false;
 	for (const repo of repos) {
 		if (repo === '') continue;
 		const key = nodeId(repo);
 		if (watchedRepos.has(key)) continue;
 		watchedRepos.set(key, repo);
+		changed = true;
 	}
-	return trimRegistry(watchedRepos, MAX_WATCHED_REPOS);
+	const removed = trimRegistry(watchedRepos, MAX_WATCHED_REPOS);
+	if (changed || removed.length > 0) notifyDebugChanged();
+	return removed;
 }
 
 /**
@@ -86,7 +91,9 @@ export function registerWorkspace(root: string): string[] {
 	const key = nodeId(root);
 	if (watchedWorkspaces.has(key)) return [];
 	watchedWorkspaces.set(key, root);
-	return trimRegistry(watchedWorkspaces, MAX_WATCHED_WORKSPACES);
+	const removed = trimRegistry(watchedWorkspaces, MAX_WATCHED_WORKSPACES);
+	notifyDebugChanged();
+	return removed;
 }
 
 /**
@@ -173,6 +180,7 @@ export function setActiveWorkspaces(
 		if (root !== '') next.add(nodeId(root));
 	}
 	activeWorkspaces = next;
+	notifyDebugChanged();
 	const inactive: string[] = [];
 	for (const [key] of watchedWorkspaces) {
 		if (!next.has(key)) inactive.push(key);
@@ -202,4 +210,5 @@ export function clearRegistry(): void {
 	activeWorkspaces = null;
 	// 声明版本一并复位：清空之后的下一条声明属于新的登记周期，不该被上一周期挡掉。
 	appliedDeclaration = { owner: '', sequence: 0 };
+	notifyDebugChanged();
 }

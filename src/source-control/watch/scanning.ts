@@ -13,6 +13,7 @@ import {
 } from '../repo/repo-watch-registry.js';
 import type { ToolScanOutcome, WatcherState } from './state.js';
 import { dispatch, notifyIfMarked } from './notify.js';
+import { notifyDebugChanged } from '../runtime/debug-events.js';
 
 /** 两次完整扫描的最小间隔（毫秒）。 */
 const FULL_SCAN_INTERVAL_MS = 600_000;
@@ -54,7 +55,9 @@ async function scanWorkspace(state: WatcherState,
 		logDebug('watcher', `扫描工作区失败，跳过该工作区：${root}：${errorText(error)}`);
 		return null;
 	}
+	const reposChanged = previous === undefined || previous.length !== repos.length || previous.some((path, index) => path !== repos[index]);
 	state.workspaceSnapshots.set(key, repos);
+	if (reposChanged) notifyDebugChanged();
 	if (previous === undefined) {
 		const announced = repos.some((path) => repositoryOwningPath(path) !== path);
 		if (announced) dispatch(state.treeListeners, root);
@@ -202,7 +205,7 @@ async function scanWorkspaces(state: WatcherState, noCache: boolean): Promise<To
 		if (notifyIfMarked(state, id, repo, startEpoch)) notified = true;
 	}
 	for (const key of [...state.workspaceSnapshots.keys()]) {
-		if (!live.has(key)) state.workspaceSnapshots.delete(key);
+		if (!live.has(key)) { state.workspaceSnapshots.delete(key); notifyDebugChanged(); }
 	}
 	return { changed, notified };
 }

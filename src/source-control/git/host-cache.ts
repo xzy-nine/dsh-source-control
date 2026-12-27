@@ -17,6 +17,7 @@ import type { CommitNode, RepoInfo, WriteSurface } from './git-types.js';
 import { LruMap, TRIM_RATIO } from '../../shared/lru-map.js';
 import { logDebug } from '../log/logger.js';
 import type { DebugCache } from '../../shared/debug-info.js';
+import { notifyDebugChanged } from '../runtime/debug-events.js';
 
 /** 缓存值：提交图窗口。 */
 export interface CachedGraph {
@@ -112,7 +113,9 @@ const oversized = new Set<string>();
  * @returns 无。
  */
 export function noteOversizedRepo(repo: string): void {
+	const before = oversized.size;
 	oversized.add(keyOf(repo));
+	if (oversized.size !== before) notifyDebugChanged();
 }
 
 /**
@@ -182,7 +185,9 @@ function repoInfoKey(repo: string, params: RepoInfoParams): string {
  * @returns 无。
  */
 export function putCached<T>(store: LruMap<string, CacheEntry<T>>, key: string, value: T, ttlMs: number): void {
+	const before = store.size;
 	store.set(key, { value, expiresAt: Date.now() + ttlMs });
+	if (store.size !== before) notifyDebugChanged();
 }
 
 /**
@@ -200,6 +205,7 @@ export function getCached<T>(store: LruMap<string, CacheEntry<T>>, key: string):
 	if (entry === undefined) return undefined;
 	if (Date.now() >= entry.expiresAt) {
 		store.delete(key);
+		notifyDebugChanged();
 		return undefined;
 	}
 	return entry.value;
@@ -386,11 +392,13 @@ export function writeHooksPath(repo: string, value: string): void {
  * @returns 无。
  */
 function dropAffected<T>(store: LruMap<string, CacheEntry<T>>, key: string): void {
+	const before = store.size;
 	for (const entryKey of store.keys()) {
 		const separator = entryKey.indexOf('\0');
 		const cached = separator === -1 ? entryKey : entryKey.slice(0, separator);
 		if (affectedBy(cached, key)) store.delete(entryKey);
 	}
+	if (store.size !== before) notifyDebugChanged();
 }
 
 /**
@@ -458,6 +466,7 @@ export function clearHostCache(): void {
 	hooksPaths.clear();
 	commonDirByRepo.clear();
 	oversized.clear();
+	notifyDebugChanged();
 }
 
 /**

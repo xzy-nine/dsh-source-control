@@ -21,6 +21,8 @@ export interface DebugChildren {
 	readonly groups: readonly DebugChildGroup[];
 	/** 最早已在跑的子进程已持续毫秒数；没有时为 null。 */
 	readonly longestMs: number | null;
+	/** 最早在跑子进程的启动时刻（Unix 毫秒）；没有时为 null。客户端据此实时计算持续时长。 */
+	readonly longestSince?: number | null;
 }
 
 /** 只读命令闸门。 */

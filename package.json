@@ -1,7 +1,7 @@
 {
   "name": "dsh-source-control",
   "version": "3.2.2",
-  "description": "dsh中的类vscode源代码管理页面",
+  "description": "右侧边栏的 Git 源代码管理面板",
   "license": "MIT",
   "author": "xzy-nine",
   "keywords": [

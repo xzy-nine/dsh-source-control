@@ -93,19 +93,19 @@ export function useAgentToolsSetting(): {
 export function AgentToolsSection(): React.ReactElement {
 	const { available, enabled, busy, failed, setEnabled } = useAgentToolsSetting();
 	if (!available) {
-		return React.createElement('div', { className: css.setNote }, t("宿主配置不可用，无法读取 Agent 工具开关。"));
+		return React.createElement('div', { className: css.setNote }, t("插件配置不可用，无法读取开关。"));
 	}
 	return React.createElement('div', { className: css.setForm },
 		React.createElement('div', { className: css.setRow },
 			React.createElement(Switch, {
-				label: t("开启 Agent 工具（暂存、取消暂存、生成提交信息并提交）"),
+				label: t("允许 Agent 暂存、取消暂存与提交"),
 				checked: enabled,
 				disabled: busy,
 				onChange: (next: boolean) => { if (!busy) setEnabled(next); },
 			}),
-			React.createElement('span', { className: css.setLabel, style: { width: 'auto' } }, t("开启 Agent 工具（暂存、取消暂存、生成提交信息并提交）")),
+			React.createElement('span', { className: css.setLabel, style: { width: 'auto' } }, t("允许 Agent 暂存、取消暂存与提交")),
 		),
-		React.createElement('div', { className: css.setNote }, t("默认关闭。开启后 Agent 可使用源代码管理的三个工具，保存后立即生效。")),
+		React.createElement('div', { className: css.setNote }, t("默认关闭；开启后立即生效。")),
 		failed ? React.createElement('div', { className: css.setNote }, t("保存失败，请重试。")) : null,
 	);
 }

@@ -196,7 +196,7 @@ function CommitBoxView({
 		React.createElement('div', { className: css.commitInputWrap },
 			React.createElement('textarea', {
 				className: css.commitInput,
-				placeholder: aiBusy ? t('AI 正在生成…') : t('提交变更内容(Ctrl+Enter 在 {head} 提交)', { head: head ?? 'master' }),
+				placeholder: aiBusy ? t('AI 正在生成…') : t('提交变更内容（Ctrl+Enter 在 {head} 提交）', { head: head ?? 'master' }),
 				value: message,
 				disabled: aiBusy,
 				onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => { onMessageChange(event.currentTarget.value); },
@@ -259,7 +259,7 @@ function CommitBoxView({
 				hooksActive && React.createElement('span', { className: css.githookSlot },
 					React.createElement(Checkbox, {
 						checked: runHooks, onChange: onToggleRunHooks,
-						label: 'githook', title: t('取消后本次提交与推送跳过 pre-commit / pre-push 等钩子（--no-verify），下次恢复'),
+						label: 'githook', title: t('本次提交与推送跳过 pre-commit / pre-push 等钩子（--no-verify），下次恢复'),
 					}),
 				),
 			),

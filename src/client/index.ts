@@ -168,7 +168,7 @@ function GitGraphTab(props: GitGraphTabProps): React.ReactElement {
 	const onScreen = sessionDisplayed === true && tabVisible;
 	// 上屏条件变化记一条：生成结果不上屏时，日志里要能看出是哪一半不成立。
 	React.useEffect(() => {
-		logClient('D', 'panel', t(`上屏条件：会话显示={__p0__}、侧栏页可见={__p1__}、合计={__p2__}`, { __p0__: String(sessionDisplayed === true), __p1__: String(tabVisible), __p2__: String(onScreen) }));
+		logClient('D', 'panel', `上屏条件：会话显示=${String(sessionDisplayed === true)}、侧栏页可见=${String(tabVisible)}、合计=${String(onScreen)}`);
 	}, [sessionDisplayed, tabVisible, onScreen]);
 	// 目录选择器由 ui-workspace 提供；未装载时克隆流程在选目录处说明原因。
 	const pickDirectory = React.useMemo<(() => Promise<string | null>) | undefined>(() => {
@@ -509,7 +509,7 @@ export function apply(ctx: ClientContextLike): void {
 			if (locale !== undefined) scope.effect?.(() => installClientLocale(locale as LocaleServiceLike));
 		});
 	}
-	logClient('I', 'panel', t("源代码管理面板已装载，命令通道 remote.sourceControl"));
+	logClient('I', 'panel', "源代码管理面板已装载，命令通道 remote.sourceControl");
 	// ── 后台预加载仓库树 ───────────────────────────────────────
 	// 与页签是否打开无关：页签打开时直接呈现已取回的树。
 	ctx.effect(() => startWorkspacePreload(ctx));
@@ -574,18 +574,18 @@ export function apply(ctx: ClientContextLike): void {
 		try {
 			const desktopFiles = remoteServiceOf(ctx, REMOTE_DESKTOP_FILES_KEY) as { open?: (request: { path: string; action?: 'reveal' }, signal: AbortSignal) => Promise<{ ok?: boolean; value?: { opened: true }; error?: { code?: string } }> } | undefined;
 			if (desktopFiles === undefined || typeof desktopFiles.open !== 'function') {
-				logClient('W', 'open-in-app', t(`宿主未提供文件管理器能力，无法定位路径 {__p0__}`, { __p0__: path }));
+				logClient('W', 'open-in-app', `宿主未提供文件管理器能力，无法定位路径 ${path}`);
 				return false;
 			}
 			const answer = await desktopFiles.open({ path, action: 'reveal' }, new AbortController().signal);
 			if (answer.ok === true) {
-				logClient('I', 'open-in-app', t(`已在文件管理器中打开路径 {__p0__}`, { __p0__: path }));
+				logClient('I', 'open-in-app', `已在文件管理器中打开路径 ${path}`);
 				return true;
 			}
-			logClient('W', 'open-in-app', t(`宿主拒绝在文件管理器中打开路径 {__p0__}：{__p1__}`, { __p0__: path, __p1__: answer.error?.code ?? 'unknown' }));
+			logClient('W', 'open-in-app', `宿主拒绝在文件管理器中打开路径 ${path}：${answer.error?.code ?? 'unknown'}`);
 			return false;
 		} catch (error) {
-			logClient('W', 'open-in-app', t(`在文件管理器中打开路径失败 {__p0__}：{__p1__}`, { __p0__: path, __p1__: errorText(error) }));
+			logClient('W', 'open-in-app', `在文件管理器中打开路径失败 ${path}：${errorText(error)}`);
 			return false;
 		}
 	};

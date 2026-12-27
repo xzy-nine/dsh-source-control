@@ -2,6 +2,7 @@
  * git 执行层的运行期状态与调用契约。
  */
 import { createLimiter } from '../runtime/limiter.js';
+import { notifyDebugChanged } from '../runtime/debug-events.js';
 import type { Limiter } from '../runtime/limiter.js';
 import type { WriteSurface } from '../git/git-types.js';
 
@@ -95,7 +96,7 @@ export function createGitRuntimeState(): GitRuntimeState {
 		lastWarnAt: new Map(),
 		resultCache: new Map(),
 		inFlightGit: new Map(),
-		readGate: createLimiter(8),
+		readGate: createLimiter(8, () => { notifyDebugChanged(); }),
 		writeListeners: new Set(),
 	};
 }

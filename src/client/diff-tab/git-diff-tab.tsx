@@ -226,7 +226,7 @@ export function GitDiffTab(props: GitDiffTabProps): React.ReactElement {
 				if (!isLatestDiffRequest(request)) return;
 				setDiffData(null);
 				setLoading(false);
-				logClient('E', 'diff', t(`打开差异页失败，文件 {__p0__}（{__p1__}）：{__p2__}`, { __p0__: request.path, __p1__: t(side ? "暂存区" : "工作区"), __p2__: errorText(error) }));
+				logClient('E', 'diff', `打开差异页失败，文件 ${request.path}（${t(side ? "暂存区" : "工作区")}）：${errorText(error)}`);
 			});
 	}, [parsed, commitHash, currentPath, gitCwd, baseHash]);
 	/**

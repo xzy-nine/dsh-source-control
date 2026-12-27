@@ -284,7 +284,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 			if (cloneBusy) return;
 			const form = await showForm({
 				title: t("克隆远程仓库"),
-				message: t("输入远程仓库地址，下一步选择存放位置；克隆在 DSH 终端里执行。"),
+				message: t("输入远程地址并选择存放位置；克隆在 DSH 终端中执行。"),
 				fields: [
 					{ type: 'text', name: 'url', label: t("仓库地址"), placeholder: t("https://github.com/owner/repo.git 或 git@github.com:owner/repo.git") },
 					{ type: 'checkbox', name: 'shallow', label: t("浅克隆（只取最近的历史）"), value: false },
@@ -342,7 +342,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 
 		const account = await withProgress('network', () => ghAccount(path));
 		if (account === null || !account.loggedIn) {
-			await notify(t("未检测到可用的 GitHub 登录，请先运行 gh auth login。"));
+			await notify(t("未检测到 GitHub 登录，请先运行 gh auth login。"));
 			return;
 		}
 		const blocked = account.unavailable.find((item) => item.feature === 'create-pr');

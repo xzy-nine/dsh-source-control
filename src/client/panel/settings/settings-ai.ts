@@ -79,7 +79,7 @@ export function AiModelConfigSection({ rules, onRulesChange, onOpenPluginSetting
 		{ className: css.setAiModel },
 		onOpenPluginSettings !== undefined
 			? React.createElement('div', { className: css.setNote },
-				t("模型与推理等级由官方辅助模型设置提供，可在「插件 → 源代码管理 → 设置」中配置。"))
+				t("模型与推理等级在「插件 → 源代码管理 → 设置」中配置。"))
 			: null,
 		showJump
 			? React.createElement('div', { className: css.setRow },
@@ -94,7 +94,7 @@ export function AiModelConfigSection({ rules, onRulesChange, onOpenPluginSetting
 			React.createElement('textarea', {
 				className: css.setTextarea,
 				value: rules,
-				placeholder: t("自定义规则提示词，追加到系统提示词末尾。例如：使用中文；提交信息不超过 50 字符。"),
+				placeholder: t("追加到系统提示词末尾。例：使用中文；不超过 50 字符。"),
 				onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => { onRulesChange(e.currentTarget.value); },
 				rows: 3,
 			}),

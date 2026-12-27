@@ -38,7 +38,7 @@ export interface CancelBannerProps {
 async function confirmCancel(entry: CancellableEntry, onCancel: (cancelKey: string) => void): Promise<void> {
 	const ok = await showConfirmation({
 		title: t("停止操作"),
-		message: t(`要停止「{__p0__}」吗？\n\n该操作起的 git 进程会被终止，已经取回的数据保留，未完成的部分需要重新执行。`, { __p0__: entry.label }),
+		message: t(`停止「{__p0__}」？\n\n对应 git 进程将被终止；已取回的数据保留，未完成部分需重新执行。`, { __p0__: entry.label }),
 		confirmLabel: t("停止"), cancelLabel: t("继续等待"), danger: true,
 	});
 	if (ok) onCancel(entry.cancelKey);
