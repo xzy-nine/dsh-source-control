@@ -5,9 +5,10 @@
  * 分两条路径：普通提交取暂存（或工作区）的改动；修补上一次提交时取
  * `HEAD~1 → 工作区` 的合并 diff，把上一提交的改动一并纳入。
  *
- * 进入提示词前分三层：二进制文件只留文件名；文档类改动排在代码之后；
- * 再按文件块处理超长 diff（整文件删除压缩为路径标记，其余截断）并按总量上限填充。
- * 总量塞不下时回看整文件删除，用同一份路径标记压缩让出预算。
+ * 进入提示词前分三层：二进制文件只留文件名；变更子模块只留新哈希的提交信息，
+ * 补丁块不进 diff；文档类改动排在代码之后；再按文件块处理超长 diff（整文件删除
+ * 压缩为路径标记，其余截断）并按总量上限填充。总量塞不下时回看整文件删除，
+ * 用同一份路径标记压缩让出预算。
  */
 import fs from 'node:fs/promises';
 import nodePath from 'node:path';
@@ -42,6 +43,8 @@ export interface DiffFile {
 	readonly doc: boolean;
 	/** 整文件删除：总量塞不下时压成既有的路径标记让出预算。 */
 	readonly deletion: boolean;
+	/** 变更子模块指向的新提交哈希；新增、删除或非子模块时为 null。 */
+	readonly submoduleUpdate: string | null;
 }
 
 /** 因长度上限未进入提示词的改动。 */
@@ -60,14 +63,26 @@ export interface MergedCommit {
 	readonly body: string;
 }
 
+/** 变更子模块指向的新提交。 */
+export interface SubmoduleCommit {
+	/** 子模块路径，相对仓库根。 */
+	readonly path: string;
+	/** 新哈希对应的短哈希。 */
+	readonly hash: string;
+	/** 新哈希对应提交的完整信息。 */
+	readonly body: string;
+}
+
 /** 一次收集的结果。 */
 export interface CollectedDiff {
-	/** 进入提示词的差异文本；无文本改动时为空串。 */
+	/** 进入提示词的差异文本（不含变更子模块的补丁块）；无文本改动时为空串。 */
 	readonly diff: string;
 	/** 二进制文件路径，按 git 的输出顺序。 */
 	readonly binary: readonly string[];
 	/** 被合并入的提交；非合并提交时为空。 */
 	readonly merged: readonly MergedCommit[];
+	/** 变更子模块的新提交信息；没有变更子模块时为空。 */
+	readonly submodules: readonly SubmoduleCommit[];
 	/** 因长度上限未进入提示词的改动。 */
 	readonly dropped: readonly DroppedFile[];
 }
@@ -184,6 +199,37 @@ function numstatRecords(parts: readonly string[]): Array<{ path: string; binary:
 }
 
 /**
+ * 取变更子模块指向的新提交哈希。
+ *
+ * 只认旧、新两侧都指向提交的子模块条目：补丁块含 gitlink 模式头，且同时有
+ * `-Subproject commit` 与 `+Subproject commit` 两行。新增子模块没有旧侧，
+ * 删除子模块没有新侧，两者都返回 null。
+ *
+ * @param block - 单个文件块的补丁文本。
+ * @returns 完整新哈希；不是指向变更时为 null。
+ */
+function submoduleUpdateOf(block: string): string | null {
+	const lines = block.split('\n').map((line) => line.endsWith('\r') ? line.slice(0, -1) : line);
+	const hunkAt = lines.findIndex((line) => line.startsWith('@@'));
+	const header = hunkAt === -1 ? lines : lines.slice(0, hunkAt);
+	const gitlink = header.some((line) => line === 'new file mode 160000'
+		|| line === 'deleted file mode 160000'
+		|| /^index [0-9a-f]+\.\.[0-9a-f]+ 160000$/.test(line));
+	if (!gitlink) return null;
+	let old = false;
+	let target: string | null = null;
+	for (const line of lines) {
+		if (line.startsWith('-Subproject commit ')) {
+			old = true;
+		} else if (line.startsWith('+Subproject commit ')) {
+			const raw = line.slice('+Subproject commit '.length).replace(/-dirty$/, '');
+			if (/^[0-9a-f]+$/.test(raw)) target = raw;
+		}
+	}
+	return old ? target : null;
+}
+
+/**
  * 解析 `--numstat -z -p` 的合并输出。
  *
  * 前半段是 NUL 分隔的 numstat 记录，空记录之后是补丁正文；两段按 git 的输出顺序一一对应。
@@ -208,6 +254,7 @@ function parseNumstatWithPatch(stdout: string): DiffFile[] {
 			binary: record.binary,
 			doc: isDocPath(record.path),
 			deletion: isDeletionBlock(blocks[at]),
+			submoduleUpdate: record.binary ? null : submoduleUpdateOf(blocks[at]),
 		});
 	}
 	return files;
@@ -225,7 +272,8 @@ function parseNumstatWithPatch(stdout: string): DiffFile[] {
  */
 async function diffFiles(repo: string, args: readonly string[]): Promise<DiffFile[]> {
 	try {
-		const stdout = await gitOrThrow(['-c', 'core.quotePath=false', ...args, '--numstat', '-z', '-p', '--no-color'], repo);
+		// 子模块固定用短格式：`Subproject commit <哈希>` 行不随 diff.submodule 配置变化。
+		const stdout = await gitOrThrow(['-c', 'core.quotePath=false', ...args, '--submodule=short', '--numstat', '-z', '-p', '--no-color'], repo);
 		return parseNumstatWithPatch(stdout);
 	} catch {
 		return [];
@@ -349,10 +397,10 @@ async function untrackedFiles(repo: string): Promise<DiffFile[]> {
 		const patch = await untrackedPatch(repo, file);
 		const doc = isDocPath(file);
 		if (patch === null) {
-			files.push({ path: file, block: '', binary: true, doc, deletion: false });
+			files.push({ path: file, block: '', binary: true, doc, deletion: false, submoduleUpdate: null });
 			continue;
 		}
-		files.push({ path: file, block: fitSingleDiff(patch, SINGLE_DIFF_MAX), binary: false, doc, deletion: false });
+		files.push({ path: file, block: fitSingleDiff(patch, SINGLE_DIFF_MAX), binary: false, doc, deletion: false, submoduleUpdate: null });
 	}
 	return files;
 }
@@ -463,20 +511,65 @@ async function mergedCommits(repo: string, amend: boolean): Promise<MergedCommit
 }
 
 /**
+ * 取一个变更子模块新指向提交的短哈希与完整信息。
+ *
+ * 在子模块工作区读取新哈希的提交；子模块未检出、新哈希的提交对象不可用或读取失败时
+ * 返回 null，不影响其余改动。
+ *
+ * @param repo - 仓库路径。
+ * @param path - 子模块路径，相对仓库根。
+ * @param target - 新指向的完整提交哈希。
+ * @returns 子模块路径、短哈希与提交信息；读取失败时为 null。
+ */
+async function submoduleCommitOf(repo: string, path: string, target: string): Promise<SubmoduleCommit | null> {
+	try {
+		const out = await gitOrThrow(
+			['log', '--no-walk=unsorted', '-z', '--format=%h%x00%B', target],
+			nodePath.resolve(repo, path),
+		);
+		const fields = out.split('\0');
+		const hash = fields[0].trim();
+		if (hash === '') return null;
+		return { path, hash, body: (fields[1] ?? '').trim() };
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * 取各变更子模块的新提交信息。
+ *
+ * @param repo - 仓库路径。
+ * @param files - 各文件块。
+ * @returns 各变更子模块的路径、短哈希与提交信息，按文件块顺序。
+ */
+async function submoduleCommits(repo: string, files: readonly DiffFile[]): Promise<SubmoduleCommit[]> {
+	const commits: SubmoduleCommit[] = [];
+	for (const file of files) {
+		if (file.submoduleUpdate === null) continue;
+		const commit = await submoduleCommitOf(repo, file.path, file.submoduleUpdate);
+		if (commit !== null) commits.push(commit);
+	}
+	return commits;
+}
+
+/**
  * 收集用于生成提交信息的改动。
  *
  * @param repo - 仓库路径。
  * @param amend - 是否修补上一次提交；为真时把上一提交的改动一并纳入。
- * @returns 差异文本、二进制文件、被合并入的提交与因上限未纳入的改动。
+ * @returns 差异文本、二进制文件、被合并入的提交、变更子模块的提交信息与因上限未纳入的改动。
  */
 export async function collectDiff(repo: string, amend = false): Promise<CollectedDiff> {
 	const files = amend ? await amendFiles(repo) : await workingFiles(repo);
 	const binary = files.filter((file) => file.binary).map((file) => file.path);
-	const filled = fillBudget(files.filter((file) => !file.binary), DIFF_TOTAL_MAX);
+	// 变更子模块的块只含旧、新 gitlink 哈希，由子模块新提交信息段取代。
+	const filled = fillBudget(files.filter((file) => !file.binary && file.submoduleUpdate === null), DIFF_TOTAL_MAX);
 	return {
 		diff: filled.text,
 		binary,
 		merged: await mergedCommits(repo, amend),
+		submodules: await submoduleCommits(repo, files),
 		dropped: filled.dropped,
 	};
 }

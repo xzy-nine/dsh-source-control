@@ -207,7 +207,7 @@ export async function* generateAiCommit(
 		yield { type: 'error', message: amend ? '无 diff 可生成提交信息（上一次提交与工作区均无改动）' : '无 diff 可生成提交信息（暂存区与工作区均为空）' };
 		return;
 	}
-	logInfo('ai', `开始生成提交信息：${provider}/${model}${amend ? '（修补）' : ''}，diff ${String(collected.diff.length)} 字符，二进制 ${String(collected.binary.length)} 个，合并入 ${String(collected.merged.length)} 个提交，丢弃 ${String(collected.dropped.length)} 个文件`);
+	logInfo('ai', `开始生成提交信息：${provider}/${model}${amend ? '（修补）' : ''}，diff ${String(collected.diff.length)} 字符，二进制 ${String(collected.binary.length)} 个，合并入 ${String(collected.merged.length)} 个提交，变更子模块 ${String(collected.submodules.length)} 个，丢弃 ${String(collected.dropped.length)} 个文件`);
 	const rules = request.rules.trim();
 	const language = request.language.trim();
 	const systemPrompt = AI_COMMIT_PROMPTS.system

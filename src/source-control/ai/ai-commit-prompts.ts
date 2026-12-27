@@ -13,6 +13,8 @@ export interface AiCommitPromptTexts {
 	readonly language: string;
 	/** 被合并入的提交段，占位符 `{commits}`；非合并提交时不追加。 */
 	readonly merged: string;
+	/** 变更子模块的新提交段，占位符 `{submodules}`；没有变更子模块时不追加。 */
+	readonly submodules: string;
 	/** 二进制文件清单段，占位符 `{paths}`；无二进制文件时不追加。 */
 	readonly binary: string;
 	/** 普通生成的用户请求模板，占位符 `{diff}`。 */

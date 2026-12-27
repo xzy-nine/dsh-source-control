@@ -301,6 +301,64 @@ test('非合并提交不产生被合并入的提交段', async () => {
 	} finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
+/** 建一个带初始提交的子模块源仓库。 */
+function makeSubmoduleSource() {
+	const made = makeAiRepo();
+	made.write('sub.txt', 'one\n');
+	made.git('add', '-A');
+	made.git('commit', '-q', '-m', 'sub: 初始提交');
+	return made;
+}
+
+test('变更子模块：取新哈希对应提交的短哈希与完整信息', async () => {
+	const source = makeSubmoduleSource();
+	const { repo, git, write } = makeAiRepo();
+	try {
+		write('base.txt', 'base\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'root');
+		git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source.repo, 'sub');
+		git('commit', '-q', '-m', 'add submodule');
+		git('-C', 'sub', 'config', 'user.email', 'aidiff@example.com');
+		git('-C', 'sub', 'config', 'user.name', 'AiDiff');
+		write('sub/sub.txt', 'two\n');
+		git('-C', 'sub', 'add', '-A');
+		git('-C', 'sub', 'commit', '-q', '-m', 'feat: 子模块新提交');
+
+		const collected = await collectDiff(repo, false);
+		assert.equal(collected.submodules.length, 1, '一个变更子模块应取一条提交信息');
+		assert.equal(collected.submodules[0].path, 'sub', '应给出子模块路径');
+		assert.match(collected.submodules[0].hash, /^[0-9a-f]{7,}$/, '短哈希应取自子模块 git 的 %h');
+		assert.ok(collected.submodules[0].body.includes('feat: 子模块新提交'), '应取到新哈希提交的完整信息');
+		assert.ok(!collected.diff.includes('diff --git a/sub b/sub'), '变更子模块的补丁块不进 diff');
+		assert.ok(!collected.diff.includes('Subproject commit'), '子模块指向的哈希行不进 diff');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+		rmSync(source.repo, { recursive: true, force: true });
+	}
+});
+
+test('新增与删除子模块不取提交信息', async () => {
+	const source = makeSubmoduleSource();
+	const { repo, git, write } = makeAiRepo();
+	try {
+		write('base.txt', 'base\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'root');
+		git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source.repo, 'sub');
+		const added = await collectDiff(repo, false);
+		assert.deepEqual(added.submodules, [], '新增子模块不取提交信息');
+		assert.ok(added.diff.includes('Subproject commit'), '新增子模块的条目仍在 diff 中');
+		git('commit', '-q', '-m', 'add submodule');
+		git('rm', '-q', '-f', 'sub');
+		const deleted = await collectDiff(repo, false);
+		assert.deepEqual(deleted.submodules, [], '删除子模块不取提交信息');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+		rmSync(source.repo, { recursive: true, force: true });
+	}
+});
+
 test('超长丢弃：超出总预算的文件记入 dropped', async () => {
 	const { repo, git, write } = makeAiRepo();
 	try {
