@@ -159,8 +159,6 @@ export interface Settings {
 	/** 差异页默认自动换行。 */
 	diffWrap: boolean;
 	graphColours: readonly string[] | null;
-	aiCommitProvider: string;
-	aiCommitModel: string;
 	aiCommitRules: string;
 }
 

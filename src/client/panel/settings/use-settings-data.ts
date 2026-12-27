@@ -1,11 +1,10 @@
 /**
- * 设置数据状态：设置、远端、用户身份与模型目录读取。
+ * 设置数据状态：设置、远端与用户身份读取。
  *
  * 规范设置页经此 hook 独立加载，不依赖面板实例。
  */
 import React from 'react';
 import { loadSettings, saveSettings } from '../../ui/settings-model.ts';
-import { useAiModelCatalog } from './settings-ai.ts';
 import { callApi, loadConfig, sshStatus } from '../../api/index.ts';
 import type { Remote, Settings } from '../../shared/types.ts';
 import type { UserDetails } from './settings-types.ts';
@@ -13,7 +12,7 @@ import type { SettingsSectionCallbacks } from './settings-sections.ts';
 
 /** 设置面板的数据面：设置分区回调加仓库数据。 */
 export interface SettingsData extends Pick<SettingsSectionCallbacks,
-	'settings' | 'onChange' | 'userDetails' | 'aiModelRead' | 'onEditUserDetails' | 'onDeleteUserDetails' | 'onCheckSsh'> {
+	'settings' | 'onChange' | 'userDetails' | 'onEditUserDetails' | 'onDeleteUserDetails' | 'onCheckSsh'> {
 	readonly remotes: readonly Remote[];
 }
 
@@ -48,7 +47,7 @@ async function readRepoProfile(repo: string | null): Promise<{ remotes: readonly
 /**
  * 读取并持有设置数据。
  *
- * 仓库上下文缺席时仍加载全局设置与模型目录，远端与用户身份保持空值。
+ * 仓库上下文缺席时仍加载全局设置，远端与用户身份保持空值。
  *
  * @param repoContext - 当前仓库上下文；缺席时只提供全局数据。
  * @returns 设置数据面。
@@ -58,7 +57,6 @@ export function useSettingsData(repoContext?: RepoContext | null): SettingsData 
 	const [remotes, setRemotes] = React.useState<readonly Remote[]>([]);
 	const [identity, setIdentity] = React.useState<UserDetails | null>(null);
 	const [settings, setSettings] = React.useState<Settings>(loadSettings());
-	const aiModelRead = useAiModelCatalog();
 	React.useEffect(() => {
 		let active = true;
 		void readRepoProfile(repo).then((next) => { if (!active) return; setRemotes(next.remotes); setIdentity(next.userDetails); });
@@ -79,7 +77,7 @@ export function useSettingsData(repoContext?: RepoContext | null): SettingsData 
 		try { return await sshStatus(repo, host, refresh, sshUrl); } catch { return null; }
 	};
 	return {
-		settings, onChange, remotes, userDetails: identity, aiModelRead,
+		settings, onChange, remotes, userDetails: identity,
 		onEditUserDetails: editUser, onDeleteUserDetails: deleteUser, onCheckSsh: checkSsh,
 	};
 }

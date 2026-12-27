@@ -174,7 +174,7 @@ export function defineCommitTool(ctx: AgentToolsContext, aiDeps: AiCommitDeps, d
 			const repo = targetRepoOf(ctx, exec, args.repo);
 			const amend = args.amend === true;
 			const skipHooks = args.skipHooks === true;
-			const request = { repo, provider: '', model: '', amend, rules: '', language: '' };
+			const request = { repo, amend, rules: '', language: '' };
 			let message = '';
 			let error = '';
 			let model = '';

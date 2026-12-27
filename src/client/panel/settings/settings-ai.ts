@@ -1,111 +1,94 @@
 /**
- * AI 提交信息生成的模型配置区。
+ * AI 提交信息生成的自定义规则区与插件设置跳转入口。
+ *
+ * 模型与推理等级由官方辅助模型任务控件提供；自绘弹窗给出说明并跳转到组合包「设置」页签。
  */
 import React from 'react';
-import { fetchAiModels, type AiModelCatalog } from '../../api/index.ts';
-import { DropdownRow } from './settings-rows.ts';
 import css from '../../css/settings.module.css';
 import { t } from '../../i18n.ts';
 
-/** 模型目录读取结果；失败状态用于区分读取中与无法获取。 */
-export interface AiModelCatalogRead {
-	readonly catalog: AiModelCatalog | null;
-	readonly failed: boolean;
+/** 读取 `pluginNavigation` 服务的入口；由客户端入口在 apply 时登记。 */
+let pluginNavigationSource: (() => unknown) | undefined;
+
+/**
+ * 登记取 `pluginNavigation` 服务的函数。
+ *
+ * @param source - 返回 `pluginNavigation` 服务的函数；undefined 归零。
+ */
+export function installPluginNavigationSource(source: (() => unknown) | undefined): void {
+	pluginNavigationSource = source;
 }
 
 /**
- * 取模型目录并归类失败。
+ * 取可用的插件导航服务。
  *
- * @returns 目录或失败状态。
+ * @returns 带 `openBundle` 的服务；缺席或无权时为 undefined。
  */
-export async function readAiModelCatalog(): Promise<AiModelCatalogRead> {
+function pluginNavigation(): { openBundle: (packageName: string) => void } | undefined {
 	try {
-		return { catalog: await fetchAiModels(), failed: false };
+		const service = pluginNavigationSource?.() as { openBundle?: (packageName: string) => void } | undefined;
+		return service !== undefined && typeof service.openBundle === 'function'
+			? service as { openBundle: (packageName: string) => void }
+			: undefined;
 	} catch {
-		return { catalog: null, failed: true };
+		return undefined;
 	}
 }
 
 /**
- * 组件内读取模型目录并为卸载后落定的读取丢弃结果。
+ * 当前环境能否打开插件设置视图。
  *
- * @returns 当前读取结果；未完成时为 null。
+ * @returns 可打开时为 true。
  */
-export function useAiModelCatalog(): AiModelCatalogRead | null {
-	const [read, setRead] = React.useState<AiModelCatalogRead | null>(null);
-	React.useEffect(() => {
-		let active = true;
-		void readAiModelCatalog().then((result) => { if (active) setRead(result); });
-		return () => { active = false; };
-	}, []);
-	return read;
+export function canOpenPluginSettings(): boolean {
+	return pluginNavigation() !== undefined;
 }
 
 /**
- * 取目录中的供应商显示名称。
+ * 打开插件页的「源代码管理」组合包「设置」页签。
  *
- * @param catalog - 模型目录。
- * @param provider - 供应商 id。
- * @returns 目录名称；缺失时保留 id。
+ * @returns 已发起跳转时为 true。
  */
-export function providerDisplayNameOf(catalog: AiModelCatalog | null, provider: string): string {
-	if (provider === '') return '';
-	const found = catalog?.providers.find((item) => item.id === provider);
-	return found !== undefined && found.name !== '' ? found.name : provider;
+export function openPluginSettings(): boolean {
+	const navigation = pluginNavigation();
+	if (navigation === undefined) return false;
+	try {
+		navigation.openBundle('dsh-source-control');
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 /**
- * AI 提交信息生成的模型配置区。
+ * AI 提交信息生成的自定义规则区。
  *
- * @param props.provider - 当前保存的供应商 id（空串 = 未配置）。
- * @param props.model - 当前保存的模型 id。
  * @param props.rules - 自定义规则提示词。
- * @param props.onChange - 供应商与模型变更回调。
  * @param props.onRulesChange - 规则变更回调。
- * @param props.read - 共享的模型目录读取结果；省略时自行读取。
+ * @param props.onOpenPluginSettings - 跳转到插件设置视图；仅自绘弹窗传入，规范设置页省略。
  * @returns 区元素。
  */
-export function AiModelConfigSection({ provider, model, rules, onChange, onRulesChange, read: sharedRead }: {
-	provider: string;
-	model: string;
+export function AiModelConfigSection({ rules, onRulesChange, onOpenPluginSettings }: {
 	rules: string;
-	onChange: (provider: string, model: string) => void;
 	onRulesChange: (rules: string) => void;
-	read?: AiModelCatalogRead | null | undefined;
+	onOpenPluginSettings?: (() => void) | undefined;
 }): React.ReactElement {
-	const ownRead = useAiModelCatalog();
-	const resolved = sharedRead !== undefined ? sharedRead : ownRead;
-	const catalog = resolved?.catalog ?? null;
-	const providers = catalog?.providers ?? [];
-	const modelsByProvider = catalog?.modelsByProvider ?? {};
-	const fallback = catalog?.fallback ?? null;
-	const defaultMode = catalog?.defaultMode ?? null;
-	const models = modelsByProvider[provider] ?? [];
+	const showJump = onOpenPluginSettings !== undefined && canOpenPluginSettings();
 	return React.createElement(
 		'div',
 		{ className: css.setAiModel },
-		provider === '' && resolved?.failed === true
-			? React.createElement('div', { className: css.setNote }, t("未配置专用模型，且无法获取当前会话模型。"))
-			: provider === '' && defaultMode !== null
-				? React.createElement('div', { className: css.setNote }, t("未配置专用模型，将使用辅助模型（{__p0__}/{__p1__}）。", { __p0__: defaultMode.provider, __p1__: defaultMode.model }))
-				: provider === '' && fallback !== null
-					? React.createElement('div', { className: css.setNote }, t("未配置专用模型，将使用当前会话模型（{__p0__}/{__p1__}）。", { __p0__: fallback.provider, __p1__: fallback.model }))
-					: null,
-		React.createElement(DropdownRow, {
-			label: t("供应商"),
-			value: provider,
-			options: [
-				{ value: '', label: t("（使用辅助模型）") },
-				...providers.map((p) => ({ value: p.id, label: p.name || p.id })),
-			],
-			onChange: (next: string) => { onChange(next, ''); },
-		}),
-		provider !== '' && React.createElement(DropdownRow, {
-			label: t("模型"),
-			value: model,
-			options: models.map((m) => ({ value: m, label: m })),
-			onChange: (next: string) => { onChange(provider, next); },
-		}),
+		onOpenPluginSettings !== undefined
+			? React.createElement('div', { className: css.setNote },
+				t("模型与推理等级由官方辅助模型设置提供，可在「插件 → 源代码管理 → 设置」中配置。"))
+			: null,
+		showJump
+			? React.createElement('div', { className: css.setRow },
+				React.createElement('button', {
+					type: 'button',
+					className: css.linkBtn,
+					onClick: onOpenPluginSettings,
+				}, t("前往插件设置")))
+			: null,
 		React.createElement('div', { className: css.setRow },
 			React.createElement('label', { className: css.setLabel }, t("规则")),
 			React.createElement('textarea', {

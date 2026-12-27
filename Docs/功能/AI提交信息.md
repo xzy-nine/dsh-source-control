@@ -2,11 +2,11 @@
 
 本文是 AI 生成提交信息的参考页，也是「交给模型什么内容」这条契约的正家。提交框的其他行为见[提交框](提交框.md)。
 
-选择供应商与模型（未配置时走辅助模型，自动模式未命中候选时回退当前会话模型），可填写追加到系统提示词末尾的自定义规则；生成时把差异交给所选模型，流式返回并填入提交框。
+模型与推理等级由官方辅助模型设置提供，可在「插件 → 源代码管理 → 设置」中为该任务单独配置；本插件不保存模型选择。可填写追加到系统提示词末尾的自定义规则；生成时把差异交给任务路由，流式返回填入提交框。
 
-默认不开启思考：默认路径在模型的 `configure` 之后，模型声明了 `off` 档位则设 `reasoningEffort: 'off'`，否则沿用 `configure` 给出的最低档；手动路径只在模型声明 `off` 档位时设 `'off'`。
+默认不开启思考：在模型的 `configure` 之后，模型声明了 `off` 档位则设 `reasoningEffort: 'off'`，否则沿用 `configure` 给出的最低档。
 
-任务槽位 id 为 `source-control-commit`，选择控件在「插件 → 源代码管理 → 设置」。默认路径经 `resolve` 取路由与 `configure`，再交 `llm.prepareCall` 发请求；主模型缺失时 `resolve` 抛 `AUXILIARY_MODEL_UNAVAILABLE`，以错误帧返回。命中辅助模型时告警「未配置专用模型，使用辅助模型」，回退会话模型时提示「未配置专用模型，使用当前会话模型」。
+任务槽位 id 为 `source-control-commit`，选择控件由官方 `plugins.bundle.settings` 的 `PluginModels` 渲染在「插件 → 源代码管理 → 设置」。生成时经 `resolve` 取路由与 `configure`，再交 `llm.prepareCall` 发请求；候选全部未命中时由辅助模型服务回退会话模型，主模型缺失时 `resolve` 抛 `AUXILIARY_MODEL_UNAVAILABLE`，以错误帧返回。命中辅助模型与回退会话模型都不发模型来源告警，只有真实失败与文件丢弃提示走 `warning` 帧。
 
 勾选「修补上一次提交」后，差异改为「上一次提交的改动 + 本次改动」。
 

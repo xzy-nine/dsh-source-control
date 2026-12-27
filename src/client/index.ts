@@ -39,6 +39,7 @@ import {
 import { GitDiffTab, type GitDiffTabProps } from './diff-tab/git-diff-tab.tsx';
 import { installSettingsSection } from './panel/settings/settings-registration.ts';
 import { installConfigFormsSource } from './panel/settings/agent-tools-setting.ts';
+import { installPluginNavigationSource } from './panel/settings/settings-ai.ts';
 import type { OverlaySlots } from './ui/overlay-host.ts';
 import type { SidebarRightLike, TerminalsLike } from './git/terminal-run.ts';
 
@@ -614,6 +615,9 @@ export function apply(ctx: ClientContextLike): void {
 	// Agent 工具开关经 configForms 读写宿主 source-control 的 Config；服务缺席时开关区显示说明。
 	installConfigFormsSource(() => ctx.get?.('configForms'));
 	ctx.effect(() => () => { installConfigFormsSource(undefined); });
+	// 自绘设置弹窗经官方 pluginNavigation 跳转到组合包「设置」页签；无权限时服务缺席。
+	installPluginNavigationSource(() => ctx.get?.('pluginNavigation'));
+	ctx.effect(() => () => { installPluginNavigationSource(undefined); });
 	const sidebarRight = ctx.sidebarRight;
 	if (sidebarRight !== undefined && typeof sidebarRight.openTab === 'function') {
 		ctx.effect(() => slots.inject('conversation.session.header.utilities', () => slots.register(

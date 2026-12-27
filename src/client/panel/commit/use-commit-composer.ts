@@ -327,7 +327,7 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 		beginGeneration(repo);
 		setTranslatedFrom(null);
 		// 勾选「修补上一次提交」时，让宿主把上一提交的改动一并纳入 diff。
-		void generateCommitMessage(repo, settings.aiCommitProvider, settings.aiCommitModel, settings.aiCommitRules, {
+		void generateCommitMessage(repo, settings.aiCommitRules, {
 			onChunk: (text) => { appendGeneration(repo, text); },
 			onWarning: (text) => { warnGeneration(repo, text); },
 			onError: (text) => { warnGeneration(repo, text); },

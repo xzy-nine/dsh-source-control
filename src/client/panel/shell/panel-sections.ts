@@ -10,7 +10,7 @@ import { ChangesSection } from '../sections/changes.ts';
 import { GraphSection } from '../sections/graph.ts';
 import { RepoSection } from '../sections/repo.ts';
 import { SettingsPanel } from '../settings/settings.ts';
-import { providerDisplayNameOf } from '../settings/settings-ai.ts';
+import { openPluginSettings } from '../settings/settings-ai.ts';
 import { CancelDialog, CancelRow } from '../cancel-banner.ts';
 import { DEFAULT_REF_FILTER } from '../graph/refs.ts';
 import { MotionRoot } from '../../ui/motion.ts';
@@ -35,9 +35,9 @@ import css from '../../css/panel.module.css';
 
 /** 面板分区组装的负载：面板已算好的数据、回调与 UI 开关状态。 */
 export interface PanelSectionsPayload extends PanelStateAccess, CommitCacheMaps,
-	Pick<PanelStore, 'settings' | 'setSettings' | 'aiModelRead' | 'settingsOpen' | 'setSettingsOpen' | 'settingsTab' | 'settingsAnchor' | 'layout' | 'graphScrollRef'>,
+	Pick<PanelStore, 'settings' | 'setSettings' | 'settingsOpen' | 'setSettingsOpen' | 'settingsTab' | 'settingsAnchor' | 'layout' | 'graphScrollRef'>,
 	Pick<RepoSectionProps, 'treeStatus' | 'treeNote' | 'visibleRows' | 'selectedId' | 'expandedIds' | 'syncById'>,
-	Pick<ChangesSectionProps, 'settings' | 'collapsedByGroup' | 'groupExpanded' | 'toggleChange' | 'toggleGroup' | 'stagePaths' | 'unstagePaths' | 'openDiff'> {
+	Pick<ChangesSectionProps, 'collapsedByGroup' | 'groupExpanded' | 'toggleChange' | 'toggleGroup' | 'stagePaths' | 'unstagePaths' | 'openDiff'> {
 	readonly repoNodes: RepoNode[];
 	readonly selectedNode: RepoNode | null;
 	readonly selectNodeAndReset: (node: RepoNode) => void;
@@ -115,7 +115,6 @@ export interface PanelSectionsPayload extends PanelStateAccess, CommitCacheMaps,
 	readonly openSettingsPanel: () => void;
 	readonly openFeedbackPanel: () => void;
 	readonly openAiSettings: () => void;
-	readonly providerDisplayNameOf: typeof providerDisplayNameOf;
 }
 
 /**
@@ -129,7 +128,6 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 		state,
 		setState,
 		settings,
-		aiModelRead,
 		settingsOpen,
 		setSettingsOpen,
 		settingsTab,
@@ -250,7 +248,7 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 			onAddRemote: repoCommands.handleAddRemote, onEditRemote: repoCommands.handleEditRemote, onExportConfig: repoCommands.handleExportConfig,
 			onCheckSsh: remoteSync.handleCheckSsh,
 			userDetails: repoCommands.userDetails, onEditUserDetails: repoCommands.handleEditUserDetails, onDeleteUserDetails: repoCommands.handleDeleteUserDetails,
-			aiModelRead,
+			onOpenPluginSettings: () => { setSettingsOpen(false); openPluginSettings(); },
 		}),
 
 		filterOpen && React.createElement(RefFilterDialog, {
@@ -317,8 +315,7 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 			// 任一类钩子存在即显示：同一个勾选项同时决定提交与推送是否带 --no-verify。
 			hooksActive: composer.hooksActive, runHooks: composer.runHooks, onToggleRunHooks: composer.setRunHooks,
 			showTranslate: composer.showTranslate, translateBusy: composer.translateBusy, onTranslate: composer.handleTranslate,
-			aiBusy: composer.aiBusy, aiProviderName: providerDisplayNameOf(aiModelRead?.catalog ?? null, settings.aiCommitProvider), settings, aiWarning: composer.aiWarning, aiStats: composer.aiStats, onAiCommit: composer.handleAiCommit,
-			aiDefaultRoute: aiModelRead?.catalog?.defaultMode ?? null,
+			aiBusy: composer.aiBusy, aiWarning: composer.aiWarning, aiStats: composer.aiStats, onAiCommit: composer.handleAiCommit,
 			onOpenAiSettings: openAiSettings,
 			showSyncButton,
 			syncBehind: state.behind,

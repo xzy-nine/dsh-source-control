@@ -1,5 +1,5 @@
 /**
- * 规范设置页：注册 settings.section 条目与图标；无仓库上下文时隐藏仓库页签并落在全局设置。
+ * 规范设置页：只注册 plugins.bundle.config；无仓库上下文时隐藏仓库页签并落在全局设置。
  */
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
@@ -61,20 +61,15 @@ async function withDom(run) {
 }
 
 parallel('规范设置页', (t) => {
-	t.test('注册组合包设置页、settings.section 条目与图标，卸载一并撤销', () => {
+	t.test('只注册组合包设置页，卸载一并撤销', () => {
 		const slots = fakeSlots();
 		const dispose = registerInto(slots);
 		const bundle = slots.entries.find((e) => e.meta.name === 'plugins.bundle.config' && e.meta.key === 'dsh-source-control');
 		assert.ok(bundle !== undefined, 'plugins.bundle.config 按组合包名 dsh-source-control 认领');
 		assert.equal(typeof bundle.component, 'function');
-		const section = slots.entries.find((e) => e.meta.name === 'settings.section' && e.meta.id === 'source-control');
-		assert.ok(section !== undefined, 'settings.section 条目 id 为 source-control');
-		assert.equal(typeof section.meta.label, 'function');
-		assert.equal(section.meta.label(), '源代码管理', 'label 可翻译');
-		assert.equal(typeof section.component, 'function');
-		assert.ok(slots.entries.some((e) => e.meta.name === 'settings.section.icon' && e.meta.id === 'source-control'), '图标 id 与设置页一致');
+		assert.equal(slots.entries.some((e) => e.meta.name === 'settings.section' || e.meta.name === 'settings.section.icon'), false, '不注册 settings.section 与图标');
 		dispose();
-		assert.equal(slots.entries.some((e) => e.meta.name === 'plugins.bundle.config' || e.meta.name === 'settings.section' || e.meta.name === 'settings.section.icon'), false, '卸载时撤销全部注册');
+		assert.equal(slots.entries.some((e) => e.meta.name === 'plugins.bundle.config'), false, '卸载时撤销注册');
 	});
 
 	t.test('组合包设置页组件：无 close prop 也渲染全局设置且无仓库页签', async () => {
@@ -109,13 +104,13 @@ parallel('规范设置页', (t) => {
 	t.test('无仓库上下文：规范设置页默认落在全局设置，展示全局、反馈、调试三个页签', async () => {
 		const slots = fakeSlots();
 		const dispose = registerInto(slots);
-		const entry = slots.entries.find((e) => e.meta.name === 'settings.section' && e.meta.id === 'source-control');
+		const entry = slots.entries.find((e) => e.meta.name === 'plugins.bundle.config' && e.meta.key === 'dsh-source-control');
 		await withDom(async () => {
 			try {
 				const container = document.getElementById('root');
 				const reactRoot = createDomRoot(container);
 				await React.act(async () => {
-					reactRoot.render(React.createElement(entry.component, { id: 'source-control', close() {} }));
+					reactRoot.render(React.createElement(entry.component, { view: 'page' }));
 				});
 				const tabLabels = [...container.querySelectorAll('[role="tab"], button')].map((el) => el.textContent ?? '');
 				assert.ok(tabLabels.some((label) => label.includes('全局设置')), '显示全局设置页签');

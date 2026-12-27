@@ -40,9 +40,10 @@ export interface SettingsPanelProps extends SettingsSectionCallbacks, ExternalOp
  * @returns 面板元素，未展开时返回 null。
  */
 export function SettingsPanel({
-	open, onClose, settings, onChange, remotes, onDeleteRemote, onAddRemote, onEditRemote, onExportConfig, onCheckSsh,
-	userDetails, onEditUserDetails, onDeleteUserDetails, cwd = null, pluginVersion = '', initialTab = 'repo', aiModelRead = null,
-	onOpenFile, onRevealPath, scrollTo = null, scrollSerial = 0,
+	open, onClose, settings, onChange, remotes, onDeleteRemote,
+	onAddRemote, onEditRemote, onExportConfig, onCheckSsh,
+	userDetails, onEditUserDetails, onDeleteUserDetails, cwd = null, pluginVersion = '', initialTab = 'repo',
+	onOpenFile, onRevealPath, onOpenPluginSettings, scrollTo = null, scrollSerial = 0,
 }: SettingsPanelProps): React.ReactElement | null {
 	const [tab, setTab] = React.useState<SettingsTab>(initialTab);
 	const bodyRef = React.useRef<HTMLDivElement | null>(null);
@@ -63,7 +64,7 @@ export function SettingsPanel({
 	if (!open) return null;
 	const sections: SettingsSectionsProps = {
 		tab, settings, onChange, remotes, onDeleteRemote, onAddRemote, onEditRemote, onExportConfig, onCheckSsh,
-		userDetails, onEditUserDetails, onDeleteUserDetails, cwd, pluginVersion, aiModelRead, onOpenFile, onRevealPath,
+		userDetails, onEditUserDetails, onDeleteUserDetails, cwd, pluginVersion, onOpenFile, onRevealPath, onOpenPluginSettings,
 	};
 	return React.createElement(
 		React.Fragment,

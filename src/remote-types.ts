@@ -2180,10 +2180,6 @@ export interface WriteWorkspaceResult {
 export interface AiCommitGenerateRequest {
 	/** 仓库根路径。 */
 	readonly repo: string;
-	/** 模型供应方 id；空串时使用会话默认模型。 */
-	readonly provider: string;
-	/** 模型 id；空串时使用会话默认模型。 */
-	readonly model: string;
 	/** 是否修补上一次提交。 */
 	readonly amend: boolean;
 	/** 附加规则。 */
@@ -2244,6 +2240,4 @@ export interface AiModelsResult {
 	readonly modelsByProvider: Record<string, string[]>;
 	/** 默认模型选择；未配置时为 null。 */
 	readonly fallback: AiModelFallback | null;
-	/** 未配置专用模型时默认模式将使用的辅助模型路由；回退会话模型时为 null。 */
-	readonly defaultMode: AiModelFallback | null;
 }

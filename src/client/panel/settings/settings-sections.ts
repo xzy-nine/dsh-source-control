@@ -9,7 +9,6 @@ import { FeedbackTab } from './feedback.ts';
 import { DebugTab } from './debug.ts';
 import type { Remote, Settings } from '../../shared/types.ts';
 import type { SshStatusInfo } from '../../api/index.ts';
-import type { AiModelCatalogRead } from './settings-ai.ts';
 import type { ExternalOpenHandlers, UserDetails } from './settings-types.ts';
 import { DATE_FORMAT_TYPE, ORDERING } from '../../ui/settings-model.ts';
 import {
@@ -77,11 +76,12 @@ export interface SettingsSectionCallbacks {
 	readonly onCheckSsh?: (host: string, sshUrl: string, refresh?: boolean) => Promise<SshStatusInfo | null>;
 	readonly onExportConfig?: () => void | Promise<void>;
 	readonly userDetails: UserDetails | null;
-	readonly aiModelRead?: AiModelCatalogRead | null | undefined;
 	readonly onEditUserDetails: (name: string, email: string, location: string, deleteLocalName: boolean, deleteLocalEmail: boolean) => void;
 	readonly onDeleteUserDetails: (delName: boolean, delEmail: boolean, location: string) => void;
 	readonly cwd?: string | null;
 	readonly pluginVersion?: string;
+	/** 跳转到插件设置视图；仅自绘弹窗传入。 */
+	readonly onOpenPluginSettings?: (() => void) | undefined;
 }
 
 /** 设置分区内容的完整属性：页签、回调与可选的仓库数据。 */
@@ -100,8 +100,7 @@ export interface SettingsSectionsProps extends SettingsSectionCallbacks, Externa
 export function renderSettingsSections(props: SettingsSectionsProps): React.ReactElement[] {
 	const {
 		tab, settings, onChange, onDeleteRemote, remotes = [], onAddRemote, onEditRemote, onExportConfig, onCheckSsh,
-		userDetails, onEditUserDetails, onDeleteUserDetails, cwd = null, pluginVersion = '', aiModelRead = null,
-		onOpenFile, onRevealPath,
+		userDetails, onEditUserDetails, onDeleteUserDetails, cwd = null, pluginVersion = '', onOpenFile, onRevealPath, onOpenPluginSettings,
 	} = props;
 	const patch = (partial: Partial<Settings>): void => { onChange({ ...settings, ...partial }); };
 	const userSection = (scope: SettingsTab): React.ReactElement => React.createElement(Section, { title: t('用户详情'), key: `user-${scope}` },
@@ -173,12 +172,9 @@ export function renderSettingsSections(props: SettingsSectionsProps): React.Reac
 		),
 		React.createElement(Section, { title: t('AI 提交信息'), key: 'ai', anchor: AI_SECTION_ANCHOR },
 			React.createElement(AiModelConfigSection, {
-				provider: settings.aiCommitProvider,
-				model: settings.aiCommitModel,
 				rules: settings.aiCommitRules,
-				read: aiModelRead,
-				onChange: (aiCommitProvider, aiCommitModel) => { patch({ aiCommitProvider, aiCommitModel }); },
 				onRulesChange: (aiCommitRules) => { patch({ aiCommitRules }); },
+				onOpenPluginSettings,
 			}),
 		),
 	];

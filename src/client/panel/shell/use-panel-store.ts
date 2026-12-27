@@ -3,7 +3,6 @@
  */
 import React from 'react';
 import { loadSettings } from '../settings/settings.ts';
-import { useAiModelCatalog, type AiModelCatalogRead } from '../settings/settings-ai.ts';
 import { migrateLegacyDrafts, primeStorage, storageReady as storagePrimed } from '../../store/storage.ts';
 import { migrateLegacyState } from '../../api/index.ts';
 import { usePanelLayout, useRefreshClock } from '../use-panel-layout.ts';
@@ -13,7 +12,6 @@ import type { Settings } from '../../shared/types.ts';
 export interface PanelStore {
 	readonly settings: Settings;
 	readonly setSettings: React.Dispatch<React.SetStateAction<Settings>>;
-	readonly aiModelRead: AiModelCatalogRead | null;
 	readonly settingsOpen: boolean;
 	readonly setSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
 	readonly settingsTab: 'repo' | 'global' | 'feedback';
@@ -35,7 +33,6 @@ export interface PanelStore {
  */
 export function usePanelStore(cwd: string | undefined): PanelStore {
 	const [settings, setSettings] = React.useState<Settings>(() => loadSettings());
-	const aiModelRead = useAiModelCatalog();
 	const [settingsOpen, setSettingsOpen] = React.useState(false);
 	/** 打开设置时直接落位的页签；仓库区标题行与反馈入口各自指定。 */
 	const [settingsTab, setSettingsTab] = React.useState<'repo' | 'global' | 'feedback'>('repo');
@@ -81,7 +78,7 @@ export function usePanelStore(cwd: string | undefined): PanelStore {
 		return () => { disposed = true; };
 	}, [cwd]);
 	return {
-		settings, setSettings, aiModelRead, settingsOpen, setSettingsOpen, settingsTab, setSettingsTab, settingsAnchor, setSettingsAnchor,
+		settings, setSettings, settingsOpen, setSettingsOpen, settingsTab, setSettingsTab, settingsAnchor, setSettingsAnchor,
 		rescanPending, layout, refreshClock, graphScrollRef, storageReady,
 	};
 }

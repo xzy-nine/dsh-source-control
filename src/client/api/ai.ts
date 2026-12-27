@@ -10,8 +10,6 @@ export interface AiModelCatalog {
 	readonly providers: Array<{ id: string; name: string }>;
 	readonly modelsByProvider: Record<string, string[]>;
 	readonly fallback: { provider: string; model: string } | null;
-	/** 未配置专用模型时默认模式将使用的辅助模型路由；回退会话模型时为 null。 */
-	readonly defaultMode: { provider: string; model: string } | null;
 }
 
 /**
@@ -73,19 +71,17 @@ export async function translateText(cwd: string, text: string, targetLanguage: s
  * 流式生成 AI 提交信息。
  *
  * @param cwd - 仓库路径。
- * @param provider - 供应商 id（空串表示用当前会话模型）。
- * @param model - 模型 id。
  * @param rules - 自定义规则提示词。
  * @param handlers - 流式回调与取消信号。
  * @param amend - 是否修补上一次提交；为真时宿主把上一提交的改动一并纳入 diff。
  * @returns 无。
  */
 export async function generateCommitMessage(
-	cwd: string, provider: string, model: string, rules: string,
+	cwd: string, rules: string,
 	handlers: CommitMessageHandlers, amend = false, language = '',
 ): Promise<void> {
 	const namespace = await sourceControlRemote();
-	const stream = namespace.commit({ repo: cwd, provider, model, amend, rules, language }, handlers.signal);
+	const stream = namespace.commit({ repo: cwd, amend, rules, language }, handlers.signal);
 	try {
 		for await (const frame of stream) {
 			switch (frame.type) {

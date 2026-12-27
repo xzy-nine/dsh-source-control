@@ -1,8 +1,7 @@
 /**
- * AI 提交信息生成：默认走辅助模型路由、手动模型不变、自动回退会话模型、prepareCall 的 configure 与 off 覆盖。
+ * AI 提交信息生成：默认走辅助模型路由、回退会话模型、prepareCall 的 configure 与 off 覆盖；生成流程不发模型来源告警。
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { parallel } from '../../harness.mjs';
 import { importHostModule } from '../../lib-import.mjs';
@@ -42,7 +41,6 @@ function fakeLlm(overrides = {}) {
 			yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 2 } };
 			yield { type: 'finish', reason: { kind: 'stop' } };
 		},
-		async resolveModelInfo() { return { reasoning: { efforts: [{ id: 'off' }] } }; },
 		async prepareCall(config, signal, configure) {
 			calls.prepareCall.push({ config, configure });
 			const model = { reasoning: { efforts: [{ id: 'off' }] } };
@@ -61,29 +59,28 @@ function fakeLlm(overrides = {}) {
 	return llm;
 }
 
-const request = (overrides = {}) => ({ repo: '', provider: 'manual-provider', model: 'manual-model', amend: false, rules: '', language: 'zh-CN', ...overrides });
+const request = (overrides = {}) => ({ repo: '', amend: false, rules: '', language: 'zh-CN', ...overrides });
 
 parallel('AI 提交信息默认走辅助模型', (t) => {
-	t.test('默认模式：resolve 返回辅助模型路由时经 prepareCall 发请求', async () => {
+	t.test('默认模式：resolve 返回辅助模型路由时经 prepareCall 发请求且无模型来源告警', async () => {
 		const { repo } = makeAiRepo();
 		try {
 			const llm = fakeLlm();
 			const resolved = [];
 			const auxiliary = { async resolve(primary, signal) { resolved.push(typeof primary); return { route: { provider: 'aux', model: 'fast' }, configure: (c) => ({ ...c, reasoningEffort: 'low' }) }; } };
-			const frames = await run(generateAiCommit(request({ repo, provider: '', model: '' }), {
+			const frames = await run(generateAiCommit(request({ repo }), {
 				getLlm: () => llm,
 				getAgentDefaultModel: () => ({ currentSelection: () => ({ provider: 'primary-p', model: 'primary-m' }) }),
 				getAuxiliaryModel: () => auxiliary,
 			}, new AbortController().signal));
+			assert.equal(resolved[0], 'function', '会话默认模型作为 primary 懒读取交给 resolve');
 			assert.equal(llm.calls.stream.length, 0, '默认路径不调用 stream');
 			assert.equal(llm.calls.prepareCall.length, 1, '默认路径走 prepareCall');
 			const { config, configure } = llm.calls.prepareCall[0];
 			assert.equal(config.provider, 'aux');
 			assert.equal(config.model, 'fast');
 			assert.equal(typeof configure, 'function');
-			assert.equal(llm.calls.prepareCall[0].config.model, 'fast');
-			const warning = frames.find((f) => f.type === 'warning');
-			assert.equal(warning?.message, '未配置专用模型，使用辅助模型');
+			assert.equal(frames.some((f) => f.type === 'warning'), false, '命中辅助模型不产生告警');
 			assert.ok(frames.some((f) => f.type === 'chunk' && f.text === 'feat: 生成'));
 			assert.ok(frames.some((f) => f.type === 'done'));
 		} finally { rmSync(repo, { recursive: true, force: true }); }
@@ -112,7 +109,7 @@ parallel('AI 提交信息默认走辅助模型', (t) => {
 					return { route: { provider: 'aux', model: 'fast' }, configure: (controls, model) => ({ ...controls, temperature: 0.2, reasoningEffort: model.reasoning.efforts[0].id }) };
 				},
 			};
-			const frames = await run(generateAiCommit(request({ repo, provider: '', model: '' }), {
+			const frames = await run(generateAiCommit(request({ repo }), {
 				getLlm: () => llm,
 				getAgentDefaultModel: () => ({ currentSelection: () => ({ provider: 'p', model: 'm' }) }),
 				getAuxiliaryModel: () => auxiliary,
@@ -129,33 +126,10 @@ parallel('AI 提交信息默认走辅助模型', (t) => {
 		} finally { rmSync(repo, { recursive: true, force: true }); }
 	});
 
-	t.test('手动模型保持 llm.stream 路径', async () => {
+	t.test('自动模式全部未命中：回退会话默认模型且不发告警', async () => {
 		const { repo } = makeAiRepo();
 		try {
 			const llm = fakeLlm();
-			let resolveCalled = false;
-			const auxiliary = { async resolve() { resolveCalled = true; return { route: { provider: 'aux', model: 'fast' } }; } };
-			const frames = await run(generateAiCommit(request({ repo }), {
-				getLlm: () => llm,
-				getAgentDefaultModel: () => ({ currentSelection: () => ({ provider: 'p', model: 'm' }) }),
-				getAuxiliaryModel: () => auxiliary,
-			}, new AbortController().signal));
-			assert.equal(resolveCalled, false, '手动路径不调用 resolve');
-			assert.equal(llm.calls.prepareCall.length, 0, '手动路径不调用 prepareCall');
-			assert.equal(llm.calls.stream.length, 1, '手动路径调用 stream');
-			assert.equal(llm.calls.stream[0].provider, 'manual-provider');
-			assert.equal(llm.calls.stream[0].model, 'manual-model');
-			assert.equal(frames.some((f) => f.type === 'warning' && f.message.includes('未配置专用模型')), false, '手动路径无默认告警');
-			assert.ok(frames.some((f) => f.type === 'done'));
-		} finally { rmSync(repo, { recursive: true, force: true }); }
-	});
-
-	t.test('自动模式全部未命中：回退会话默认模型，不声明 off 时保留 prepareCall 给出的最低档', async () => {
-		const { repo } = makeAiRepo();
-		try {
-			const llm = fakeLlm({
-				async resolveModelInfo() { return { reasoning: { efforts: [{ id: 'low' }] } }; },
-			});
 			let routedToPrimary = false;
 			const auxiliary = {
 				async resolve(primary) {
@@ -164,7 +138,7 @@ parallel('AI 提交信息默认走辅助模型', (t) => {
 					return { route: p };
 				},
 			};
-			const frames = await run(generateAiCommit(request({ repo, provider: '', model: '' }), {
+			const frames = await run(generateAiCommit(request({ repo }), {
 				getLlm: () => llm,
 				getAgentDefaultModel: () => ({ currentSelection: () => ({ provider: 'primary-p', model: 'primary-m' }) }),
 				getAuxiliaryModel: () => auxiliary,
@@ -174,8 +148,7 @@ parallel('AI 提交信息默认走辅助模型', (t) => {
 			assert.equal(llm.calls.prepareCall[0].config.provider, 'primary-p');
 			assert.equal(llm.calls.prepareCall[0].config.model, 'primary-m');
 			assert.equal(llm.calls.prepareCall[0].configure({ reasoningEffort: 'low' }, { reasoning: { efforts: [{ id: 'low' }] } }).reasoningEffort, 'low');
-			const warning = frames.find((f) => f.type === 'warning');
-			assert.equal(warning?.message, '未配置专用模型，使用当前会话模型', '回退会话模型保留原文案');
+			assert.equal(frames.some((f) => f.type === 'warning'), false, '回退会话模型不产生告警');
 			assert.ok(frames.some((f) => f.type === 'done'));
 		} finally { rmSync(repo, { recursive: true, force: true }); }
 	});
@@ -183,8 +156,8 @@ parallel('AI 提交信息默认走辅助模型', (t) => {
 	t.test('辅助模型服务缺席时回退会话默认模型并走 stream', async () => {
 		const { repo } = makeAiRepo();
 		try {
-			const llm = fakeLlm({ async resolveModelInfo() { return { reasoning: { efforts: [{ id: 'low' }] } }; } });
-			const frames = await run(generateAiCommit(request({ repo, provider: '', model: '' }), {
+			const llm = fakeLlm();
+			const frames = await run(generateAiCommit(request({ repo }), {
 				getLlm: () => llm,
 				getAgentDefaultModel: () => ({ currentSelection: () => ({ provider: 'primary-p', model: 'primary-m' }) }),
 			}, new AbortController().signal));
@@ -192,9 +165,8 @@ parallel('AI 提交信息默认走辅助模型', (t) => {
 			assert.equal(llm.calls.stream.length, 1, '回退会话模型走 stream');
 			assert.equal(llm.calls.stream[0].provider, 'primary-p');
 			assert.equal(llm.calls.stream[0].model, 'primary-m');
-			assert.equal(llm.calls.stream[0].reasoningEffort, undefined, '未声明 off 时不发送 reasoningEffort');
-			const warning = frames.find((f) => f.type === 'warning');
-			assert.equal(warning?.message, '未配置专用模型，使用当前会话模型');
+			assert.equal(llm.calls.stream[0].reasoningEffort, undefined, '不发送 reasoningEffort');
+			assert.equal(frames.some((f) => f.type === 'warning'), false, '服务缺席回退不产生告警');
 			assert.ok(frames.some((f) => f.type === 'done'));
 		} finally { rmSync(repo, { recursive: true, force: true }); }
 	});
@@ -204,7 +176,7 @@ parallel('AI 提交信息默认走辅助模型', (t) => {
 		try {
 			const llm = fakeLlm();
 			const auxiliary = { async resolve() { const error = new Error('auxiliary model unavailable'); error.code = 'AUXILIARY_MODEL_UNAVAILABLE'; throw error; } };
-			const frames = await run(generateAiCommit(request({ repo, provider: '', model: '' }), {
+			const frames = await run(generateAiCommit(request({ repo }), {
 				getLlm: () => llm,
 				getAgentDefaultModel: () => ({ currentSelection: () => null }),
 				getAuxiliaryModel: () => auxiliary,
@@ -218,23 +190,15 @@ parallel('AI 提交信息默认走辅助模型', (t) => {
 		} finally { rmSync(repo, { recursive: true, force: true }); }
 	});
 
-	t.test('目录返回默认模式信息：previewAutomatic 命中的辅助模型路由', async () => {
-		const model = { previewAutomatic: () => ({ provider: 'aux', model: 'fast' }) };
+	t.test('目录只返回供应方、模型与兜底模型', async () => {
 		const result = await collectAiModels({
 			getLlm: () => ({ listProviders: () => [{ id: 'aux', name: 'Aux' }], listModels: async () => [{ id: 'fast' }] }),
 			getAgentDefaultModel: () => ({ currentSelection: () => ({ provider: 'p', model: 'm' }) }),
-			getAuxiliaryModel: () => model,
 		});
-		assert.deepEqual(result.defaultMode, { provider: 'aux', model: 'fast' });
-	});
-
-	t.test('目录返回默认模式信息：未命中时为 null', async () => {
-		const model = { previewAutomatic: () => 'primary' };
-		const result = await collectAiModels({
-			getLlm: () => ({ listProviders: () => [{ id: 'p', name: 'P' }], listModels: async () => [{ id: 'm' }] }),
-			getAgentDefaultModel: () => ({ currentSelection: () => ({ provider: 'p', model: 'm' }) }),
-			getAuxiliaryModel: () => model,
+		assert.deepEqual(result, {
+			providers: [{ id: 'aux', name: 'Aux' }],
+			modelsByProvider: { aux: ['fast'] },
+			fallback: { provider: 'p', model: 'm' },
 		});
-		assert.equal(result.defaultMode, null);
 	});
 });

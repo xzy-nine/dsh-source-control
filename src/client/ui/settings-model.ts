@@ -60,8 +60,6 @@ export function defaultSettings(): Settings {
 		showAvatars: true,
 		diffWrap: true,
 		graphColours: null,
-		aiCommitProvider: '',
-		aiCommitModel: '',
 		aiCommitRules: '',
 	};
 }

@@ -16,7 +16,7 @@ DSH displays this README as the plugin detail body. Do not create a DETAIL file 
 ## Features
 
 - **Commit graph**: a lane graph of commits and ref markers, with automatic paging, hover cards, in-place changed-file expansion, and right-click checkout, branch, and tag actions.
-- **Changes and commits**: stage, discard, amend, or generate commit messages with AI. Without a dedicated model, generation uses the auxiliary model by default and falls back to the current session model. Drafts persist on the host.
+- **Changes and commits**: stage, discard, amend, or generate commit messages with AI. Drafts persist on the host.
 - **Settings and tools**: settings are available both in a custom dialog and in the standard Host page under **Plugins → Source Control → Settings**. Agent tools (stage, unstage, generate and commit) are off by default and can be enabled in the profile's `cordis.patch.yml`.
 - **Diff page**: side-by-side and unified views, word wrap, hunk actions, and merge-conflict resolution.
 - **GitHub integration**: create and push repositories and open pull requests with the `gh` CLI; missing tools, sign-in, or scopes produce readable notices.

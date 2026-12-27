@@ -11,7 +11,6 @@ import { useMaxCommits } from './shell/use-max-commits.ts';
 import { useRefreshNotice } from './shell/use-refresh-notice.ts';
 import { PanelSections } from './shell/panel-sections.ts';
 import { openRepoBranchMenu, openRepoMenu } from './repo-tree/repo-menu.ts';
-import { providerDisplayNameOf } from './settings/settings-ai.ts';
 import { errorText } from '../../shared/error-text.ts';
 import { unsafeRepositoryOf } from '../../shared/safe-directory.ts';
 import {
@@ -97,7 +96,7 @@ function issueLinkingConfigOf(settings: Settings): unknown {
  */
 export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
 	const {
-		settings, setSettings, aiModelRead, settingsOpen, setSettingsOpen, settingsTab, setSettingsTab, settingsAnchor, setSettingsAnchor,
+		settings, setSettings, settingsOpen, setSettingsOpen, settingsTab, setSettingsTab, settingsAnchor, setSettingsAnchor,
 		rescanPending, layout, refreshClock, graphScrollRef, storageReady,
 	} = usePanelStore(cwd);
 	const [filterOpen, setFilterOpen] = React.useState(false);
@@ -947,7 +946,6 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		setState,
 		settings,
 		setSettings,
-		aiModelRead,
 		settingsOpen,
 		setSettingsOpen,
 		settingsTab,
@@ -1047,6 +1045,5 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		openFeedbackPanel,
 		openAiSettings,
 		loadMoreCommits,
-		providerDisplayNameOf,
 	});
 }

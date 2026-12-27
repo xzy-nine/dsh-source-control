@@ -1,5 +1,5 @@
 /**
- * AI 提交信息任务的辅助模型槽位声明与提示文案常量。
+ * AI 提交信息任务的辅助模型槽位声明与错误帧辅助。
  *
  * 独立成模块，使插件入口可以声明槽位而不引入生成流程的依赖。
  */
@@ -16,11 +16,6 @@ export const AI_COMMIT_TASK = {
 	defaultModel: 'auxiliary',
 	defaultEffort: 'lowest',
 } as const;
-
-/** 未配置专用模型且走辅助模型时的告警。 */
-export const AUXILIARY_WARNING = '未配置专用模型，使用辅助模型';
-/** 未配置专用模型且回退会话模型时的告警。 */
-export const PRIMARY_WARNING = '未配置专用模型，使用当前会话模型';
 
 /**
  * 把一次失败转成 AI 生成流程的错误帧；已取消时不产出帧，其余失败写入日志并携带原因。
