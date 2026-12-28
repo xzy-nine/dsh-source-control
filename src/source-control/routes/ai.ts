@@ -203,7 +203,7 @@ export async function* generateAiCommit(
 		return;
 	}
 	if (isAborted(signal)) return;
-	if (collected.diff.trim() === '' && collected.binary.length === 0) {
+		if (collected.diff.trim() === '' && collected.binary.length === 0 && collected.submodules.length === 0) {
 		yield { type: 'error', message: amend ? '无 diff 可生成提交信息（上一次提交与工作区均无改动）' : '无 diff 可生成提交信息（暂存区与工作区均为空）' };
 		return;
 	}
