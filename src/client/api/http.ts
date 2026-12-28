@@ -62,11 +62,12 @@ export function createApiTransport(remote: ClientRemoteRuntime): ApiTransport {
 			report?.('E', 'api', t(`请求宿主命令 {__p0__} 失败：{__p1__}`, { __p0__: command, __p1__: reason }));
 			throw new ApiError(reason, null, { command });
 		}
-		let result: RemoteCallResult<unknown>;
-		try {
-			const { command: _command, ...args } = message;
-			const payload = JSON.parse(JSON.stringify({ repo: cwd, ...args })) as Record<string, unknown>;
-			const method = (namespace as unknown as Record<string, ((request: unknown, signal?: AbortSignal) => Promise<RemoteCallResult<unknown>>) | undefined>)[command];
+			let result: RemoteCallResult<unknown>;
+			try {
+				const { command: _command, ...args } = message;
+				// 请求是一份新建的普通对象字面量，JSON 载体在发送前自行序列化，无需额外深拷贝。
+				const payload = { repo: cwd, ...args };
+				const method = (namespace as unknown as Record<string, ((request: unknown, signal?: AbortSignal) => Promise<RemoteCallResult<unknown>>) | undefined>)[command];
 			if (typeof method !== 'function') throw new Error(t(`没有注册 Remote 方法：{__p0__}`, { __p0__: command }));
 			result = await method.call(namespace, payload, signal);
 		} catch (error) {

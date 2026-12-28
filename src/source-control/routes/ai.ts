@@ -106,6 +106,11 @@ function isAborted(signal: AbortSignal): boolean {
 	return signal.aborted;
 }
 
+/** 流式文本合并窗口（毫秒）：窗口内增量合并成一帧，减少共享 WS 帧数。 */
+const AI_CHUNK_COALESCE_MS = 30;
+/** 流式文本合并字符阈值：达到即立刻投递，保证长文本的实时性。 */
+const AI_CHUNK_COALESCE_CHARS = 64;
+
 /** 可被 `prepareCall` 与 `stream` 共用的生成选项切片。 */
 type StreamChunk = { type?: string; text?: string; reason?: { kind?: string; failure?: { code?: string; status?: number; message?: string } }; usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } };
 
@@ -241,22 +246,44 @@ export async function* generateAiCommit(
 		logWarn('ai', dropped);
 	}
 	if (isAborted(signal)) return;
-	const startTime = Date.now();
-	let firstOutputTime: number | null = null;
-	let finishReason = null as null | Record<string, unknown>;
-	let usage: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } | null = null;
-	try {
-		const stream = preparedStream !== undefined ? preparedStream(streamOpts) : streamOf(streamOpts);
-		for await (const chunk of stream) {
-			if (isAborted(signal)) return;
-			const delta = chunk.type === 'text-delta' || chunk.type === 'reasoning-delta' ? chunk.text : undefined;
-			if (typeof delta === 'string' && delta.length > 0) {
-				if (firstOutputTime === null) firstOutputTime = Date.now();
-				if (chunk.type === 'text-delta') yield { type: 'chunk', text: delta };
-			} else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage;
-			else if (chunk.type === 'finish' && chunk.reason !== undefined) finishReason = chunk.reason;
-		}
-		const endTime = Date.now();
+		const startTime = Date.now();
+		let firstOutputTime: number | null = null;
+		let finishReason = null as null | Record<string, unknown>;
+		let usage: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } | null = null;
+		/** 合并窗口内待发出的文本增量：按窗口或字符阈值取先到者投递，减少共享 WS 帧数。 */
+		let pendingText = '';
+		let windowOpen = false;
+		/** 冲刷合并缓冲；由消费端在下次可 yield 处调用。 */
+		const takePendingText = (): string => {
+			windowOpen = false;
+			const text = pendingText;
+			pendingText = '';
+			return text;
+		};
+		/** 是否已有到期的合并文本。 */
+		const pendingTimerExpired = (): boolean => !windowOpen && pendingText !== '';
+		try {
+			const stream = preparedStream !== undefined ? preparedStream(streamOpts) : streamOf(streamOpts);
+			for await (const chunk of stream) {
+				if (pendingTimerExpired()) yield { type: 'chunk', text: takePendingText() };
+				if (isAborted(signal)) return;
+				const delta = chunk.type === 'text-delta' || chunk.type === 'reasoning-delta' ? chunk.text : undefined;
+				if (typeof delta === 'string' && delta.length > 0) {
+					if (firstOutputTime === null) firstOutputTime = Date.now();
+					if (chunk.type === 'text-delta') {
+						pendingText += delta;
+						if (pendingText.length >= AI_CHUNK_COALESCE_CHARS) {
+							yield { type: 'chunk', text: takePendingText() };
+						} else if (!windowOpen) {
+							windowOpen = true;
+							setTimeout(() => { windowOpen = false; }, AI_CHUNK_COALESCE_MS);
+						}
+					}
+				} else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage;
+				else if (chunk.type === 'finish' && chunk.reason !== undefined) finishReason = chunk.reason;
+			}
+			if (pendingText !== '') yield { type: 'chunk', text: takePendingText() };
+			const endTime = Date.now();
 		const totalSec = (endTime - startTime) / 1000;
 		const ttftSec = firstOutputTime === null ? 0 : (firstOutputTime - startTime) / 1000;
 		const elapsedSec = totalSec - ttftSec;
@@ -285,10 +312,12 @@ export async function* generateAiCommit(
 		};
 		yield { type: 'done' };
 		logInfo('ai', `AI 提交信息生成完成：${provider}/${model}，${String(outTok)} token，${String(tps)} tok/s，耗时 ${totalSec.toFixed(1)}s`);
-	} catch (e) {
-		if (isAborted(signal)) return;
-		const message = e instanceof Error ? e.message : String(e);
-		logError('ai', `生成提交信息失败（${provider}/${model}）：${message}`);
-		yield { type: 'error', message };
-	}
+		} catch (e) {
+			if (pendingText !== '' && !isAborted(signal)) yield { type: 'chunk', text: takePendingText() };
+			if (!isAborted(signal)) {
+				const message = e instanceof Error ? e.message : String(e);
+				logError('ai', `生成提交信息失败（${provider}/${model}）：${message}`);
+				yield { type: 'error', message };
+			}
+		}
 }

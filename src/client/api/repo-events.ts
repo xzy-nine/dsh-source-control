@@ -1,8 +1,8 @@
 /**
  * 仓库变更事件流：订阅宿主推送的「某仓库被写入」与「某仓库结构已变」，用于即时反映别处的改动。
  *
- * 事件驱动的自动刷新只订阅当前会话的事件窗口，因此在别的会话、别的工作区或外部进程里
- * 对同一仓库做的改动收不到任何信号，只能等兜底轮询。本模块订阅宿主的事件流覆盖这些改动。
+ * 浏览器内共享一条 SSE 连接：面板与工作区状态角标按订阅者计数复用它，最后一个订阅者退订时断开。
+ * 这样每个页面只占一条宿主事件流连接，避免多面板与多会话累积到 `maxEventStreams` 上限。
  *
  * 传输为 `text/event-stream`：宿主在每次**成功**的仓库写操作后推一条 `repository-write`，
  * 在 git 目录里的工作树登记、子模块目录或 `.gitmodules` 变化后推一条 `repository-tree`，
@@ -156,31 +156,58 @@ export interface EventStreamTransport {
 	subscribe(options: RepositoryWriteStreamOptions): () => void;
 }
 
-/**
- * 用 fetch 的流式响应订阅事件流，断线后按退避重连。
- *
- * @param options - 见 {@link RepositoryWriteStreamOptions}。
- * @returns 取消订阅；调用后不再重连。
- */
-export function subscribeRepositoryWrites(options: RepositoryWriteStreamOptions): () => void {
-	const disposed = { current: false };
-	/** 订阅是否已取消。 */
-	const isDisposed = (): boolean => disposed.current;
-	let controller: AbortController | null = null;
-	let timer: number | null = null;
-	let attempt = 0;
+/** 共享事件流单例的封装，隔离模块级状态与订阅函数。 */
+class SharedEventStreamBus {
+	/** 活跃订阅者。 */
+	readonly listeners = new Set<RepositoryWriteStreamOptions>();
+	/** 当前连接控制器；未连接时为 null。 */
+	controller: AbortController | null = null;
+	/** 重连定时器；未排队时为 null。 */
+	timer: number | null = null;
+	/** 连续失败次数。 */
+	attempt = 0;
+	/** 当前连接是否已打开过；用于区分初次连接与重连。 */
+	opened = false;
 
-	const scheduleReconnect = (): void => {
-		if (disposed.current) return;
-		attempt++;
-		const delay = reconnectDelayMs(attempt);
-		logClient('W', 'events', `事件流已断开，${String(delay)} ms 后第 ${String(attempt)} 次重连`);
-		timer = window.setTimeout(() => { timer = null; void connect(); }, delay);
-	};
+	/** 订阅事件流；最后一个订阅者退订时关闭连接与重连定时器。 */
+	subscribe(options: RepositoryWriteStreamOptions): () => void {
+		const first = this.listeners.size === 0;
+		this.listeners.add(options);
+		if (first) void this.connect();
+		return this.unsubscribeOf(options);
+	}
 
-	const connect = async (): Promise<void> => {
-		if (isDisposed()) return;
-		controller = new AbortController();
+	/** 构造退订函数；重复调用只结算一次。 */
+	private unsubscribeOf(options: RepositoryWriteStreamOptions): () => void {
+		let active = true;
+		return () => {
+			if (!active) return;
+			active = false;
+			this.remove(options);
+		};
+	}
+
+	/** 移除一个订阅并在最后一个退订时关闭连接。 */
+	private remove(options: RepositoryWriteStreamOptions): void {
+		if (!this.listeners.delete(options)) return;
+		if (this.listeners.size === 0) this.close();
+	}
+
+	/** 断开连接并清理重连调度。 */
+	private close(): void {
+		if (this.timer !== null) window.clearTimeout(this.timer);
+		this.timer = null;
+		this.controller?.abort();
+		this.controller = null;
+		this.opened = false;
+		this.attempt = 0;
+	}
+
+	/** 启动连接；退避重连直到所有订阅者退订。 */
+	private async connect(): Promise<void> {
+		if (this.listeners.size === 0) return;
+		const controller = new AbortController();
+		this.controller = controller;
 		try {
 			const response = await fetch(routeUrl(EVENTS_PATH), {
 				method: 'GET',
@@ -188,34 +215,59 @@ export function subscribeRepositoryWrites(options: RepositoryWriteStreamOptions)
 				signal: controller.signal,
 			});
 			if (!response.ok || response.body === null) throw new Error(t(`事件流不可用（HTTP {__p0__}）`, { __p0__: String(response.status) }));
-			attempt = 0;
+			this.attempt = 0;
 			logClient('I', 'events', "事件流已连接");
-			options.onState?.('open');
+			const wasOpened = this.opened;
+			this.opened = true;
+			if (wasOpened) this.notifyState('open');
 			let buffer = '';
 			await readStreamText(response.body, (text) => {
 				buffer += text;
 				const { frames, rest } = splitFrames(buffer);
 				buffer = rest;
-				for (const frame of frames) {
-					const event = parseRepositoryEventFrame(frame);
-					if (event === null) continue;
-					if (event.kind === 'tree') options.onTree?.({ repo: event.repo });
-					else options.onWrite({ repo: event.repo });
-				}
-			}, () => disposed.current);
+				for (const frame of frames) this.handleFrame(frame);
+			}, () => this.listeners.size === 0);
 		} catch (error) {
-			// 取消订阅导致的断开不是异常。
-			if (!disposed.current) logClient('W', 'events', `事件流连接失败：${errorText(error)}`);
+			if (this.listeners.size > 0) logClient('W', 'events', `事件流连接失败：${errorText(error)}`);
 		} finally {
-			options.onState?.('closed');
+			if (this.controller === controller) this.controller = null;
+			if (this.listeners.size > 0) this.notifyState('closed');
 		}
-		if (!disposed.current) scheduleReconnect();
-	};
+		if (this.listeners.size === 0) return;
+		this.attempt++;
+		const delay = reconnectDelayMs(this.attempt);
+		logClient('W', 'events', `事件流已断开，${String(delay)} ms 后第 ${String(this.attempt)} 次重连`);
+		this.timer = window.setTimeout(() => {
+			this.timer = null;
+			void this.connect();
+		}, delay);
+	}
 
-	void connect();
-	return () => {
-		disposed.current = true;
-		if (timer !== null) window.clearTimeout(timer);
-		controller?.abort();
-	};
+	/** 投递一条解析后的事件帧。 */
+	private handleFrame(frame: string): void {
+		const event = parseRepositoryEventFrame(frame);
+		if (event === null) return;
+		for (const listener of [...this.listeners]) {
+			if (event.kind === 'tree') listener.onTree?.({ repo: event.repo });
+			else listener.onWrite({ repo: event.repo });
+		}
+	}
+
+	/** 向全部订阅者投递连接状态。 */
+	private notifyState(state: 'open' | 'closed'): void {
+		for (const listener of [...this.listeners]) listener.onState?.(state);
+	}
+}
+
+/** 浏览器进程内唯一的共享事件流。 */
+const sharedBus = new SharedEventStreamBus();
+
+/**
+ * 订阅共享事件流；最后一个订阅者退订时关闭连接与重连定时器。
+ *
+ * @param options - 见 {@link RepositoryWriteStreamOptions}。
+ * @returns 取消订阅；调用后不再重连。
+ */
+export function subscribeRepositoryWrites(options: RepositoryWriteStreamOptions): () => void {
+	return sharedBus.subscribe(options);
 }
