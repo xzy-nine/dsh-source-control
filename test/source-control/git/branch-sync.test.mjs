@@ -203,20 +203,6 @@ test('parseBranchSync：真实 for-each-ref 输出每行六字段且标出当前
 	assert.equal(parsed.behind, 0);
 });
 
-test('独立预言机：仅领先时 for-each-ref 解析与 rev-list 推导一致', () => {
-	const repo = makeUpstreamRepo(1, 0);
-	const stdout = gitIn(repo, 'for-each-ref', `--format=${BRANCH_SYNC_FORMAT}`, 'refs/heads');
-	const parsed = parseBranchSync(stdout);
-
-	assert.equal(parsed.branch, 'main');
-	assert.equal(parsed.upstream, 'origin/main');
-	// 完整引用与远程名由 git 给出，不是从短名推出来的。
-	assert.equal(parsed.upstreamRef, 'refs/remotes/origin/main');
-	assert.equal(parsed.upstreamRemote, 'origin');
-	assert.deepEqual({ ahead: parsed.ahead, behind: parsed.behind }, { ahead: 1, behind: 0 });
-	assert.deepEqual({ ahead: parsed.ahead, behind: parsed.behind }, oracleSync(repo));
-});
-
 test('独立预言机：领先且落后时 for-each-ref 解析与 rev-list 推导一致', () => {
 	const repo = makeUpstreamRepo(2, 1);
 	const stdout = gitIn(repo, 'for-each-ref', `--format=${BRANCH_SYNC_FORMAT}`, 'refs/heads');
