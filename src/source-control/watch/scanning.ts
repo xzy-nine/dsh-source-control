@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { errorText } from '../../shared/error-text.js';
 import { logDebug } from '../log/logger.js';
 import { nodeId } from '../repo/repo-node.js';
-import { listDirAt, statAt } from '../runtime/host-runtime.js';
+import { listDirAt } from '../runtime/host-runtime.js';
 import { repoLayout } from '../git/repo-facts.js';
+import { fileStampOf } from '../git/worktree-stamp.js';
 import { repoPathsOf } from '../../shared/repo-node.js';
 import {
 	isWorkspaceActive, registeredRepositories, registeredWorkspaces, repositoryOwningPath,
@@ -117,10 +118,8 @@ async function worktreeStampOf(directory: string): Promise<string> {
  * @returns 类型与令牌；不存在时为 `absent`。
  */
 async function stampOf(path: string): Promise<string> {
-	const info = await statAt(path);
-	if (info === undefined) return 'absent';
-	const token = info.version === undefined ? `size:${String(info.size ?? '')}` : JSON.stringify(info.version);
-	return `${info.type}:${token}`;
+	const info = await fileStampOf(path);
+	return info === '' ? 'absent' : info;
 }
 
 /**

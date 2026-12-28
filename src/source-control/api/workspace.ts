@@ -9,6 +9,7 @@ import { detectHooks } from '../git/hooks.js';
 import { addToGitignore, addToLocalExclude, localExcludeState } from '../git/ignore.js';
 import { readHooksPath, readSnapshot, writeHooksPath, writeSnapshot } from '../git/host-cache.js';
 import { emptySnapshot, getWorkingTreeSnapshot } from '../git/git-query.js';
+import { workingTreeStamp } from '../git/worktree-stamp.js';
 import type { WorkingTreeSnapshot } from '../git/status-parse.js';
 import { branchesOfOtherWorktrees } from '../repo/repo-discovery.js';
 import { gitOrThrow, runGit, whenLocalSettled } from '../git-exec.js';
@@ -42,13 +43,14 @@ const inFlightSnapshots = new Map<string, Promise<WorkingTreeSnapshot>>();
  * 取一次工作区快照；同仓库已有在途读取时复用其结果。
  *
  * @param repo - 仓库路径。
+ * @param stamp - 本次取数时的工作区指纹。
  * @returns 快照。
  */
-async function obtainSnapshot(repo: string): Promise<WorkingTreeSnapshot> {
+async function obtainSnapshot(repo: string, stamp: string | null): Promise<WorkingTreeSnapshot> {
 	const existing = inFlightSnapshots.get(repo);
 	if (existing !== undefined) return existing;
 	const promise = getWorkingTreeSnapshot(repo).then((snapshot) => {
-		writeSnapshot(repo, snapshot);
+		writeSnapshot(repo, snapshot, stamp);
 		return snapshot;
 	}).finally(() => { inFlightSnapshots.delete(repo); });
 	inFlightSnapshots.set(repo, promise);
@@ -84,16 +86,20 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 			 * 快照键含 HEAD：外部进程的提交不产生写事件，缓存无从主动作废；带上 HEAD 后
 			 * 那次提交不会命中提交前的条目。HEAD 由文件与分支引用解析，不起子进程。
 			 *
-			 * `noCache` 用于兜底轮询：它靠「读到当前值」发现插件之外的改动，命中缓存会让条目
-			 * 签名永远不变，外部保存再也检测不到。写操作已失效缓存，写后重读不受本开关影响。
+			 * 工作区指纹覆盖索引与 HEAD 等元数据文件：`noCache` 轮询跳过 500ms 的短时缓存，
+			 * 但指纹未变时不重起 `git status`；外部写入改变指纹后仍会读到当前值。写操作已失效
+			 * 快照缓存与指纹，写后重读不受本开关影响。
 			 */
-			const cachedSnapshot = bool('noCache') ? undefined : readSnapshot(repo, await repoHeadHash(repo));
+			const stamp = await workingTreeStamp(repo);
+			const cachedSnapshot = bool('noCache')
+				? readSnapshot(repo, await repoHeadHash(repo), stamp)
+				: readSnapshot(repo, await repoHeadHash(repo));
 			if (cachedSnapshot !== undefined) {
 				logDebug('cache', `工作区快照命中缓存：${repo}`);
 				respond({ command: 'loadWorkingTreeSnapshot', repo, ...cachedSnapshot });
 				break;
 			}
-			const snapshot = await obtainSnapshot(repo);
+			const snapshot = await obtainSnapshot(repo, stamp);
 			respond({ command: 'loadWorkingTreeSnapshot', repo, ...snapshot });
 			break;
 		}
