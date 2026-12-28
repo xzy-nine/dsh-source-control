@@ -4,11 +4,12 @@
  * 覆盖标记的种类与当前分支判定、HEAD 变化后的重算、按对象身份缓存的引用稳定性，
  * 以及未提交行与贮藏行的文案转换。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	avatarUrlsOf, displayMessage, labelsOf, refLabels, stashMessage, titleOf, ROW_TEXT,
-} from '../../../src/client/graph/row-model.ts';
+} = await artifactOf("src/client/graph/row-model");
 
 /** 按文案表代入名字。 */
 const fill = (template, name) => template.replace('{name}', name);

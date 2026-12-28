@@ -4,11 +4,12 @@
  * 覆盖 HTTPS / scp / `ssh://` 三种地址形态的识别、提交页地址的选取、远程分支名的拆分的
  * 远程分支检出时的本地分支名；判定结果决定提交菜单里是否出现 GitHub 网页入口。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	githubCommitUrl, githubRemoteNames, hasGitHubRemote, localNameForRemoteBranch, remoteNameOfBranch,
-} from '../../../src/client/shared/github.ts';
+} = await artifactOf("src/client/shared/github");
 
 /** 一个远端条目。 */
 const remote = (name, url) => ({ name, url });

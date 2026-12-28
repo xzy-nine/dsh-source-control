@@ -4,6 +4,7 @@
  * 引用要能让模型据此精确读文件，因此每种作用域都必须写明行号属于哪个版本：
  * 提交、工作区、暂存区，以及旧侧行号编号的是改动前的内容。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
@@ -12,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..', '..');
 
-const refs = await import(pathToFileURL(join(root, 'src', 'client', 'diff', 'comment-reference.ts')).href);
+const refs = await loadArtifact('src/client/diff/comment-reference');
 
 test('工作区引用写文件与行号区间', () => {
 	const text = refs.commentReference('src/app.ts', { kind: 'worktree', staged: false }, { side: 'R', startLine: 12, endLine: 14 });

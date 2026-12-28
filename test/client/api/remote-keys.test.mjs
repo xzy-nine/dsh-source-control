@@ -1,9 +1,10 @@
 /**
  * 宿主 Remote 关联服务的冒号键读取：`remote:<namespace>`。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import { REMOTE_DESKTOP_FILES_KEY, REMOTE_SOURCE_CONTROL_KEY, remoteServiceOf } from '../../../src/client/api/remote-keys.ts';
+const { REMOTE_DESKTOP_FILES_KEY, REMOTE_SOURCE_CONTROL_KEY, remoteServiceOf } = await artifactOf("src/client/api/remote-keys");
 
 /* 用例只构造局部替身，不共享进程级状态，因此并发执行。 */
 parallel('关联服务键名读取', (t) => {

@@ -4,15 +4,16 @@
  * 判据来自 git 的 `status --porcelain` 两列语义：未合并条目只会是七种组合之一，
  * 而「暂存的更改」与「更改」两组只认各自的普通码，冲突因此不会重复出现。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	conflictActionsOf, conflictCodeOf, conflictGroupsOf, conflictKindOf,
 	indexGroupOf, isUnmerged, stagedCountOf, unresolvedConflictCountOf, worktreeGroupOf,
-} from '../../../src/client/panel/conflicts.ts';
-import {
+} = await artifactOf("src/client/panel/conflicts");
+const {
 	CONFLICT_KIND_CODE, CONFLICT_KINDS, conflictKindOfPair, hasConflictMarkers,
-} from '../../../src/shared/conflict-kind.ts';
+} = await artifactOf("src/shared/conflict-kind");
 
 /** 造一个条目。 */
 const entry = (path, index, worktree) => ({ path, index, worktree });

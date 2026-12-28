@@ -3,9 +3,10 @@
  *
  * 覆盖 SGR 的颜色、加粗与复位；其它转义序列只丢弃，文本原样保留。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import { parseAnsi } from '../../../src/client/ui/ansi.ts';
+const { parseAnsi } = await artifactOf("src/client/ui/ansi");
 
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */

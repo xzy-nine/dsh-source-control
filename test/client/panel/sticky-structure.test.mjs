@@ -5,6 +5,7 @@
  * 用例挂载真实组件并安装构建产物里的样式，经吸顶逻辑的公开入口驱动状态，按可访问性属性定位行、
  * 按计算样式下的可见文字断言，不引用内部类名与行内分段结构。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
@@ -16,7 +17,7 @@ const root = join(here, '..', '..', '..');
 const { JSDOM } = await import('jsdom');
 const React = (await import(pathToFileURL(join(root, 'node_modules', 'react', 'index.js')).href));
 const { createRoot } = (await import(pathToFileURL(join(root, 'node_modules', 'react-dom', 'client.js')).href));
-const { watchStuckFolders, ROW_HEIGHT } = await import(pathToFileURL(join(root, 'src', 'client', 'shared', 'use-stuck-folders.ts')).href);
+const { watchStuckFolders, ROW_HEIGHT } = await artifactOf('src/client/shared/use-stuck-folders');
 const { act } = React;
 
 const clientModule = await loadClientModule();

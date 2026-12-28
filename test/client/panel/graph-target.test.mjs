@@ -4,8 +4,9 @@
  * 定位分两步——目标在已加载窗口之外时先补齐（当前分支落后于上游时，HEAD 之前可以排着几百条
  * 别的分支的提交），加载到之后再滚动。这里覆盖两步的分界与目标自身的取法。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { headTargetOf, jumpStepOf } from '../../../src/client/panel/graph/graph-target.ts';
+const { headTargetOf, jumpStepOf } = await artifactOf("src/client/panel/graph/graph-target");
 import { parallel } from '../../harness.mjs';
 
 /** 造一条提交。 */

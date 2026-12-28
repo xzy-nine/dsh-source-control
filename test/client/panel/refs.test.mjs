@@ -3,12 +3,13 @@
  *
  * 筛选模型与 VS Code 图形视图一致：自动模式不落盘，手选按引用 id 持久化，失效即回退自动。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	autoRefNames, checkedRefIds, DEFAULT_REF_FILTER, filterBranchesOf, filterKeyOf, filterSummaryOf, legacyFilterOf,
 	readStoredFilter, refIdOf, refNameOf, revalidatedFilter, writeStoredFilter, REF_FILTER_TEXT,
-} from '../../../src/client/panel/graph/refs.ts';
+} = await artifactOf("src/client/panel/graph/refs");
 
 /** 造一个引用项。 */
 const ref = (id, name, type) => ({ id, name, hash: 'h-' + name, type, kind: '' });

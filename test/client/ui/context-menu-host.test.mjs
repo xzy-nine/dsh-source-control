@@ -7,10 +7,11 @@
  *
  * 这里用一个按宿主契约实现的最小服务当被测面：活动目标是快照源，打开时先置空、随后置入新目标。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store';
-import { showSharedContextMenu } from '../../../src/client/ui/context-menu-host.ts';
+const { showSharedContextMenu } = await artifactOf("src/client/ui/context-menu-host");
 
 /**
  * 建一个最小共享菜单服务。

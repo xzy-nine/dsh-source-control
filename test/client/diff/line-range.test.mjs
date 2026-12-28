@@ -4,6 +4,7 @@
  * 这是本插件接管选区的理由：forge 自带的选区只认 hunk 内的行，展开后的未变更行
  * 选不中，跨 hunk 的区间也会被整段拒绝。
  */
+import { artifactOf, loadArtifact, artifactUrl } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -15,7 +16,7 @@ const saved = {
 	document: Object.getOwnPropertyDescriptor(globalThis, 'document'),
 };
 
-const range = await import(new URL('src/client/diff/line-range.ts', root).href);
+const range = await import(artifactUrl("src/client/diff/line-range"));
 
 /**
  * 造一个视图骨架：两行统一行、一个折叠按钮、再两行统一行、一个并排配对行。

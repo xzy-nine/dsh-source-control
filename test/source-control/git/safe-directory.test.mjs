@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { unsafeRepositoryOf } from '../../../src/shared/safe-directory.ts';
+import { artifactOf } from '../../helpers/test-artifacts.mjs';
 import { tempPath } from '../../harness.mjs';
 import { importHostModule } from '../../lib-import.mjs';
 import { callCommand, fakeConnection } from '../../command-client.mjs';
@@ -18,6 +18,7 @@ import { callCommand, fakeConnection } from '../../command-client.mjs';
 /* 本文件的用例必须串行执行：写入全局配置与起真实 git 子进程都按进程隔离 */
 
 const temps = [];
+const { unsafeRepositoryOf } = await artifactOf('src/shared/safe-directory');
 const originalConfigGlobal = process.env.GIT_CONFIG_GLOBAL;
 
 /*

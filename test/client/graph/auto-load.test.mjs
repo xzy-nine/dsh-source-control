@@ -4,8 +4,9 @@
  * 重点覆盖「页末不停翻页」的两种成因：容器已可滚动时仍自动续取，以及同一滚动位置
  * 被惯性滚动的后续事件反复触发。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { AUTO_LOAD_THRESHOLD, shouldLoadMore } from '../../../src/client/graph/auto-load.ts';
+const { AUTO_LOAD_THRESHOLD, shouldLoadMore } = await artifactOf("src/client/graph/auto-load");
 import { parallel } from '../../harness.mjs';
 
 /** 构造一次判定输入。 */

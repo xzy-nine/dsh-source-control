@@ -5,6 +5,7 @@
  * 在 Node 下用最小 sessionStorage 桩与命令桩替代浏览器环境。草稿键不落宿主，宿主里遗留的
  * 旧草稿只由调用方显式取回与删除。
  */
+import { artifactUrl } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -284,8 +285,8 @@ async function loadDraftModules() {
 	}
 	globalThis.sessionStorage = sessionStorage;
 	// 带查询串导入：每次取独立模块实例，避免模块缓存让上一次的桩继续生效。
-	const storage = await import(pathToFileURL(join(root, 'src', 'client', 'store', 'storage.ts')).href + '?v=' + moduleGeneration);
-	const state = await import(pathToFileURL(join(root, 'src', 'client', 'api', 'state.ts')).href + '?v=' + moduleGeneration);
+	const storage = await import(artifactUrl('src/client/store/storage') + '?v=' + moduleGeneration);
+	const state = await import(artifactUrl('src/client/api/state') + '?v=' + moduleGeneration);
 	return { storage, state, sessionStorage };
 }
 

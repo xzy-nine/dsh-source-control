@@ -4,9 +4,10 @@
  * 左右并排是唯一布局（中间要站一列分段暂存按钮），因此没有 split 这一项，
  * 持久化里的遗留 diffSplit 键被忽略。选择随设置持久化，这里断言的是纯映射。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { DEFAULT_DIFF_VIEW, diffViewOf, withDiffView } from '../../../src/client/diff/diff-view.ts';
-import { defaultSettings } from '../../../src/client/ui/settings-model.ts';
+const { DEFAULT_DIFF_VIEW, diffViewOf, withDiffView } = await artifactOf("src/client/diff/diff-view");
+const { defaultSettings } = await artifactOf("src/client/ui/settings-model");
 import { parallel } from '../../harness.mjs';
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */

@@ -7,9 +7,10 @@
  * 结局判定由生产函数 `runEnrichBatch` 承担，本测试直接调用它——`use-repos.ts` 的补齐 effect
  * 走的是同一个函数，因此这里的断言覆盖真实路径，而不是复刻一份等价逻辑。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { createEnrichClaims, ENRICH_FAILURE_LIMIT } from '../../../src/client/panel/repo-tree/enrich-claims.ts';
-import { runEnrichBatch } from '../../../src/client/panel/repo-tree/enrich-run.ts';
+const { createEnrichClaims, ENRICH_FAILURE_LIMIT } = await artifactOf("src/client/panel/repo-tree/enrich-claims");
+const { runEnrichBatch } = await artifactOf("src/client/panel/repo-tree/enrich-run");
 import { parallel } from '../../harness.mjs';
 
 

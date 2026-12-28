@@ -3,8 +3,9 @@
  *
  * 覆盖空列表、越界位置、视口高度为 0、展开详情造成的非均匀行高与 overscan 边界。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { topIndexOf, visibleRange } from '../../../src/client/graph/window-range.ts';
+const { topIndexOf, visibleRange } = await artifactOf("src/client/graph/window-range");
 import { parallel } from '../../harness.mjs';
 
 /** 按等高行构造偏移表。 */

@@ -5,6 +5,7 @@
  * 从构建产物 `lib/client.js` 取：那里的适配层函数是包内可调用的实现。断言
  * 的正是实际会跑的那份代码，而不是另一条编译路径。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
@@ -240,7 +241,7 @@ async function renderDom(element, selector) {
 }
 
 test('jsdom 里渲染合并区间：每段中间有取舍按钮，点击回投该段下标', { skip }, async () => {
-	const { analyzeMerge } = await import('../../../src/shared/merge-ranges.ts');
+	const { analyzeMerge } = await loadArtifact("src/shared/merge-ranges");
 	const analysis = analyzeMerge(MERGE_BASE, MERGE_OURS, MERGE_THEIRS);
 	assert.equal(analysis.ranges.length, 2, '两处改动各自成段');
 
@@ -272,7 +273,7 @@ test('jsdom 里渲染合并区间：每段中间有取舍按钮，点击回投�
 });
 
 test('jsdom 里渲染冲突段：两个采用方向与已处理状态', { skip }, async () => {
-	const { analyzeMerge } = await import('../../../src/shared/merge-ranges.ts');
+	const { analyzeMerge } = await loadArtifact("src/shared/merge-ranges");
 	const analysis = analyzeMerge('a\nb\nc\n', 'a\nOURS\nc\n', 'a\nTHEIRS\nc\n');
 	assert.equal(analysis.ranges[0].conflicting, true);
 
@@ -298,7 +299,7 @@ test('jsdom 里渲染冲突段：两个采用方向与已处理状态', { skip }
 });
 
 test('jsdom 里渲染：三方一致时给出无改动说明', { skip }, async () => {
-	const { analyzeMerge } = await import('../../../src/shared/merge-ranges.ts');
+	const { analyzeMerge } = await loadArtifact("src/shared/merge-ranges");
 	const analysis = analyzeMerge('a\nb\n', 'a\nb\n', 'a\nb\n');
 	const env = await renderDom(
 		(React) => React.createElement(clientModule.MergeView, {
@@ -313,7 +314,7 @@ test('jsdom 里渲染：三方一致时给出无改动说明', { skip }, async (
 	}
 });
 test('jsdom 里渲染合并视图：选中行后浮出「加入对话」按钮并给出该侧行号', { skip }, async () => {
-	const { analyzeMerge } = await import('../../../src/shared/merge-ranges.ts');
+	const { analyzeMerge } = await loadArtifact("src/shared/merge-ranges");
 	const analysis = analyzeMerge('a\nb\nc\n', 'a\nOURS\nc\n', 'a\nTHEIRS\nc\n');
 	const env = await renderDom(
 		(React) => React.createElement(clientModule.MergeView, {

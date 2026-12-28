@@ -1,7 +1,9 @@
 /**
  * 测试用 Client Remote 替身：把旧 connection.rpc.call 形状适配到 sourceControl.invoke。
  */
-import { installClientRemote } from '../src/client/api/remote.ts';
+import { artifactOf } from './helpers/test-artifacts.mjs';
+
+const { installClientRemote } = await artifactOf('src/client/api/remote');
 
 /** 当前安装的替身清理函数。 */
 let restoreCurrent;

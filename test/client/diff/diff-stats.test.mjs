@@ -1,8 +1,9 @@
 /**
  * 差异行数统计的测试：从 hunk 行前缀数出新增与删除。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { diffStats } from '../../../src/client/diff/diff-stats.ts';
+const { diffStats } = await artifactOf("src/client/diff/diff-stats");
 import { parallel } from '../../harness.mjs';
 
 

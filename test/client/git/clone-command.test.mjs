@@ -3,8 +3,9 @@
  *
  * 命令一行一个，覆盖地址形态、拒绝条件与引号规则；终端执行用替身验证开页、等待可写与超时。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { cloneTerminalCommand, repositoryNameOf, shallowCloneArgs } from '../../../src/client/git/clone-command.ts';
+const { cloneTerminalCommand, repositoryNameOf, shallowCloneArgs } = await artifactOf("src/client/git/clone-command");
 import { parallel } from '../../harness.mjs';
 
 /** 一个可观察替身：手动触发订阅者。 */
@@ -103,13 +104,13 @@ parallel('克隆命令', (t) => {
 
 	t.test('终端就绪后写入命令并回车', async () => {
 		const { written, deps } = terminalDouble();
-		const { runInTerminal } = await import('../../../src/client/git/terminal-run.ts');
+		const { runInTerminal } = await loadArtifact("src/client/git/terminal-run");
 		assert.equal(await runInTerminal(deps, 's1', 'git -C "C:\\repos" clone -- "u"'), true);
 		assert.deepEqual(written, ['git -C "C:\\repos" clone -- "u"\r']);
 	});
 
 	t.test('打开终端页失败或一直不可写时返回 false', async () => {
-		const { runInTerminal } = await import('../../../src/client/git/terminal-run.ts');
+		const { runInTerminal } = await loadArtifact("src/client/git/terminal-run");
 		assert.equal(await runInTerminal({ sidebarRight: undefined, terminals: undefined }, 's1', 'git clone x'), false);
 		const throwing = terminalDouble({ openTabThrows: true });
 		assert.equal(await runInTerminal(throwing.deps, 's1', 'git clone x'), false);

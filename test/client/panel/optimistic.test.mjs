@@ -1,11 +1,12 @@
 /**
  * 乐观更新的测试：按 git 索引/工作区语义推算条目，以及路径匹配与变更签名。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	commitEntries, discardEntries, entriesSignature, stageEntries, unstageEntries,
-} from '../../../src/client/panel/optimistic.ts';
+} = await artifactOf("src/client/panel/optimistic");
 
 /** 造一个条目。 */
 const entry = (path, index, worktree, origPath = null) => ({ path, origPath, index, worktree });

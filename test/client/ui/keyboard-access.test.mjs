@@ -1,6 +1,7 @@
 /**
  * 行键盘交互与自建模态对话框焦点管理的测试。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
@@ -9,8 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..', '..');
 const { JSDOM } = await import('jsdom');
-const { handleRowKeyDown } = await import(pathToFileURL(join(root, 'src', 'client', 'ui', 'row-keys.ts')).href);
-const { useModalFocus } = await import(pathToFileURL(join(root, 'src', 'client', 'ui', 'modal-focus.ts')).href);
+const { handleRowKeyDown } = await artifactOf('src/client/ui/row-keys');
+const { useModalFocus } = await artifactOf('src/client/ui/modal-focus');
 
 /** 一个记录默认行为是否被阻止的键盘事件。 */
 function keyEvent(key, extra = {}) {

@@ -4,14 +4,15 @@
  * `repo-preload.ts` 经 `../api/index.ts` 取数，这里以替换 `globalThis.fetch` 的方式提供宿主响应，
  * 因此覆盖的是真实命令序列与真实解析层。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 /* 本文件的用例必须串行执行：用例逐个替换 globalThis.fetch */
-import {
+const {
 	activeWorkspaceOf, chunkPaths, dropWorkspace, getWorkspaceSnapshot, preloadWorkspace, refreshWorkspace, rescanWorkspace,
 	subscribeWorkspace, retryDelayMs, setRetryDelay,
-} from '../../../src/client/panel/repo-tree/repo-preload.ts';
+} = await artifactOf("src/client/panel/repo-tree/repo-preload");
 import { installLegacyClientConnection as installClientConnection } from '../../client-remote.mjs';
 
 /** 一个仓库节点。 */

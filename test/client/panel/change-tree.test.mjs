@@ -4,8 +4,9 @@
  * 规则：从最早分叉的公共目录开始显示。根到该目录之间每级都只有一个子目录，逐级展开
  * 只会得到一串没有信息量的层级，因此合并成一行。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { absolutePathOf, changeRowsOf, mentionPathOf, nestedRowsOf, stickyPathOf } from '../../../src/client/panel/changes/change-tree.ts';
+const { absolutePathOf, changeRowsOf, mentionPathOf, nestedRowsOf, stickyPathOf } = await artifactOf("src/client/panel/changes/change-tree");
 import { parallel } from '../../harness.mjs';
 
 /** 造一个条目。 */

@@ -4,8 +4,9 @@
  * 断言按条目身份取文案，不复制文案内容：文案归 `git-messages.ts` 的 `OVERWRITE_PATTERNS`，
  * 改措辞不该让测试变红。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { OVERWRITE_PATTERNS, REMOTE_FAILURE_PATTERNS, checkoutFailureText, remotePushFailureText } from '../../../src/client/panel/git-messages.ts';
+const { OVERWRITE_PATTERNS, REMOTE_FAILURE_PATTERNS, checkoutFailureText, remotePushFailureText } = await artifactOf("src/client/panel/git-messages");
 import { parallel } from '../../harness.mjs';
 
 /**

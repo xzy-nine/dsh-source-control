@@ -4,11 +4,12 @@
  * 覆盖 HTTP(S) / SSH / scp / 本地路径四类输入的解析与互转；`.git` 后缀与路径原样保留，
  * 不可换算的地址必须返回 null，避免把本地路径或 `file://` 当成远程地址改写。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	isSshRemoteUrl, parseRemoteAddress, remoteHostOf, remoteProtocolSlot, toHttpsRemoteUrl, toSshRemoteUrl,
-} from '../../../src/client/git/remote-url.ts';
+} = await artifactOf("src/client/git/remote-url");
 
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */

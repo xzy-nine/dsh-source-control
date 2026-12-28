@@ -11,11 +11,11 @@ import { rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempPath } from '../../harness.mjs';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
+import { artifactOf } from '../../helpers/test-artifacts.mjs';
 
 /* 本文件的用例串行执行：每个用例起真实 git 子进程与隔离仓库。 */
 
-const { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt, hasIgnoreSubmodulesFlag } =
-	await import('../../../src/source-control/git/submodule-failure.ts');
+const { isBrokenSubmoduleFailure, withIgnoredSubmoduleDirt, hasIgnoreSubmodulesFlag } = await artifactOf('src/source-control/git/submodule-failure');
 
 /** 隔离仓库登记表。 */
 const temps = [];

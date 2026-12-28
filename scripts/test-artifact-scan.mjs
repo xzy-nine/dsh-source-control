@@ -14,7 +14,10 @@ import { join, relative } from 'node:path';
 export const TEST_ROOT = 'test';
 
 /** 门禁自身的单元测试需要构造违规样本，不纳入扫描语料。 */
-export const EXCLUDED_TEST_FILES = ['test/scripts/test-artifacts-gate.test.mjs'];
+export const EXCLUDED_TEST_FILES = [
+	'test/scripts/test-artifacts-gate.test.mjs',
+	'test/scripts/dependency-gate.test.mjs',
+];
 
 /** 源码引用的识别规则：带扩展名的 TS 导入或指向 src 的动态路径。 */
 const TS_IMPORT = /(?:from\s+|import\s*\(\s*)['"]([^'"]+\.ts(?:\?[^'"]*)?)['"]/g;

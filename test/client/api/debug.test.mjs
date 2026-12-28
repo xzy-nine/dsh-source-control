@@ -1,9 +1,10 @@
 /**
  * 客户端调试信息解析：实时帧载荷收窄为 DebugInfo，含子进程时长起点 longestSince。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import { debugInfoOf } from '../../../src/client/api/debug.ts';
+const { debugInfoOf } = await artifactOf("src/client/api/debug");
 
 parallel('调试信息解析', (t) => {
 	t.test('完整载荷收窄且保留 longestSince 与 null 值', () => {

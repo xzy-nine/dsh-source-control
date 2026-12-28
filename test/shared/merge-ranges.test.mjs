@@ -4,9 +4,10 @@
  * 判据取自 VS Code 合并编辑器的 ModifiedBaseRange：两侧差异在基线上相交或相邻即为
  * 同一段，否则各自成段；结果文档是选择表的纯映射。
  */
+import { artifactOf, loadArtifact } from '../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../harness.mjs';
-import { analyzeMerge, diffLines, linesOf, resultLinesOf } from '../../src/shared/merge-ranges.ts';
+const { analyzeMerge, diffLines, linesOf, resultLinesOf } = await artifactOf("src/shared/merge-ranges");
 
 /** 造一份行文本。 */
 const text = (...lines) => lines.join('\n') + '\n';

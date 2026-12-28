@@ -5,10 +5,11 @@
  * 个数等于该块的可见行数；超过运行时上限即抛 `RangeError`，整棵正文树随之失败。
  * 切分因此要保证每块的可见行数不超上限，同时让两侧行号与渲染结果与切分前一致。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { chunkHunks, MAX_HUNK_LINES } = await import('../../../src/client/diff/hunk-chunking.ts');
+const { chunkHunks, MAX_HUNK_LINES } = await loadArtifact("src/client/diff/hunk-chunking");
 
 /** 一块全是新增行的差异。 */
 function addedHunk(count, start = 1) {

@@ -3,11 +3,12 @@
  *
  * 覆盖绝对路径拼接、相对路径按仓库根换算，以及工作树场景下地址不被宿主二次拼接。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	DIFF_TITLE_TEXT, diffFileAddress, gitDiffAddress, gitDiffRequest, gitDiffTitle, parseGitDiffAddress,
-} from '../../../src/client/diff/resource-path.ts';
+} = await artifactOf("src/client/diff/resource-path");
 
 const PREFIX = 'dsh-resource://file/session/';
 
