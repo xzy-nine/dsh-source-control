@@ -88,6 +88,7 @@
     "check:comment-prose": "tsx scripts/verify-comment-prose.ts",
     "check:dependencies": "tsx scripts/verify-dependencies.ts",
     "verify-dependencies": "tsx scripts/verify-dependencies.ts",
+    "verify-test-artifacts": "tsx scripts/verify-test-artifacts.ts",
     "verify-comment-prose": "tsx scripts/verify-comment-prose.ts",
     "verify-duplication": "tsx scripts/verify-duplication.ts",
     "verify-md-wrap": "tsx scripts/verify-md-wrap.ts",
