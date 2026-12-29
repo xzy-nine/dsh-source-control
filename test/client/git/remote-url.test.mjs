@@ -50,20 +50,32 @@ parallel('远程地址解析', (t) => {
 		assert.equal(toHttpsRemoteUrl('git@github.com:owner/repo.git'), 'https://github.com/owner/repo.git');
 		assert.equal(toHttpsRemoteUrl('ssh://git@github.com/owner/repo.git'), 'https://github.com/owner/repo.git');
 		assert.equal(toHttpsRemoteUrl('https://github.com/owner/repo.git'), 'https://github.com/owner/repo.git');
+		assert.equal(toHttpsRemoteUrl('https://git.example.com:8443/team/repo.git'), 'https://git.example.com:8443/team/repo.git');
+		assert.equal(toHttpsRemoteUrl('ssh://git@git.example.com:2222/team/repo.git'), 'https://git.example.com/team/repo.git');
 		assert.equal(toHttpsRemoteUrl('C:\\repos\\demo'), null);
 	});
 
 	t.test('解析结果给出协议、形态、主机与路径', () => {
 		assert.deepEqual(parseRemoteAddress('git@github.com:owner/repo.git'), {
-			protocol: 'ssh', form: 'scp', host: 'github.com', path: 'owner/repo.git',
+			protocol: 'ssh', form: 'scp', host: 'github.com', port: null, path: 'owner/repo.git',
 		});
 		assert.deepEqual(parseRemoteAddress('https://github.com/owner/repo.git'), {
-			protocol: 'https', form: 'url', host: 'github.com', path: 'owner/repo.git',
+			protocol: 'https', form: 'url', host: 'github.com', port: null, path: 'owner/repo.git',
 		});
 		assert.deepEqual(parseRemoteAddress('C:\\repos\\demo'), {
-			protocol: 'file', form: 'path', host: '', path: 'C:\\repos\\demo',
+			protocol: 'file', form: 'path', host: '', port: null, path: 'C:\\repos\\demo',
 		});
 		assert.equal(parseRemoteAddress(''), null);
+	});
+
+	t.test('URL 形态解析显式端口，scp 与本地路径没有端口', () => {
+		assert.deepEqual(parseRemoteAddress('https://git.example.com:8443/team/repo.git'), {
+			protocol: 'https', form: 'url', host: 'git.example.com', port: '8443', path: 'team/repo.git',
+		});
+		assert.deepEqual(parseRemoteAddress('ssh://git@github.com:22/owner/repo.git'), {
+			protocol: 'ssh', form: 'url', host: 'github.com', port: '22', path: 'owner/repo.git',
+		});
+		assert.equal(parseRemoteAddress('git@github.com:owner/repo.git').port, null);
 	});
 
 	t.test('识别 SSH 形态并取主机名', () => {

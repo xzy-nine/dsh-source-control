@@ -22,6 +22,11 @@ const KNOWN_NAMES: Readonly<Record<string, string>> = {
 	'bitbucket.org': 'Bitbucket',
 };
 
+/** 已知托管站的提交页路径段；其余站点用 `commit`。 */
+const KNOWN_COMMIT_PATHS: Readonly<Record<string, string>> = {
+	'bitbucket.org': 'commits',
+};
+
 /** 一个远端对应的托管站提交页信息。 */
 export interface ForgeCommit {
 	/** 托管站名称。 */
@@ -34,6 +39,8 @@ export interface ForgeCommit {
 export interface ForgeTarget {
 	/** 主机名。 */
 	readonly host: string;
+	/** HTTP(S) 远端的显式端口；其余为 null。 */
+	readonly port: string | null;
 	/** 托管站名称。 */
 	readonly name: string;
 	/** `owner/repo` 仓库路径。 */
@@ -60,14 +67,16 @@ function nameOfHost(host: string): string {
  * @returns 托管站主机、名称与 `owner/repo` 路径；不匹配时返回 null。
  */
 export function forgeOf(url: string): ForgeTarget | null {
-	const address = parseRemoteAddress(url) ?? { host: '', path: '' };
-	const host = address.host.toLowerCase();
+	const address = parseRemoteAddress(url);
+	const host = address?.host.toLowerCase() ?? '';
 	if (host === '' || !host.includes('.')) return null;
-	const path = address.path.replace(/\/+$/, '').replace(/\.git$/i, '');
+	const path = (address?.path ?? '').replace(/\/+$/, '').replace(/\.git$/i, '');
 	const parts = path.split('/').filter((part) => part !== '');
 	if (parts.length < 2) return null;
 	const repo = parts.join('/');
-	return { host, name: nameOfHost(host), repo };
+	// 网页地址沿用 HTTP(S) 的显式端口；SSH 与 git:// 的端口只是传输端口。
+	const port = address !== null && (address.protocol === 'http' || address.protocol === 'https') ? address.port : null;
+	return { host, port, name: nameOfHost(host), repo };
 }
 
 /**
@@ -82,9 +91,11 @@ export function forgeCommitOf(remotes: readonly ForgeRemote[], hash: string): Fo
 	for (const remote of ordered) {
 		const found = forgeOf(typeof remote.url === 'string' ? remote.url : '');
 		if (found === null) continue;
+		const port = found.port === null ? '' : `:${found.port}`;
+		const segment = KNOWN_COMMIT_PATHS[found.host] ?? 'commit';
 		return {
 			name: found.name,
-			url: `https://${found.host}/${found.repo}/commit/${hash}`,
+			url: `https://${found.host}${port}/${found.repo}/${segment}/${hash}`,
 		};
 	}
 	return null;

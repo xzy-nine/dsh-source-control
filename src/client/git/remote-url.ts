@@ -18,12 +18,14 @@ export interface RemoteAddress {
 	readonly form: 'url' | 'scp' | 'path';
 	/** 主机名；本地路径为空串。 */
 	readonly host: string;
+	/** URL 形态的显式端口；未给出、scp 与本地路径为 null。 */
+	readonly port: string | null;
 	/** 主机后的路径，不含前导斜杠。 */
 	readonly path: string;
 }
 
 /** URL 形态：`scheme://[user@]host[:port]/path`。 */
-const URL_FORM = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?(\/.*)?$/i;
+const URL_FORM = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]+@)?([^/:]+)(?::(\d+))?(\/.*)?$/i;
 
 /** scp 形态：`[user@]host:path`。 */
 const SCP_FORM = /^(?:[^@/]+@)?([^:/@]+):(.+)$/;
@@ -40,7 +42,7 @@ const WINDOWS_PATH = /^[A-Za-z]:[\\/]/;
 export function parseRemoteAddress(url: string): RemoteAddress | null {
 	const text = url.trim();
 	if (text === '') return null;
-	if (WINDOWS_PATH.test(text)) return { protocol: 'file', form: 'path', host: '', path: text };
+	if (WINDOWS_PATH.test(text)) return { protocol: 'file', form: 'path', host: '', port: null, path: text };
 
 	const byUrl = URL_FORM.exec(text);
 	if (byUrl !== null) {
@@ -50,17 +52,17 @@ export function parseRemoteAddress(url: string): RemoteAddress | null {
 				: scheme === 'http' ? 'http'
 					: scheme === 'git' ? 'git'
 						: 'other';
-		const path = (byUrl.at(3) ?? '').replace(/^\/+/, '');
+		const path = (byUrl.at(4) ?? '').replace(/^\/+/, '');
 		if (protocol === 'other' || path === '') return null;
-		return { protocol, form: 'url', host: byUrl[2], path };
+		return { protocol, form: 'url', host: byUrl[2], port: byUrl.at(3) ?? null, path };
 	}
 	// 带 scheme 但没有主机（如 `file:///path`）不是远程地址。
 	if (text.includes('://')) return null;
 
 	const byScp = SCP_FORM.exec(text);
 	if (byScp !== null) {
-		if (byScp[2].startsWith('\\')) return { protocol: 'file', form: 'path', host: '', path: text };
-		return { protocol: 'ssh', form: 'scp', host: byScp[1], path: byScp[2] };
+		if (byScp[2].startsWith('\\')) return { protocol: 'file', form: 'path', host: '', port: null, path: text };
+		return { protocol: 'ssh', form: 'scp', host: byScp[1], port: null, path: byScp[2] };
 	}
 	return null;
 }
@@ -125,7 +127,11 @@ function sshFormOf(address: RemoteAddress): string {
  * @returns `https://host/path`。
  */
 function httpsFormOf(address: RemoteAddress): string {
-	return `https://${address.host}/${address.path}`;
+	// HTTP(S) 的端口是网页端口；SSH 与 git:// 的端口只是传输端口，不进入网页地址。
+	const port = address.port !== null && (address.protocol === 'http' || address.protocol === 'https')
+		? `:${address.port}`
+		: '';
+	return `https://${address.host}${port}/${address.path}`;
 }
 
 /**

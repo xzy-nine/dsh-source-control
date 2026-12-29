@@ -11,8 +11,8 @@ import { GitGraphIcon } from '../ui/plugin-icon.ts';
 import { RemoteRefIcon, TagRefIcon, TranslateIcon } from '../ui/ref-icons.ts';
 import { interfaceLanguage, showTranslateEntry, translatedTitle } from '../ui/language.ts';
 import { openExternal } from '../ui/context-menu.ts';
-import { forgeCommitOf, forgeRemoteNames, OPEN_ON_FORGE_TEXT } from '../shared/forge.ts';
-import { remoteNameOfBranch } from '../shared/github.ts';
+import { OPEN_ON_FORGE_TEXT } from '../shared/forge.ts';
+import { forgeCommitForBranches } from '../shared/github.ts';
 import { avatarUrlsOf, titleOf, type RefLabel } from './row-model.ts';
 import css from '../css/graph.module.css';
 import { cx } from '../css/cx.ts';
@@ -144,9 +144,7 @@ export function CommitCardBody({
 		locale: interfaceLanguage(), translatedFrom,
 	});
 	const showTranslate = !isUncommitted && (fullTranslated || translating || translatable);
-	const forgeRemotes = forgeRemoteNames(remotes);
-	const onForge = remoteBranches.some((branch) => forgeRemotes.has(remoteNameOfBranch(branch)));
-	const forgeCommit = isUncommitted || !onForge ? null : forgeCommitOf(remotes, commit.hash);
+	const forgeCommit = isUncommitted ? null : forgeCommitForBranches(remotes, remoteBranches, commit.hash);
 	const openOnForgeLabel = forgeCommit === null ? '' : t(OPEN_ON_FORGE_TEXT, { name: forgeCommit.name });
 	return React.createElement(
 		'div',
