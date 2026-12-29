@@ -175,6 +175,8 @@ export interface CommitCacheMaps {
 	readonly statsByHash: ReadonlyMap<string, CommitStats>;
 	/** 提交哈希 -> 完整提交信息；未取到时缺省。 */
 	readonly messageByHash: ReadonlyMap<string, string>;
+	/** 提交哈希 -> 包含该提交的远程分支名；未查询到时缺省。 */
+	readonly containingRemotesByHash: ReadonlyMap<string, readonly string[]>;
 	/** 提交哈希 -> 译文；未翻译过时缺省。 */
 	readonly translatedByHash: ReadonlyMap<string, string>;
 	/** 提交哈希 -> 译文对应的原文；与当前文本相同才可用该译文。 */

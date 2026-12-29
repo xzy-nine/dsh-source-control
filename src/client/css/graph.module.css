@@ -91,7 +91,7 @@
 
 /* compact 卡片默认 244px，提交详情更宽；沿用主题卡片宽度。 */
 
-:global(body) [data-hovercard-bridge] ~ div:has(> .card){width:360px}
+:global(body) [data-hovercard-bridge] ~ div:has(> .card){width:360px;padding:8px 0}
 
 .card{display:flex;flex-direction:column;padding:12px 0;color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.6}
 

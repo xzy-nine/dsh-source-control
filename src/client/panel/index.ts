@@ -254,7 +254,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	/** 翻译服务是否可用：提交框与图形区共用同一判据。 */
 	const translateReady = useTranslateReady(workingTreePath);
 	const {
-		statsByHash, messageByHash, translatedByHash, translatedFromByHash, translatingHash,
+		statsByHash, messageByHash, containingRemotesByHash, translatedByHash, translatedFromByHash, translatingHash,
 		graphTranslated, graphTranslating,
 		hoverCommit, translateCommit, cancelTranslateCommit, translateCommits, cancelTranslateCommits,
 	} = useCommitStats({ workingTreePath, translateReady, onTranslateError: (message: string) => { void showError(message); }, cleanupSeconds: settings.cleanupSeconds });
@@ -1003,6 +1003,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		scrollTo,
 		syncMarkers,
 		statsByHash,
+		containingRemotesByHash,
 		messageByHash,
 		translatedByHash,
 		translatedFromByHash,

@@ -289,6 +289,7 @@ interface CommitRowProps extends CommitTextFields, TranslateCommitCallbacks, Com
 	readonly muteMergeCommits: boolean;
 	readonly stats: CommitStats | null;
 	readonly message: string | null;
+	readonly containingRemotes: readonly string[] | null;
 	readonly onHover?: ((hash: string | null) => void) | undefined;
 	readonly widthAnchorRef?: React.RefObject<HTMLElement | null> | undefined;
 	readonly stickyHead?: boolean | undefined;
@@ -297,7 +298,7 @@ interface CommitRowProps extends CommitTextFields, TranslateCommitCallbacks, Com
 function CommitRowView({
 	commit, row, head, selected, remotes, onSelect, onContextMenu, formatDate, formatDetail, issueLinking,
 	markdown, showAvatars, muteMergeCommits,
-	stats, message, onHover, widthAnchorRef: _widthAnchorRef, stickyHead,
+	stats, message, containingRemotes, onHover, widthAnchorRef: _widthAnchorRef, stickyHead,
 	translation, translatedFrom, translating, translateReady, onTranslateCommit, onCancelTranslateCommit,
 }: CommitRowProps) {
 	// 语言变化时重算行内文案（标题、引用标记、卡片译文按钮）并取消 memo 缓存。
@@ -371,7 +372,7 @@ function CommitRowView({
 		anchor,
 		content: React.createElement(CommitCardBody, {
 			commit, labels, stats, message, formatDate, formatDetail, markdown, showAvatars,
-			remotes, remoteBranches: commit.remotes?.map((remote) => remote.name) ?? [],
+			remotes, remoteBranches: containingRemotes ?? commit.remotes?.map((remote) => remote.name) ?? [],
 			translation, translatedFrom, translating, translateReady,
 			// 行内按哈希自建闭包，父组件因此只传稳定的两个回调。
 			onTranslate: (text) => { onTranslateCommit?.(commit.hash, text); },
@@ -485,6 +486,7 @@ export interface CommitGraphProps extends CommitFormatting, TranslateCommitCallb
 	readonly issueLinking?: unknown;
 	readonly commitStats?: ReadonlyMap<string, CommitStats> | undefined;
 	readonly commitMessages?: ReadonlyMap<string, string> | undefined;
+	readonly containingRemotesByHash?: ReadonlyMap<string, readonly string[]> | undefined;
 	readonly onHoverCommit?: ((hash: string | null) => void) | undefined;
 	readonly renderDetail?: ((args: { commit: Commit; row: LaneRow }) => React.ReactNode) | undefined;
 	readonly localTip: string | null;
@@ -505,7 +507,7 @@ export interface CommitGraphProps extends CommitFormatting, TranslateCommitCallb
 
 function CommitGraphView({
 	commits, head, selectedHash, remotes, onSelect, onLoadMore, moreCommitsAvailable,
-	onContextMenu, formatDate, formatDetail, issueLinking, commitStats, commitMessages, onHoverCommit, renderDetail,
+	onContextMenu, formatDate, formatDetail, issueLinking, commitStats, commitMessages, containingRemotesByHash, onHoverCommit, renderDetail,
 	localTip, remoteTip, baseTip, upstream, scrollTo,
 	markdown, showAvatars, muteMergeCommits, graphColours: _graphColours,
 	translatedMessages, translatedFrom, translatingHash, translateReady, onTranslateCommit, onCancelTranslateCommit,
@@ -599,6 +601,7 @@ function CommitGraphView({
 			muteMergeCommits,
 			stats: commitStats?.get(commit.hash) ?? null,
 			message: commitMessages?.get(commit.hash) ?? null,
+			containingRemotes: containingRemotesByHash?.get(commit.hash) ?? null,
 			translation: translatedMessages?.get(commit.hash) ?? null,
 			translatedFrom: translatedFrom?.get(commit.hash) ?? null,
 			translating: translatingHash === commit.hash,
