@@ -1,6 +1,6 @@
 {
   "name": "dsh-source-control",
-  "version": "3.2.2",
+  "version": "3.3.0",
   "description": "右侧边栏的 Git 源代码管理面板",
   "license": "MIT",
   "author": "xzy-nine",
@@ -23,10 +23,10 @@
     "url": "https://github.com/xzy-nine/dsh-source-control/issues"
   },
   "homepage": "https://github.com/xzy-nine/dsh-source-control#readme",
-    "type": "module",
-    "imports": {
-      "#test-artifacts/*": "./lib/test-artifacts/*"
-    },
+  "type": "module",
+  "imports": {
+    "#test-artifacts/*": "./lib/test-artifacts/*"
+  },
   "packageManager": "pnpm@11.28.5",
   "icon": "./assets/icons/plugin-logo.svg",
   "main": "./lib/src/index.js",
