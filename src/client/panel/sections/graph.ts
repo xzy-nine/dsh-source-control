@@ -34,7 +34,7 @@ export interface GraphSectionProps extends CommitCacheMaps, SectionEmptyFields, 
 	UseCommitStatsResult,
 	'graphTranslated' | 'graphTranslating'
 >, Pick<CommitGraphProps,
-	| 'commits' | 'head' | 'selectedHash' | 'onLoadMore' | 'onContextMenu'
+	| 'commits' | 'head' | 'selectedHash' | 'remotes' | 'onLoadMore' | 'onContextMenu'
 	| 'formatDate' | 'formatDetail' | 'issueLinking'
 > {
 	readonly open: boolean;
@@ -101,7 +101,7 @@ export interface GraphSectionProps extends CommitCacheMaps, SectionEmptyFields, 
  * @returns 分区元素。
  */
 function GraphSectionView({
-	open, height, busy, phase, commitCount, selectedNode, graphScrollRef, commits, head, selectedHash, scrollTo,
+	open, height, busy, phase, commitCount, selectedNode, graphScrollRef, commits, head, selectedHash, remotes, scrollTo,
 	localTip, remoteTip, baseTip, upstream, moreCommitsAvailable, statsByHash, messageByHash, detail, detailCollapsed, settings,
 	onToggleSection, onToggleChange, onOpenDiff, onToggleCommit, onLoadMore, onContextMenu, onHoverCommit,
 	translatedByHash, translatedFromByHash, translatingHash, translateReady, onTranslateCommit, onCancelTranslateCommit,
@@ -184,6 +184,7 @@ function GraphSectionView({
 			commits,
 			head,
 			selectedHash,
+			remotes,
 			localTip,
 			remoteTip,
 			baseTip,

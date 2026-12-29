@@ -344,7 +344,7 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 			open: layout.graphSecOpen, height: layout.graphHeight, busy: busyFlags, phase: state.phase,
 			commitCount: state.commits.length, selectedNode, graphScrollRef,
 			commits: state.commits,
-			head: state.head, selectedHash: state.selectedHash, scrollTo,
+			head: state.head, selectedHash: state.selectedHash, remotes: state.remotes, scrollTo,
 			localTip: syncMarkers.localTip, remoteTip: syncMarkers.remoteTip, baseTip: syncMarkers.baseHash,
 			upstream: state.upstream,
 			moreCommitsAvailable: state.more, statsByHash, messageByHash,

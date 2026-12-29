@@ -11,7 +11,7 @@
 import React from 'react';
 import {
 	HoverCard, IconArchiveOutlineRegular, IconClockOutlineRegular,
-	IconCopyOutlineRegular, IconGoalOutlineRegular, IconUserOutlineRegular,
+	IconCopyOutlineRegular, IconGoalOutlineRegular, IconRightUpOutlineRegular, IconUserOutlineRegular,
 	MarkdownText, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import {
@@ -25,6 +25,7 @@ import { RemoteRefIcon, TagRefIcon, TranslateIcon } from '../ui/ref-icons.ts';
 import { GitGraphIcon } from '../ui/plugin-icon.ts';
 import { interfaceLanguage, showTranslateEntry, translatedTitle } from '../ui/language.ts';
 import { remoteNameOfBranch } from '../shared/github.ts';
+import { forgeCommitOf, forgeRemoteNames } from '../shared/forge.ts';
 import css from '../css/graph.module.css';
 import shared from '../css/shared.module.css';
 import { cx } from '../css/cx.ts';
@@ -35,8 +36,11 @@ import { useGraphWindowing, type ScrollToRowRequest } from './use-graph-windowin
 import { useStuckFolders } from '../shared/use-stuck-folders.ts';
 import { t, useLocaleRevision } from '../i18n.ts';
 import { rowKeyHandler } from '../ui/row-keys.ts';
+import { openExternal } from '../ui/context-menu.ts';
+import { OPEN_ON_FORGE_TEXT } from '../shared/forge.ts';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { collapseMotion } from '../ui/motion.ts';
+import type { ForgeRemote } from '../shared/forge.ts';
 import type { Commit, CommitStats, RefInfo } from '../shared/types.ts';
 
 /** MarkdownText 所需的本地化标签。 */
@@ -226,6 +230,8 @@ const RefChip = React.memo(RefChipView);
  * @param props.commit - 提交。
  * @param props.labels - refLabels 给出的引用标记。
  * @param props.stats - 改动统计 { files, additions, deletions }，未知时为 null。
+ * @param props.remotes - 仓库远端列表，供悬浮卡片给出托管站打开入口。
+ * @param props.remoteBranches - 包含该提交的远程分支名。
  * @param props.formatDate - 日期格式化函数（unixSeconds -> 文本），沿用设置里的格式。
  * @param props.formatDetail - 详细时间格式化函数（unixSeconds -> 日期与时间）。
  * @param props.translation - 该提交的提交信息译文；未翻译过时为 null。
@@ -263,6 +269,8 @@ interface CommitCardProps extends CommitTextFields {
 	readonly commit: Commit;
 	readonly labels: readonly RefLabel[];
 	readonly stats: CommitStats | null;
+	readonly remotes: readonly ForgeRemote[];
+	readonly remoteBranches: readonly string[];
 	readonly markdown: boolean;
 	readonly showAvatars: boolean;
 	readonly message: string | null;
@@ -271,7 +279,7 @@ interface CommitCardProps extends CommitTextFields {
 }
 
 function CommitCard({
-	commit, labels, stats, formatDate, formatDetail, markdown, showAvatars, message,
+	commit, labels, stats, remotes, remoteBranches, formatDate, formatDetail, markdown, showAvatars, message,
 	translation, translatedFrom, translating, translateReady, onTranslate, onCancelTranslate,
 }: CommitCardProps) {
 	const isUncommitted = commit.hash === '*';
@@ -303,6 +311,10 @@ function CommitCard({
 	});
 	// 已翻译或正在翻译时一律保留入口：进行中隐藏会让按钮在点击后消失，取消无处可点。
 	const showTranslate = !isUncommitted && (fullTranslated || translating || translatable);
+	const forgeRemotes = forgeRemoteNames(remotes);
+	const onForge = remoteBranches.some((branch) => forgeRemotes.has(remoteNameOfBranch(branch)));
+	const forgeCommit = isUncommitted || !onForge ? null : forgeCommitOf(remotes, commit.hash);
+	const openOnForgeLabel = forgeCommit === null ? '' : t(OPEN_ON_FORGE_TEXT, { name: forgeCommit.name });
 	return React.createElement(
 		'div',
 		{ className: css.card },
@@ -330,6 +342,13 @@ function CommitCard({
 				},
 			}, React.createElement(TranslateIcon, { inverted: fullTranslated }),
 				fullTranslated ? t("取消翻译") : (translating ? t("翻译中…") : t("翻译"))),
+			forgeCommit !== null && React.createElement('button', {
+				type: 'button',
+				className: css.cardAction,
+				title: openOnForgeLabel,
+				'aria-label': openOnForgeLabel,
+				onClick: () => { openExternal(forgeCommit.url); },
+			}, React.createElement(IconRightUpOutlineRegular, { size: 13, className: css.cardIcon }), openOnForgeLabel),
 		),
 		React.createElement(
 			'div',
@@ -418,7 +437,7 @@ function renderSubject(message: string, issueLinking: unknown): React.ReactNode[
  * @param props.row - 布局。
  * @param props.head - 当前分支。
  * @param props.selected - 是否选中。
- * @param props.isRemote - 是否用远程色标出：云端独有，或本地领先时已同步到云端的部分。
+ * @param props.remotes - 仓库远端列表，供悬浮卡片给出托管站打开入口。
  * @param props.onSelect - 选中回调。
  * @param props.onContextMenu - 右键回调：({ commit, refInfo, event })。
  * @param props.formatDate - 日期格式化函数（unixSeconds -> 文本）。
@@ -431,7 +450,7 @@ function renderSubject(message: string, issueLinking: unknown): React.ReactNode[
  * @param props.widthAnchorRef - 卡片宽度对齐用的图区元素。
  * @returns 行元素。
  */
-interface CommitRowProps extends CommitTextFields, TranslateCommitCallbacks {
+interface CommitRowProps extends CommitTextFields, TranslateCommitCallbacks, CommitGraphRemotes {
 	readonly commit: Commit;
 	readonly row: LaneRow;
 	readonly head: string | null;
@@ -450,7 +469,7 @@ interface CommitRowProps extends CommitTextFields, TranslateCommitCallbacks {
 }
 
 function CommitRowView({
-	commit, row, head, selected, onSelect, onContextMenu, formatDate, formatDetail, issueLinking,
+	commit, row, head, selected, remotes, onSelect, onContextMenu, formatDate, formatDetail, issueLinking,
 	markdown, showAvatars, muteMergeCommits,
 	stats, message, onHover, widthAnchorRef, stickyHead,
 	translation, translatedFrom, translating, translateReady, onTranslateCommit, onCancelTranslateCommit,
@@ -526,6 +545,7 @@ function CommitRowView({
 		anchor,
 		content: React.createElement(CommitCard, {
 			commit, labels, stats, message, formatDate, formatDetail, markdown, showAvatars,
+			remotes, remoteBranches: commit.remotes?.map((remote) => remote.name) ?? [],
 			translation, translatedFrom, translating, translateReady,
 			// 行内按哈希自建闭包，父组件因此只传稳定的两个回调。
 			onTranslate: (text) => { onTranslateCommit?.(commit.hash, text); },
@@ -606,6 +626,7 @@ function refInfoOf(type: string | null, name: string | null): { type: string | n
  * @param props.commits - 提交序列。
  * @param props.head - 当前分支。
  * @param props.selectedHash - 选中的提交。
+ * @param props.remotes - 仓库远端列表，供悬浮卡片给出托管站打开入口。
  * @param props.onSelect - 选中回调；第二参数为是否按住 Ctrl/Cmd（请求对比）。
  * @param props.onLoadMore - 加载更多。
  * @param props.moreCommitsAvailable - 是否还有更多提交。
@@ -619,8 +640,13 @@ function refInfoOf(type: string | null, name: string | null): { type: string | n
  * @param props.renderDetail - 选中行的展开内容：({ commit, row }) => 元素或 null。
  * @returns 提交图元素。
  */
+/** 提交图远端信息：面板按选中仓库的远端列表传入。 */
+interface CommitGraphRemotes {
+	readonly remotes: readonly ForgeRemote[];
+}
+
 /** 提交图属性：面板按已算好的提交、状态与回调组装。 */
-export interface CommitGraphProps extends CommitFormatting, TranslateCommitCallbacks {
+export interface CommitGraphProps extends CommitFormatting, TranslateCommitCallbacks, CommitGraphRemotes {
 	readonly commits: readonly Commit[];
 	readonly head: string | null;
 	readonly selectedHash: string | null;
@@ -650,7 +676,7 @@ export interface CommitGraphProps extends CommitFormatting, TranslateCommitCallb
 }
 
 function CommitGraphView({
-	commits, head, selectedHash, onSelect, onLoadMore, moreCommitsAvailable,
+	commits, head, selectedHash, remotes, onSelect, onLoadMore, moreCommitsAvailable,
 	onContextMenu, formatDate, formatDetail, issueLinking, commitStats, commitMessages, onHoverCommit, renderDetail,
 	localTip, remoteTip, baseTip, upstream, scrollTo,
 	markdown, showAvatars, muteMergeCommits, graphColours: _graphColours,
@@ -733,6 +759,7 @@ function CommitGraphView({
 			row,
 			head,
 			selected: commit.hash === selectedHash,
+			remotes,
 			stickyHead: openDetail !== null,
 			onSelect,
 			onContextMenu,
