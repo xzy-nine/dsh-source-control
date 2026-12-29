@@ -176,7 +176,7 @@
 		}
 	],
 	"commitMenuTexts": {
-		"openOnGitHub": "在 GitHub 上打开",
+		"openOnForge": "在 {name} 上打开",
 		"checkoutDetached": "签出（已分离）",
 		"createBranch": "创建分支…",
 		"createTag": "创建标签…",

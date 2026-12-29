@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { errorText } from '../../../shared/error-text.ts';
-import { loadCommitStatsAndMessage, translateText } from '../../api/index.ts';
+import { branchesContaining, loadCommitStatsAndMessage, translateText } from '../../api/index.ts';
 import { trimOldest } from '../../shared/cache.ts';
 import { useCacheCleanup } from './use-cache-cleanup.ts';
 import { interfaceLanguage, translateCommitMessage } from '../../ui/language.ts';
@@ -109,6 +109,8 @@ export interface UseCommitStatsResult extends CommitCacheMaps {
 	readonly graphTranslating: { done: number; total: number } | null;
 	/** 悬停某行：延时预取统计与完整信息；离开时传 null。 */
 	readonly hoverCommit: (hash: string | null) => void;
+	/** 提交哈希 -> 包含该提交的远程分支名；悬停时按需拉取。 */
+	readonly containingRemotesByHash: ReadonlyMap<string, readonly string[]>;
 	/** 翻译一个提交的提交信息并缓存译文。 */
 	readonly translateCommit: (hash: string, text: string) => void;
 	/** 取消一个提交的翻译：丢弃该提交的译文。 */
@@ -129,6 +131,7 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	// 悬停卡片的改动统计与完整信息：按提交哈希缓存，悬停时按需拉取。
 	const [statsByHash, setStatsByHash] = React.useState<Map<string, CommitStats>>(() => new Map());
 	const [messageByHash, setMessageByHash] = React.useState<Map<string, string>>(() => new Map());
+	const [containingRemotesByHash, setContainingRemotesByHash] = React.useState<Map<string, readonly string[]>>(() => new Map());
 	// 译文与译文对应的原文：后者用于判断当前文本是否就是被翻译的那一份。
 	const [translatedByHash, setTranslatedByHash] = React.useState<Map<string, string>>(() => new Map());
 	const [translatedFromByHash, setTranslatedFromByHash] = React.useState<Map<string, string>>(() => new Map());
@@ -199,6 +202,7 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	React.useEffect(() => {
 		setStatsByHash(new Map());
 		setMessageByHash(new Map());
+		setContainingRemotesByHash(new Map());
 		setTranslatedByHash(new Map());
 		setTranslatedFromByHash(new Map());
 		setTranslatingHash(null);
@@ -215,6 +219,7 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	}, [workingTreePath]);
 
 	useCacheCleanup({ stamps: statsStamps, drop: dropFrom(setStatsByHash), periodSeconds: cleanupSeconds });
+	useCacheCleanup({ stamps: statsStamps, drop: dropFrom(setContainingRemotesByHash), periodSeconds: cleanupSeconds });
 	useCacheCleanup({ stamps: messageStamps, drop: dropFrom(setMessageByHash), periodSeconds: cleanupSeconds });
 	useCacheCleanup({
 		stamps: translationStamps,
@@ -244,6 +249,15 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 		if (statsByHash.has(hash) && messageByHash.has(hash)) return;
 		const controller = new AbortController();
 		statsInFlight.current.set(hash, controller);
+		if (!containingRemotesByHash.has(hash)) {
+			void branchesContaining(workingTreePath, hash).then(({ remote }) => {
+				if (controller.signal.aborted) return;
+				setContainingRemotesByHash((previous) => trimOldest(
+					new Map(previous).set(hash, remote),
+					STATS_CACHE_LIMIT,
+				));
+			}).catch(() => {});
+		}
 		loadCommitStatsAndMessage(workingTreePath, hash, controller.signal).then(({ files, message, truncated }) => {
 			statsInFlight.current.delete(hash);
 			if (controller.signal.aborted) return;
@@ -274,7 +288,7 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 			// 统计失败只影响卡片上的那一行，不提示。
 			statsInFlight.current.delete(hash);
 		});
-	}, [workingTreePath, statsByHash, messageByHash]);
+	}, [workingTreePath, statsByHash, messageByHash, containingRemotesByHash]);
 
 	/**
 	 * 悬停提交行：延时预取统计与完整信息，避免指针扫过时连发请求。
@@ -414,7 +428,7 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	}, []);
 
 	return {
-		statsByHash, messageByHash, translatedByHash, translatedFromByHash, translatingHash,
+		statsByHash, messageByHash, containingRemotesByHash, translatedByHash, translatedFromByHash, translatingHash,
 		graphTranslated, graphTranslating,
 		hoverCommit, translateCommit, cancelTranslateCommit, translateCommits, cancelTranslateCommits,
 	};

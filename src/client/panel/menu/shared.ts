@@ -369,13 +369,15 @@ export function tagTargets(ctx: MenuContext): readonly string[] {
  *
  * 只有一个目标时直接显示该项；多个目标时收进以标签名为子项的二级菜单，`danger`
  * 一并带到子项，危险操作在二级菜单里仍保持危险样式。
+ * 没有目标时不显示该项。
  *
  * @param targets - 目标标签名。
  * @param parentTitle - 多个目标时二级菜单入口的文案。
  * @param build - 由标签名构造菜单项。
- * @returns 菜单项。
+ * @returns 菜单项；无目标时为 null。
  */
-export function tagItem(targets: readonly string[], parentTitle: string, build: (tagName: string) => ContextMenuItem): ContextMenuItem {
+export function tagItem(targets: readonly string[], parentTitle: string, build: (tagName: string) => ContextMenuItem): ContextMenuItem | null {
+	if (targets.length === 0) return null;
 	if (targets.length === 1) return build(targets[0]);
 	return {
 		title: parentTitle,

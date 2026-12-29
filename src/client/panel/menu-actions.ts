@@ -7,6 +7,7 @@
  */
 import source from './menu-actions.json' with { type: 'json' };
 import { t } from '../i18n.ts';
+import { OPEN_ON_FORGE_TEXT } from '../shared/forge.ts';
 
 /** 一项操作的元数据：JSON 条目补齐缺省后的形状。 */
 export interface MenuActionMeta {
@@ -41,7 +42,7 @@ export interface MenuActionMeta {
  * 键与 JSON 的 commitMenuTexts 一致；少一个键会在编译期报错。
  */
 export interface CommitMenuTexts {
-	readonly openOnGitHub: string;
+	readonly openOnForge: string;
 	readonly checkoutDetached: string;
 	readonly createBranch: string;
 	readonly createTag: string;
@@ -71,6 +72,7 @@ export const MENU_ACTIONS: readonly MenuActionMeta[] = source.actions.map((actio
 /** 提交行菜单里与注册表无关的固定文案；读取时按活动语言翻译。 */
 export const COMMIT_MENU: CommitMenuTexts = new Proxy(source.commitMenuTexts, {
 	get(target, key, receiver) {
+		if (key === 'openOnForge') return t(OPEN_ON_FORGE_TEXT);
 		const value = Reflect.get(target, key, receiver) as unknown;
 		return typeof value === 'string' ? t(value) : value;
 	},

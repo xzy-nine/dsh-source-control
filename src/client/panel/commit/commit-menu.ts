@@ -14,7 +14,8 @@ import {
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { openExternal, showContextMenu, type ContextMenuItem } from '../../ui/context-menu.ts';
 import { showSelect, showText } from '../../ui/dialog.ts';
-import { githubCommitUrl, githubRemoteNames, remoteNameOfBranch } from '../../shared/github.ts';
+import { forgeCommitOf, forgeRemoteNames } from '../../shared/forge.ts';
+import { remoteNameOfBranch } from '../../shared/github.ts';
 import { checkoutFailureText, withDescribedFailure } from '../git-messages.ts';
 import { COMMIT_MENU, MENU_ACTIONS } from '../menu-actions.ts';
 import type { Commit } from '../../shared/types.ts';
@@ -112,10 +113,10 @@ function containingOf(deps: GraphMenuDeps, commit: Commit): Promise<Containing> 
  */
 function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 	const { commit, deps, isUncommitted } = ctx;
-	// 只有已同步到 GitHub 远程的提交才有对应网页：本地独有的提交打开会得到 404。
-	const githubRemotes = githubRemoteNames(deps.remotes);
-	const onGithub = ctx.remoteBranches.some((branch) => githubRemotes.has(remoteNameOfBranch(branch)));
-	const githubUrl = isUncommitted || !onGithub ? null : githubCommitUrl(deps.remotes, commit.hash);
+	// 只有已同步到托管站远程的提交才有对应网页：本地独有的提交打开会得到 404。
+	const forgeRemotes = forgeRemoteNames(deps.remotes);
+	const onForge = ctx.remoteBranches.some((branch) => forgeRemotes.has(remoteNameOfBranch(branch)));
+	const forgeCommit = isUncommitted || !onForge ? null : forgeCommitOf(deps.remotes, commit.hash);
 	const byId = (id: string): ContextMenuItem | null => ACTION_BY_ID.get(id)?.build(ctx) ?? null;
 	const push = (items: ContextMenuItem[], item: ContextMenuItem | null): void => { if (item !== null) items.push(item); };
 	/**
@@ -133,9 +134,9 @@ function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 	const tagItems = tagActions();
 
 	const items: ContextMenuItem[] = [];
-	push(items, { title: COMMIT_MENU.openOnGitHub, visible: githubUrl !== null, onClick: () => { openExternal(githubUrl as string); } });
+	push(items, { title: t(COMMIT_MENU.openOnForge, { name: forgeCommit?.name ?? '' }), visible: forgeCommit !== null, onClick: () => { openExternal(forgeCommit?.url as string); } });
 	// 首项隐藏时不留一条悬空的分隔线在菜单顶部。
-	items.push({ type: 'divider', visible: githubUrl !== null });
+	items.push({ type: 'divider', visible: forgeCommit !== null });
 	push(items, byId('checkoutBranch'));
 	push(items, { title: COMMIT_MENU.checkoutDetached, disabled: isUncommitted, onClick: () => { void deps.run('history', () => withDescribedFailure(checkoutFailureText, () => checkoutCommit(ctx.repo, commit.hash))); } });
 	items.push(DIVIDER);

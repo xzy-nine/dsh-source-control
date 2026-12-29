@@ -41,7 +41,7 @@
     "从贮藏创建分支…": "Create branch from stash…",
     "丢弃贮藏…": "Drop stash…",
     "复制选择器": "Copy selector",
-    "在 GitHub 上打开": "Open on GitHub",
+    "在 {name} 上打开": "Open on {name}",
     "签出（已分离）": "Check out (detached)",
     "创建分支…": "Create branch…",
     "创建标签…": "Create tag…",
