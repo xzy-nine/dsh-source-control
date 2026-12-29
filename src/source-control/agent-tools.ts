@@ -86,9 +86,9 @@ function definePathTool(ctx: AgentToolsContext, defineTool: DefineTool, kind: Pa
 	const staging = kind === 'stage';
 	const name = staging ? 'source_control_stage' : 'source_control_unstage';
 	const description = staging
-		? '暂存指定的文件或文件夹路径到 Git 暂存区。paths 为空数组时暂存全部变更。'
-		: '取消暂存指定的文件或文件夹路径。paths 为空数组时取消全部暂存。';
-	const pathRule = staging ? '要暂存的路径（相对仓库根）；空数组表示全部。' : '要取消暂存的路径（相对仓库根）；空数组表示全部。';
+		? '暂存指定路径或文件到 Git 暂存区，paths 为空数组时暂存全部变更。'
+		: '取消暂存指定路径或文件，paths 为空数组时取消全部暂存。';
+	const pathRule = staging ? '要暂存的路径或文件（相对仓库根）；空数组表示全部。' : '要取消暂存的路径或文件（相对仓库根）；空数组表示全部。';
 	const resultKey = staging ? 'staged' : 'unstaged';
 	const verb = staging ? '已暂存' : '已取消暂存';
 	const parameters = {
@@ -150,7 +150,7 @@ export function defineUnstageTool(ctx: AgentToolsContext, defineTool: DefineTool
 export function defineCommitTool(ctx: AgentToolsContext, aiDeps: AiCommitDeps, defineTool: DefineTool): unknown {
 	return defineTool({
 		name: 'source_control_commit',
-		description: '用默认模型为暂存区改动生成提交信息并提交。生成失败或提交信息为空时不提交。',
+ 		description: '暂存区存在改动时，用默认模型生成规范的提交信息并提交。生成失败或提交信息为空时不提交。',
 		parameters: {
 			repo: { type: 'string', description: '仓库路径；省略时使用调用会话的工作目录。' },
 			amend: { type: 'boolean', description: '是否修补上一次提交。' },
