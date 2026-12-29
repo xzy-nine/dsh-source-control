@@ -31,7 +31,7 @@ DSH 插件：在 DSH Web GUI 内置右侧 Sidebar 中以「源代码管理」页
 
 ## 兼容性
 
-需要 DSH `>=0.4.0-alpha.1 <0.4.1-0` 与 `@deepseek-ai/cordis` `>=4.2.2-alpha.3 <5`。版本声明与锁文件解析见[构建与测试](Docs/实现/构建与测试.md#版本声明)。
+需要 DSH `>=0.4.0-alpha.1 <0.4.1-0 || 0.4.1-alpha.1` 与 `@deepseek-ai/cordis` `>=4.2.2-alpha.3 <5`。版本声明与锁文件解析见[构建与测试](Docs/实现/构建与测试.md#版本声明)。
 
 ## 打开入口
 

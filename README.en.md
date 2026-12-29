@@ -31,7 +31,7 @@ Data and network: local Git commands access the current repository; publishing, 
 
 ## Compatibility
 
-Requires DSH `0.4.0-alpha.1` through the `0.4.0` series (`>=0.4.0-alpha.1 <0.4.1-0`) and `@deepseek-ai/cordis` `>=4.2.2-alpha.3 <5`. Full version declarations and lockfile resolution: [构建与测试](Docs/实现/构建与测试.md#版本声明) (Chinese).
+Requires DSH `>=0.4.0-alpha.1 <0.4.1-0 || 0.4.1-alpha.1` and `@deepseek-ai/cordis` `>=4.2.2-alpha.3 <5`. Full version declarations and lockfile resolution: [构建与测试](Docs/实现/构建与测试.md#版本声明) (Chinese).
 
 ## Entry points
 
