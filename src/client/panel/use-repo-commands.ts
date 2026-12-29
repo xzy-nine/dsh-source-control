@@ -22,6 +22,21 @@ import type { BusyFlags, PanelState, RepoNode, Settings } from '../shared/types.
 import type { PanelActionDeps } from './action-deps.ts';
 import type { UserDetails } from './settings/settings-types.ts';
 
+/**
+ * 把导出的仓库配置写成浏览器下载文件。
+ *
+ * @param config - 导出的配置对象。
+ */
+export function saveConfigFile(config: Record<string, unknown>): void {
+	const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+	const url = URL.createObjectURL(blob);
+	const anchor = document.createElement('a');
+	anchor.href = url;
+	anchor.download = 'source-control-config.json';
+	anchor.click();
+	URL.revokeObjectURL(url);
+}
+
 /** 仓库动作的依赖面。 */
 export interface RepoCommandDeps {
 	/** 会话工作区路径；没有工作区时为 undefined。 */
@@ -269,7 +284,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 			if (cloneBusy) return;
 			const form = await showForm({
 				title: t("克隆远程仓库"),
-				message: t("输入远程仓库地址，下一步选择存放位置；克隆在 DSH 终端里执行。"),
+				message: t("输入远程地址并选择存放位置；克隆在 DSH 终端中执行。"),
 				fields: [
 					{ type: 'text', name: 'url', label: t("仓库地址"), placeholder: t("https://github.com/owner/repo.git 或 git@github.com:owner/repo.git") },
 					{ type: 'checkbox', name: 'shallow', label: t("浅克隆（只取最近的历史）"), value: false },
@@ -327,7 +342,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 
 		const account = await withProgress('network', () => ghAccount(path));
 		if (account === null || !account.loggedIn) {
-			await notify(t("未检测到可用的 GitHub 登录，请先运行 gh auth login。"));
+			await notify(t("未检测到 GitHub 登录，请先运行 gh auth login。"));
 			return;
 		}
 		const blocked = account.unavailable.find((item) => item.feature === 'create-pr');
@@ -375,14 +390,7 @@ export function useRepoCommands(deps: RepoCommandDeps): RepoCommands {
 		if (workingTreePath === null) return;
 		try {
 			const config = await exportRepoConfig(workingTreePath);
-			if (config === null) return;
-			const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
-			const url = URL.createObjectURL(blob);
-			const a = document.createElement('a');
-			a.href = url;
-			a.download = 'source-control-config.json';
-			a.click();
-			URL.revokeObjectURL(url);
+			if (config !== null) saveConfigFile(config);
 		} catch (error) {
 			reportCaught(setState, error);
 		}

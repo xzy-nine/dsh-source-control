@@ -4,9 +4,10 @@
  * 判据取自事故：AI 生成完成后不上屏，因为把计数当布尔比较（`=== true`）恒为假，
  * `onScreen` 永远不成立。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeWorkspaceOf, isSessionDisplayed } from '../../../src/client/panel/repo-tree/repo-preload.ts';
+const { activeWorkspaceOf, isSessionDisplayed } = await artifactOf("src/client/panel/repo-tree/repo-preload");
 import { parallel } from '../../harness.mjs';
 
 parallel('会话可见性', (t) => {

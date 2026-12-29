@@ -5,14 +5,16 @@ import { join } from 'node:path';
 import { errorText } from '../../shared/error-text.js';
 import { logDebug } from '../log/logger.js';
 import { nodeId } from '../repo/repo-node.js';
-import { listDirAt, statAt } from '../runtime/host-runtime.js';
+import { listDirAt } from '../runtime/host-runtime.js';
 import { repoLayout } from '../git/repo-facts.js';
+import { fileStampOf } from '../git/worktree-stamp.js';
 import { repoPathsOf } from '../../shared/repo-node.js';
 import {
 	isWorkspaceActive, registeredRepositories, registeredWorkspaces, repositoryOwningPath,
 } from '../repo/repo-watch-registry.js';
 import type { ToolScanOutcome, WatcherState } from './state.js';
 import { dispatch, notifyIfMarked } from './notify.js';
+import { notifyDebugChanged } from '../runtime/debug-events.js';
 
 /** 两次完整扫描的最小间隔（毫秒）。 */
 const FULL_SCAN_INTERVAL_MS = 600_000;
@@ -54,7 +56,9 @@ async function scanWorkspace(state: WatcherState,
 		logDebug('watcher', `扫描工作区失败，跳过该工作区：${root}：${errorText(error)}`);
 		return null;
 	}
+	const reposChanged = previous === undefined || previous.length !== repos.length || previous.some((path, index) => path !== repos[index]);
 	state.workspaceSnapshots.set(key, repos);
+	if (reposChanged) notifyDebugChanged();
 	if (previous === undefined) {
 		const announced = repos.some((path) => repositoryOwningPath(path) !== path);
 		if (announced) dispatch(state.treeListeners, root);
@@ -114,10 +118,8 @@ async function worktreeStampOf(directory: string): Promise<string> {
  * @returns 类型与令牌；不存在时为 `absent`。
  */
 async function stampOf(path: string): Promise<string> {
-	const info = await statAt(path);
-	if (info === undefined) return 'absent';
-	const token = info.version === undefined ? `size:${String(info.size ?? '')}` : JSON.stringify(info.version);
-	return `${info.type}:${token}`;
+	const info = await fileStampOf(path);
+	return info === '' ? 'absent' : info;
 }
 
 /**
@@ -202,7 +204,7 @@ async function scanWorkspaces(state: WatcherState, noCache: boolean): Promise<To
 		if (notifyIfMarked(state, id, repo, startEpoch)) notified = true;
 	}
 	for (const key of [...state.workspaceSnapshots.keys()]) {
-		if (!live.has(key)) state.workspaceSnapshots.delete(key);
+		if (!live.has(key)) { state.workspaceSnapshots.delete(key); notifyDebugChanged(); }
 	}
 	return { changed, notified };
 }

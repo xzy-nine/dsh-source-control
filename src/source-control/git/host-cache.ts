@@ -17,6 +17,7 @@ import type { CommitNode, RepoInfo, WriteSurface } from './git-types.js';
 import { LruMap, TRIM_RATIO } from '../../shared/lru-map.js';
 import { logDebug } from '../log/logger.js';
 import type { DebugCache } from '../../shared/debug-info.js';
+import { notifyDebugChanged } from '../runtime/debug-events.js';
 
 /** 缓存值：提交图窗口。 */
 export interface CachedGraph {
@@ -62,15 +63,24 @@ const REPO_INFO_TTL_MS = 60_000;
  * 工作区快照的存活毫秒数。
  *
  * 只用于合并同一轮刷新的并发读：`status` 的输出随工作区与索引变化，插件之外的写
- * （编辑器、外部命令）不产生写事件，有效期越长越容易读到旧值。
+ * （编辑器、外部命令）不产生写事件，有效期越长越容易读到旧值；超过有效期后由工作区
+ * 指纹判定是否可复用，指纹未变时仍不必重起 `git status`。
  */
 const SNAPSHOT_TTL_MS = 500;
+
+/** 一条带工作区指纹的快照缓存项。 */
+interface StampedSnapshot extends CacheEntry<CachedSnapshot> {
+	readonly stamp: string | null;
+}
 
 /** 各类缓存的容量上限；超出按最久未用淘汰。 */
 const GRAPH_LIMIT = 8;
 const REPO_INFO_LIMIT = 32;
 const SNAPSHOT_LIMIT = 32;
 const HOOKS_PATH_LIMIT = 32;
+
+/** 快照的工作区指纹；指纹为 null 时该项不参与指纹复用。 */
+const snapshotStamps = new LruMap<string, StampedSnapshot>({ limit: SNAPSHOT_LIMIT, ratio: TRIM_RATIO });
 
 /**
  * 提交图窗口缓存里允许保留的提交条数之和。
@@ -92,7 +102,7 @@ const HOOKS_PATH_TTL_MS = 60_000;
 const graphs = new LruMap<string, CacheEntry<CachedGraph>>({ limit: GRAPH_LIMIT, ratio: TRIM_RATIO });
 /** 仓库信息缓存：键为仓库与取数参数。 */
 const repoInfos = new LruMap<string, CacheEntry<RepoInfo>>({ limit: REPO_INFO_LIMIT, ratio: TRIM_RATIO });
-/** 工作区快照缓存：键为仓库。 */
+/** 工作区快照缓存：键为仓库与 HEAD；工作区指纹单独记在 `snapshotStamps`。 */
 const snapshots = new LruMap<string, CacheEntry<CachedSnapshot>>({ limit: SNAPSHOT_LIMIT, ratio: TRIM_RATIO });
 /** 钩子路径缓存：键为仓库。 */
 const hooksPaths = new LruMap<string, CacheEntry<string>>({ limit: HOOKS_PATH_LIMIT, ratio: TRIM_RATIO });
@@ -112,7 +122,9 @@ const oversized = new Set<string>();
  * @returns 无。
  */
 export function noteOversizedRepo(repo: string): void {
+	const before = oversized.size;
 	oversized.add(keyOf(repo));
+	if (oversized.size !== before) notifyDebugChanged();
 }
 
 /**
@@ -182,7 +194,9 @@ function repoInfoKey(repo: string, params: RepoInfoParams): string {
  * @returns 无。
  */
 export function putCached<T>(store: LruMap<string, CacheEntry<T>>, key: string, value: T, ttlMs: number): void {
+	const before = store.size;
 	store.set(key, { value, expiresAt: Date.now() + ttlMs });
+	if (store.size !== before) notifyDebugChanged();
 }
 
 /**
@@ -200,6 +214,7 @@ export function getCached<T>(store: LruMap<string, CacheEntry<T>>, key: string):
 	if (entry === undefined) return undefined;
 	if (Date.now() >= entry.expiresAt) {
 		store.delete(key);
+		notifyDebugChanged();
 		return undefined;
 	}
 	return entry.value;
@@ -338,10 +353,35 @@ function snapshotKey(repo: string, head: string | null): string {
  *
  * @param repo - 仓库路径。
  * @param head - 当前 HEAD；未知时传 null，此时按「与写入时一致」处理。
+ * @param stamp - 当前工作区指纹；给定时即使 TTL 已过，指纹未变仍命中。
  * @returns 快照；未命中或 HEAD 已变时为 undefined。
  */
-export function readSnapshot(repo: string, head: string | null = null): CachedSnapshot | undefined {
-	return getCached(snapshots, snapshotKey(repo, head));
+export function readSnapshot(repo: string, head: string | null = null, stamp: string | null = null): CachedSnapshot | undefined {
+	const key = snapshotKey(repo, head);
+	const stamped = snapshotStamps.get(key);
+	const usableStamp = stamp !== null && stamp !== '';
+	// 外部写入改变元数据指纹时，即使 TTL 未过也重新执行 git status。
+	if (usableStamp && stamped !== undefined && stamped.stamp !== null && stamped.stamp !== stamp) {
+		dropSnapshot(key);
+		return undefined;
+	}
+	const entry = snapshots.get(key);
+	if (entry === undefined) return undefined;
+	const fresh = Date.now() < entry.expiresAt;
+	if (fresh || (usableStamp && stamped?.stamp === stamp)) {
+		// 指纹未变时延长有效期，消除下一次同样判据下的重复执行。
+		if (!fresh) putCached(snapshots, key, entry.value, SNAPSHOT_TTL_MS);
+		return entry.value;
+	}
+	dropSnapshot(key);
+	return undefined;
+}
+
+/** 同时删除一个仓库 HEAD 对应的快照与指纹条目。 */
+function dropSnapshot(key: string): void {
+	snapshots.delete(key);
+	snapshotStamps.delete(key);
+	notifyDebugChanged();
 }
 
 /**
@@ -349,10 +389,20 @@ export function readSnapshot(repo: string, head: string | null = null): CachedSn
  *
  * @param repo - 仓库路径。
  * @param value - 快照。
+ * @param stamp - 写入该快照时的工作区指纹。
  * @returns 无。
  */
-export function writeSnapshot(repo: string, value: CachedSnapshot): void {
-	putCached(snapshots, snapshotKey(repo, value.head), value, SNAPSHOT_TTL_MS);
+export function writeSnapshot(repo: string, value: CachedSnapshot, stamp: string | null = null): void {
+	const key = snapshotKey(repo, value.head);
+	putCached(snapshots, key, value, SNAPSHOT_TTL_MS);
+	snapshotStamps.set(key, { value, stamp, expiresAt: Date.now() + SNAPSHOT_TTL_MS });
+	if (snapshotStamps.size > SNAPSHOT_LIMIT) {
+		// 与主缓存同步淘汰，避免失效后释放出过期条目。
+		for (const cachedKey of [...snapshotStamps.keys()]) {
+			if (snapshotStamps.size <= SNAPSHOT_LIMIT) break;
+			if (!snapshots.has(cachedKey)) snapshotStamps.delete(cachedKey);
+		}
+	}
 }
 
 /**
@@ -386,11 +436,13 @@ export function writeHooksPath(repo: string, value: string): void {
  * @returns 无。
  */
 function dropAffected<T>(store: LruMap<string, CacheEntry<T>>, key: string): void {
+	const before = store.size;
 	for (const entryKey of store.keys()) {
 		const separator = entryKey.indexOf('\0');
 		const cached = separator === -1 ? entryKey : entryKey.slice(0, separator);
 		if (affectedBy(cached, key)) store.delete(entryKey);
 	}
+	if (store.size !== before) notifyDebugChanged();
 }
 
 /**
@@ -421,6 +473,7 @@ function affectedBy(cachedRepo: string, key: string): boolean {
 export function invalidateRepo(repo: string): void {
 	const key = keyOf(repo);
 	dropAffected(snapshots, key);
+	dropAffected(snapshotStamps, key);
 	dropAffected(repoInfos, key);
 	dropAffected(graphs, key);
 	dropAffected(hooksPaths, key);
@@ -455,9 +508,11 @@ export function clearHostCache(): void {
 	graphs.clear();
 	repoInfos.clear();
 	snapshots.clear();
+	snapshotStamps.clear();
 	hooksPaths.clear();
 	commonDirByRepo.clear();
 	oversized.clear();
+	notifyDebugChanged();
 }
 
 /**
@@ -518,7 +573,21 @@ function forEachSiblingWorktree(repo: string, visit: (key: string) => void): voi
  * @returns 无。
  */
 function invalidateSnapshotsOnWrite(repo: string): void {
-	forEachSiblingWorktree(repo, (sibling) => { dropAffected(snapshots, sibling); });
+	forEachSiblingWorktree(repo, (sibling) => {
+		dropAffected(snapshots, sibling);
+		dropAffected(snapshotStamps, sibling);
+	});
+}
+
+/**
+ * 作废工作区指纹：工具写入意图发生在落盘之前，落盘后指纹可能尚未变化，
+ * 因此先丢掉指纹判据，让下一轮读取重新执行 `git status`。
+ *
+ * @param repo - 发生写入的仓库路径。
+ * @returns 无。
+ */
+export function invalidateSnapshotStamps(repo: string): void {
+	forEachSiblingWorktree(repo, (sibling) => { dropAffected(snapshotStamps, sibling); });
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * AI 提交请求的组装：被合并入的提交、二进制清单与 diff 三段的拼接与丢弃说明。
+ * AI 提交请求的组装：被合并入的提交、变更子模块的新提交、二进制清单与 diff 四段的拼接与丢弃说明。
  *
  * 纯函数，不读 git、不碰文件系统。
  */
@@ -26,9 +26,10 @@ export function droppedNotice(dropped: readonly DroppedFile[]): string {
 }
 
 /**
- * 组装用户请求：被合并入的提交在前，其次是二进制文件清单，最后是 diff。
+ * 组装用户请求：被合并入的提交在前，其次是变更子模块的新提交、二进制文件清单，最后是 diff。
  *
  * 合并提交先给被合并入的历史信息，diff 只作细节补充；二进制文件只给文件名，内容不进提示词。
+ * 变更子模块只给新哈希的提交信息，新增与删除的子模块没有这一段。
  *
  * @param collected - 差异收集结果。
  * @param amend - 是否修补上一次提交。
@@ -39,6 +40,10 @@ export function buildCommitRequest(collected: CollectedDiff, amend: boolean): st
 	if (collected.merged.length > 0) {
 		const commits = collected.merged.map((commit) => `${commit.hash} ${commit.body}`).join('\n\n');
 		sections.push(fillPrompt(AI_COMMIT_PROMPTS.merged, { commits }));
+	}
+	if (collected.submodules.length > 0) {
+		const updates = collected.submodules.map((submodule) => `${submodule.path} ${submodule.hash}\n${submodule.body}`).join('\n\n');
+		sections.push(fillPrompt(AI_COMMIT_PROMPTS.submodules, { submodules: updates }));
 	}
 	if (collected.binary.length > 0) {
 		sections.push(fillPrompt(AI_COMMIT_PROMPTS.binary, { paths: collected.binary.join('\n') }));

@@ -7,11 +7,12 @@
  * - 重新扫描时清掉保存的记录，children 必须变空（已删除的工作树不得残留）；
  * - 持久化选中的工作树/子模块在浅层树里找不到时记下待认领，补齐后认领回原节点。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	attachChildren, claimPendingSelection, dedupeNodes, findNode, flattenVisible, ancestryOf, planSelection, selectInitial,
-} from '../../../src/client/panel/repo-tree/repo-tree.ts';
+} = await artifactOf("src/client/panel/repo-tree/repo-tree");
 
 /** 造一个仓库节点。 */
 function repo(id, children = []) {

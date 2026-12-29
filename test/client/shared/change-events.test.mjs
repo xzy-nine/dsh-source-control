@@ -1,15 +1,16 @@
 /**
  * 刷新节拍判据的测试：冷却、抓取间隔与退避、缓存清理周期、兜底轮询的收敛与稳定判定。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	AUTO_FETCH_BACKOFF_MAX_SECONDS, AUTO_FETCH_PERIOD_SECONDS_MAX,
 	AUTO_REFRESH_COOLDOWN_MS, CLEANUP_INTERVAL_MS, FALLBACK_POLL_INTERVAL_MS,
 	FALLBACK_POLL_SECONDS_MAX, FALLBACK_POLL_SECONDS_MIN,
 	autoFetchPeriodMs, clampSeconds, fallbackPollMs, isAutoRefreshDue, isCacheExpired,
 	nextAutoFetchPeriodMs, shouldFallbackRefresh, stableObservationsRequired,
-} from '../../../src/client/shared/change-events.ts';
+} = await artifactOf("src/client/shared/change-events");
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */
 parallel('刷新节拍判据', (t) => {

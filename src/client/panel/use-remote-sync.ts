@@ -202,7 +202,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		};
 		const unavailableNote = account !== null && account.loggedIn
 			? account.unavailable.find((item) => item.feature === 'create-repo')?.message ?? ''
-			: t("未检测到可用的 GitHub 登录，请先运行 gh auth login。");
+			: t("未检测到 GitHub 登录，请先运行 gh auth login。");
 
 		const pages: [FormPage, ...FormPage[]] = ghReady
 			? [
@@ -272,7 +272,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		if (form.protocol === 'ssh') {
 			const sshUrl = toSshRemoteUrl(url);
 			if (sshUrl === null) {
-				await showMessage({ title: t("无法转换"), message: t("该地址不是 HTTP(S) 或 SSH 形态的远程地址，无法按 SSH 发布。") });
+				await showMessage({ title: t("无法转换"), message: t("该地址不是 HTTP(S) 或 SSH 远程地址，无法按 SSH 发布。") });
 				return null;
 			}
 			const host = remoteHostOf(url);
@@ -443,7 +443,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		overwriteAction(
 			({ sync, parts, branch }) => ({
 				title: t("用本地覆盖远程"),
-				message: t(`把本地 {__p0__} 强制推送到 {__p1__}/{__p2__}：远程分支上独有的 {__p3__} 个提交会被丢弃，推送后无法恢复。`, { __p0__: branch, __p1__: parts.remote, __p2__: parts.branch, __p3__: String(sync.behind) }),
+				message: t(`强制推送 {__p0__} 到 {__p1__}/{__p2__}：远程独有的 {__p3__} 个提交会被丢弃，无法恢复。`, { __p0__: branch, __p1__: parts.remote, __p2__: parts.branch, __p3__: String(sync.behind) }),
 				checkboxLabel: t("我确认用本地分支覆盖远程分支"),
 				confirmLabel: t("覆盖远程"), danger: true,
 			}),
@@ -458,7 +458,7 @@ export function useRemoteSync(deps: RemoteSyncDeps): RemoteSync {
 		overwriteAction(
 			({ sync, branch }) => ({
 				title: t("用远程覆盖本地"),
-				message: t(`把本地 {__p0__} 重置到 {__p1__}：本地独有的 {__p2__} 个提交与已跟踪文件的未提交改动都会被丢弃（未跟踪文件保留），重置后无法恢复。`, { __p0__: branch, __p1__: String(sync.upstream), __p2__: String(sync.ahead) }),
+				message: t(`将 {__p0__} 重置到 {__p1__}：丢弃 {__p2__} 个仅本地提交与已跟踪文件的未提交改动（保留未跟踪文件），无法恢复。`, { __p0__: branch, __p1__: String(sync.upstream), __p2__: String(sync.ahead) }),
 				checkboxLabel: t("我确认用远程分支覆盖本地分支"),
 				confirmLabel: t("覆盖本地"), danger: true,
 			}),

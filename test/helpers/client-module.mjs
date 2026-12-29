@@ -39,6 +39,8 @@ export async function platformModules() {
 		FoldToggle: Stub,
 		CodeToolbar: Stub,
 		Checkbox: Stub,
+		SegmentedTabs: (props) => React.createElement('div', { role: 'tablist' },
+			(props.items ?? []).map((item) => React.createElement('button', { key: item.value, role: 'tab', type: 'button' }, item.label))),
 		useCodeHighlighter: () => () => undefined,
 		languageForPath: () => undefined,
 		relativeTime: () => '',

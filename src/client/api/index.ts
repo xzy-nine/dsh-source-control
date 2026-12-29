@@ -45,5 +45,5 @@ export { matchesRepository, subscribeRepositoryWrites } from './repo-events.ts';
 export {
 	loadFeedbackInfo, submitFeedback, type FeedbackInfo, type FeedbackType, type LogFileInfo,
 } from './feedback.ts';
-export { loadDebugInfo } from './debug.ts';
+export { loadDebugInfo, subscribeDebugInfo, type DebugInfoHandlers } from './debug.ts';
 export { installClientLog, logClient } from './log.ts';

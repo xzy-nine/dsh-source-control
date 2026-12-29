@@ -4,8 +4,9 @@
  * 断言取 `DISCARD_TEXT` 的模板：被守护的是「哪类结局要提示」「归失败面还是结局说明」与
  * 「提示里带上了子模块路径」，不是提示措辞。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { DISCARD_TEXT, discardNoticeOf } from '../../../src/client/panel/changes/discard-notice.ts';
+const { DISCARD_TEXT, discardNoticeOf } = await artifactOf("src/client/panel/changes/discard-notice");
 import { parallel } from '../../harness.mjs';
 
 /** 造一份丢弃结局。 */

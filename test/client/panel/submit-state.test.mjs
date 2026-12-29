@@ -3,11 +3,12 @@
  *
  * 被测模块无 React 依赖，直接从 `src/` 导入。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	commitButtonDisabledOf, canSubmitOf, divergedOf, primaryActionOf,
-} from '../../../src/client/panel/commit/submit-state.ts';
+} = await artifactOf("src/client/panel/commit/submit-state");
 
 /** 主按钮判据的缺省输入：干净工作区、无领先落后、已发布、未修补、无合并。 */
 const PRIMARY_BASE = {

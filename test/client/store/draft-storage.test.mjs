@@ -1,11 +1,12 @@
 /**
  * 提交信息草稿宿主持久化的测试：按仓库挂起的写入、立即刷写，以及浏览器遗留键迁移。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+const {
 	clearDraftSave, draftKeyOf, flushDraftSave, migrateLegacyDrafts, registerStorageFailureReporter, scheduleDraftSave,
-} from '../../../src/client/store/storage.ts';
+} = await artifactOf("src/client/store/storage");
 import { installLegacyClientConnection as installClientConnection } from '../../client-remote.mjs';
 
 /** 最小浏览器存储桩：Map 实现 Storage 的读、写、删、枚举。 */

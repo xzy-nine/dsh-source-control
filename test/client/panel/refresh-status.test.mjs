@@ -3,12 +3,13 @@
  *
  * 纯函数层，无 React 依赖。面板状态只构造本模块用到的字段。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	backgroundFlagsOf, beginBackground, endBackground, refreshNoticeOf, refreshNoticeSince, refreshTextOf,
 	REFRESH_TEXT,
-} from '../../../src/client/panel/graph/refresh-status.ts';
+} = await artifactOf("src/client/panel/graph/refresh-status");
 
 /**
  * 按文案表拼出期望值。

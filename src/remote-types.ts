@@ -1,4 +1,5 @@
 /** 源代码管理 Remote 方法与 wire 载荷共用的公开类型。 */
+import type { DebugInfo } from './shared/debug-info.js';
 
 /** 可跨 wire 传输的 JSON 值。 */
 export type SourceControlJsonValue = null | boolean | number | string | SourceControlJsonValue[] | SourceControlJsonObject;
@@ -608,6 +609,9 @@ export interface DebugInfoRequest {
 	/** 仓库根路径。 */
 	readonly repo: string;
 }
+
+/** 调试信息实时流帧：连上先推当前快照，此后每次变化推一帧完整快照。 */
+export type DebugInfoFrame = { readonly type: 'info'; readonly info: DebugInfo };
 
 /** `debugInfo` 命令结果。 */
 export interface DebugInfoResult {
@@ -2180,10 +2184,6 @@ export interface WriteWorkspaceResult {
 export interface AiCommitGenerateRequest {
 	/** 仓库根路径。 */
 	readonly repo: string;
-	/** 模型供应方 id；空串时使用会话默认模型。 */
-	readonly provider: string;
-	/** 模型 id；空串时使用会话默认模型。 */
-	readonly model: string;
 	/** 是否修补上一次提交。 */
 	readonly amend: boolean;
 	/** 附加规则。 */
@@ -2208,6 +2208,8 @@ export interface AiCommitStats {
 	readonly cacheReadTokens: number;
 	/** 缓存写入 token 数。 */
 	readonly cacheWriteTokens: number;
+	/** 生成请求实际使用的 `provider/model`。 */
+	readonly model: string;
 }
 
 /** AI 提交信息流的一个事件。 */

@@ -22,21 +22,28 @@ export type Limiter = (<T>(task: () => Promise<T>) => Promise<T>) & { readonly s
  * 抢同一个空位。
  *
  * @param max - 并发上限；小于 1 时按 1 处理。
+ * @param onChange - 占用或排队变化时的回调；省略时不通知。
  * @returns 以限流方式执行任务的函数。
  */
-export function createLimiter(max: number): Limiter {
+export function createLimiter(max: number, onChange?: () => void): Limiter {
 	const limit = Math.max(1, Math.floor(max));
 	const waiting: Array<() => void> = [];
 	let running = 0;
 	/** 归还一个额度：有等待方时直接转交。 */
 	const release = (): void => {
 		const resume = waiting.shift();
-		if (resume !== undefined) { resume(); return; }
+		if (resume !== undefined) { resume(); onChange?.(); return; }
 		running -= 1;
+		onChange?.();
 	};
 	const limiter = async <T>(task: () => Promise<T>): Promise<T> => {
-		if (running >= limit) await new Promise<void>((resolve) => { waiting.push(resolve); });
-		else running += 1;
+		if (running >= limit) {
+			await new Promise<void>((resolve) => { waiting.push(resolve); });
+			onChange?.();
+		} else {
+			running += 1;
+			onChange?.();
+		}
 		try {
 			return await task();
 		} finally {

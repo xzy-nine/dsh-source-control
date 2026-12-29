@@ -5,12 +5,13 @@
  * 上下文行。位置与高度都从渲染结果量出——并排布局把删除行与新增行配成同一行、自动换行
  * 又把一行撑成多行，按行数推算会错位。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { JSDOM } = await import('jsdom');
-const { hunkActionTitle, hunkLineText, hunkSlots, markHunkRows, sameSlots, scrollToHunk } = await import('../../../src/client/diff/hunk-lane.ts');
-const { setShownSide, titleScopeOf } = await import('../../../src/client/diff/shown-side.ts');
+const { hunkActionTitle, hunkLineText, hunkSlots, markHunkRows, sameSlots, scrollToHunk } = await loadArtifact("src/client/diff/hunk-lane");
+const { setShownSide, titleScopeOf } = await loadArtifact("src/client/diff/shown-side");
 
 /** 造一个正文容器：每行带两侧行号，行高固定 22。 */
 function buildBody(document, numbers) {

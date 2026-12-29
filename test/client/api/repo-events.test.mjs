@@ -1,8 +1,9 @@
 /**
  * 仓库变更事件流：帧解析、分帧与重连退避，以及事件与当前仓库的匹配。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { matchesRepository, parseRepositoryEventFrame, parseRepositoryTreeFrame, parseRepositoryWriteFrame, reconnectDelayMs, splitFrames } from '../../../src/client/api/repo-events.ts';
+const { matchesRepository, parseRepositoryEventFrame, parseRepositoryTreeFrame, parseRepositoryWriteFrame, reconnectDelayMs, splitFrames } = await artifactOf("src/client/api/repo-events");
 import { parallel } from '../../harness.mjs';
 
 

@@ -2,8 +2,8 @@
  * 宿主缓存契约：提交图窗口键含 HEAD、命中即最近使用、按仓库失效的范围、快照的 HEAD 守卫。
  */
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { importHostModule } from '../../lib-import.mjs';
-import { parallel } from '../../harness.mjs';
 
 const cache = await importHostModule('source-control/git/host-cache.js');
 
@@ -40,8 +40,8 @@ function snapshotValue(head) {
 }
 
 
-/** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */
-parallel('宿主缓存', (t) => {
+/** 用例共享进程级缓存与固定 TTL 定时器，串行执行以保证指纹与过期判据稳定。 */
+test('宿主缓存', { concurrency: false }, (t) => {
 	t.test('graphKey：HEAD 参与键，HEAD 变化后同一组参数不再命中', () => {
 		const before = cache.graphKey('/repo/a', graphParams({ head: 'aaa' }));
 		const after = cache.graphKey('/repo/a', graphParams({ head: 'bbb' }));
@@ -223,6 +223,24 @@ parallel('宿主缓存', (t) => {
 		assert.equal(cache.readSnapshot('/repo/linked', 'aaa'), undefined, '写入路径自身应失效');
 		assert.equal(cache.readSnapshot('/repo/main', 'aaa'), undefined, '同一公共目录的主工作树应失效');
 		assert.notEqual(cache.readSnapshot('/repo/other', 'aaa'), undefined, '其它仓库不受影响');
+		cache.clearHostCache();
+	});
+
+	t.test('工作区指纹：指纹未变时复用过期快照，指纹变化后失效', async () => {
+		cache.clearHostCache();
+		cache.writeSnapshot('/repo/a', snapshotValue('aaa'), 'stamp-1');
+		await new Promise((resolve) => setTimeout(resolve, 510));
+		assert.equal(cache.readSnapshot('/repo/a', 'aaa', 'stamp-1')?.head, 'aaa', '指纹未变可复用');
+		assert.equal(cache.readSnapshot('/repo/a', 'aaa', 'stamp-2'), undefined, '指纹变化应重新取数');
+		cache.clearHostCache();
+	});
+
+	t.test('工作区指纹：写入意图作废后即使指纹未变也重新取数', async () => {
+		cache.clearHostCache();
+		cache.writeSnapshot('/repo/a', snapshotValue('aaa'), 'stamp-1');
+		cache.invalidateSnapshotStamps('/repo/a');
+		await new Promise((resolve) => setTimeout(resolve, 510));
+		assert.equal(cache.readSnapshot('/repo/a', 'aaa', 'stamp-1'), undefined, '指纹作废后不复用');
 		cache.clearHostCache();
 	});
 });

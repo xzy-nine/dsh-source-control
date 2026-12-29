@@ -202,7 +202,7 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 		if (!landed) {
 			// 有结果却上不了屏时记一条：日志里要能看出是哪一条不成立。
 			if (generation.text !== '' && !generation.busy) {
-				logClient('D', 'ai', t(`生成结果暂存，等待上屏：仓库 {__p0__}，会话显示={__p1__}，草稿就绪={__p2__}`, { __p0__: active, __p1__: String(onScreen), __p2__: String(draftReadDone) }));
+				logClient('D', 'ai', `生成结果暂存，等待上屏：仓库 ${active}，会话显示=${String(onScreen)}，草稿就绪=${String(draftReadDone)}`);
 			}
 			return;
 		}
@@ -210,7 +210,7 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 		if (text === null) return;
 		setMessage(text);
 		setTranslatedFrom(null);
-		logClient('I', 'ai', t(`生成结果已写入提交框：仓库 {__p0__}`, { __p0__: active }));
+		logClient('I', 'ai', `生成结果已写入提交框：仓库 ${active}`);
 	}, [workingTreePath, onScreen, draftReadDone, draftPath, generation.busy, generation.text]);
 
 	/*
@@ -327,7 +327,7 @@ export function useCommitComposer(deps: CommitComposerDeps): CommitComposer {
 		beginGeneration(repo);
 		setTranslatedFrom(null);
 		// 勾选「修补上一次提交」时，让宿主把上一提交的改动一并纳入 diff。
-		void generateCommitMessage(repo, settings.aiCommitProvider, settings.aiCommitModel, settings.aiCommitRules, {
+		void generateCommitMessage(repo, settings.aiCommitRules, {
 			onChunk: (text) => { appendGeneration(repo, text); },
 			onWarning: (text) => { warnGeneration(repo, text); },
 			onError: (text) => { warnGeneration(repo, text); },

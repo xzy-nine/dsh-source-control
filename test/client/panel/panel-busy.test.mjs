@@ -1,8 +1,9 @@
 /**
  * 忙碌状态分级：按仓库与影响面记录，互不阻塞。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-import { addBusy, anyBusy, busyFlagsOf, cancellableEntriesOf, isReadBlocked, isRepoBusy, removeBusy, setBusyLabel } from '../../../src/client/panel/busy.ts';
+const { addBusy, anyBusy, busyFlagsOf, cancellableEntriesOf, isReadBlocked, isRepoBusy, removeBusy, setBusyLabel } = await artifactOf("src/client/panel/busy");
 import { parallel } from '../../harness.mjs';
 
 

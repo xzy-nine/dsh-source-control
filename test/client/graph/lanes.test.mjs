@@ -4,14 +4,15 @@
  * 重点覆盖「贯穿线」——一条泳道在等待下游提交期间，每一行都必须有连线，
  * 否则分支线会在行与行之间断开。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	laneCentre, laneColour, laneSpanWidth, layoutCommits, nodeOuterRadius, segmentGeometry,
 	LANE_COLOURS, LANE_WIDTH, ROW_HEIGHT, ROW_OVERLAP, S_CURVE_RADIUS,
-} from '../../../src/client/graph/lanes.ts';
+} = await artifactOf("src/client/graph/lanes");
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 

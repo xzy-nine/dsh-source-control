@@ -1,7 +1,8 @@
 
+import { artifactOf, loadArtifact } from '../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scanSource, extractCommentBlocks, newViolations, markerReason, PROSE_RULES, MARKER_WITHOUT_REASON } from '../../scripts/comment-prose.ts';
+const { scanSource, extractCommentBlocks, newViolations, markerReason, PROSE_RULES, MARKER_WITHOUT_REASON } = await artifactOf("scripts/comment-prose");
 
 const TICK = String.fromCharCode(96);
 

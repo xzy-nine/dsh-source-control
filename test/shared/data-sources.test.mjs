@@ -60,14 +60,18 @@ parallel('JSON 数据源形状', (t) => {
 		}
 	});
 
-	t.test('AI 提交提示词四段齐全且占位符可用', () => {
+	t.test('AI 提交提示词各段齐全且占位符可用', () => {
 		const prompts = readJson('src', 'source-control', 'ai', 'ai-commit-prompts.json');
-		for (const key of ['system', 'language', 'request', 'requestAmend']) {
+		for (const key of ['system', 'language', 'merged', 'submodules', 'binary', 'request', 'requestAmend']) {
 			assert.ok(typeof prompts[key] === 'string' && prompts[key].trim() !== '', `提示词 ${key} 应为非空字符串`);
 		}
-		assert.ok(prompts.language.includes('{language}'), '语言指令应含 {language} 占位符，否则代入无处可落');
-		assert.ok(prompts.request.includes('{diff}'), '普通请求模板应含 {diff} 占位符');
-		assert.ok(prompts.requestAmend.includes('{diff}'), '修补提交的请求模板应含 {diff} 占位符');
+		const placeholders = {
+			language: '{language}', merged: '{commits}', submodules: '{submodules}',
+			binary: '{paths}', request: '{diff}', requestAmend: '{diff}',
+		};
+		for (const [key, placeholder] of Object.entries(placeholders)) {
+			assert.ok(prompts[key].includes(placeholder), `提示词 ${key} 应含 ${placeholder} 占位符，否则代入无处可落`);
+		}
 		// 语言为（含）时点与不指定时分别成立：不指定语言不追加。
 		assert.ok(!prompts.system.includes('{'), '系统提示词不应含占位符');
 	});

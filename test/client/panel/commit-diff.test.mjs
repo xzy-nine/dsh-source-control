@@ -3,12 +3,13 @@
  *
  * 覆盖刷新短路所依赖的判据：哪些字段变化必须判不等，哪些展示字段变化不影响判等。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	commitsEqual, commitsListEqual, entriesEqual, mergeCommits, mergeEntries,
 	remotesListEqual, uncommittedParentOf, withUncommittedCount,
-} from '../../../src/client/panel/graph/commit-diff.ts';
+} = await artifactOf("src/client/panel/graph/commit-diff");
 
 /** 构造一条带全部比对字段的提交。 */
 const commit = (overrides = {}) => ({

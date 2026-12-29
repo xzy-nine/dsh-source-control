@@ -1,13 +1,14 @@
 /**
  * 事件驱动刷新调度器：运行期间收到的对账请求在冷却后补跑一次。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const { createRefreshScheduler } = await import(pathToFileURL(join(root, 'src', 'client', 'panel', 'graph', 'refresh-scheduler.ts')).href);
+const { createRefreshScheduler } = await artifactOf('src/client/panel/graph/refresh-scheduler');
 
 test('刷新运行期间收到 scheduleRefresh 时在当前刷新结束后补跑一次', async () => {
 	const originalNow = Date.now;

@@ -4,9 +4,10 @@
  * 判据取自界面行为：一次刷新里提交图与工作区快照并行发出，快照通常先回。共用一个阶段会让
  * 更改区陪着提交图一起显示占位 —— 提交图被慢操作挡住时，已经取到的变更列表也画不出来。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeSnapshot } from '../../../src/client/panel/graph/graph-state.ts';
+const { mergeSnapshot } = await artifactOf("src/client/panel/graph/graph-state");
 import { parallel } from '../../harness.mjs';
 
 /** 一个最小可用的面板状态。 */

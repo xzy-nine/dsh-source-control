@@ -4,6 +4,7 @@
  * 按钮按 fixed 定位，滚动视口与文件段的裁切都碰不到它；但位置要自己算，
  * 因此这里用假的行矩形覆盖「期望侧放得下」「放不下要翻」「两侧都紧张」三种情形。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
@@ -15,7 +16,7 @@ const root = join(here, '..', '..', '..');
 const { JSDOM } = await import('jsdom');
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 
-const placement = await import(pathToFileURL(join(root, 'src', 'client', 'diff', 'action-placement.ts')).href);
+const placement = await loadArtifact('src/client/diff/action-placement');
 
 /**
  * 造一个外层与若干行，按给定的纵向位置摆放。

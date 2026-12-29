@@ -4,12 +4,13 @@
  * 约定：命令级失败（载荷的 `error`、`errors`）与传输层故障一律抛出 {@link ApiError}；
  * 命令域封装只处理成功值，不再有「返回错误文本」的形态。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+const {
 	discoverRepositories, enrichRepositories,
-} from '../../../src/client/api/index.ts';
-import { ApiError, callApi } from '../../../src/client/api/http.ts';
+} = await artifactOf("src/client/api/index");
+const { ApiError, callApi } = await artifactOf("src/client/api/http");
 import { installLegacyClientConnection as installClientConnection } from '../../client-remote.mjs';
 
 /* 本文件的用例必须串行执行：用例逐个安装 connection 替身，进程级单例无法并发共享 */

@@ -5,9 +5,23 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
+import { createCoalesceTimer } from '../shared/coalesce-timer.js';
 import type { AiCommitDeps } from './ai/ai-deps.js';
-import { collectAiModels, generateAiCommit, handleApi } from './routes.js';
+import { collectAiModels, debugSnapshot, generateAiCommit, handleApi, onDebugChanged } from './routes.js';
 import type * as RemoteTypes from '../remote-types.js';
+
+/** 读取取消信号的状态；包一层避免类型检查把循环内的值收窄为初始 false。 */
+function aborted(signal: AbortSignal): boolean {
+	return signal.aborted;
+}
+
+/** 调试快照合并窗口（毫秒）：突发计数变化只推最新一份快照。 */
+const DEBUG_COALESCE_MS = 250;
+
+/** 把调试快照转成可跨 wire 传输的纯 JSON 值。 */
+function debugFrame(): RemoteTypes.DebugInfoFrame {
+	return { type: 'info', info: debugSnapshot() };
+}
 
 declare module '@deepseek-ai/cordis' {
 	interface Context {
@@ -41,8 +55,8 @@ export class SourceControlRemote extends TypertRemoteService {
 	 */
 	private async runCommand<T>(command: string, request: object, signal: AbortSignal): Promise<T> {
 		signal.throwIfAborted();
-		const payload = await handleApi(command, request, signal, this.aiDeps);
-		return JSON.parse(JSON.stringify(payload)) as T;
+		// 返回结果已是纯 JSON 载荷，由 Gateway 负责 wire 校验与序列化。
+		return await handleApi(command, request, signal, this.aiDeps) as T;
 	}
 
 	@Remote('abortOperation')
@@ -523,5 +537,49 @@ export class SourceControlRemote extends TypertRemoteService {
 	@Remote({ mode: 'stream' })
 	async *commit(request: RemoteTypes.AiCommitGenerateRequest, signal: AbortSignal): AsyncIterable<RemoteTypes.AiCommitFrame> {
 		yield* generateAiCommit(request, this.aiDeps, signal);
+	}
+	/**
+	 * 调试信息实时流：连上先推当前快照，此后宿主运行态计数变化时推一帧完整快照。
+	 * @param _request - 免仓库调试信息请求。
+	 * @param signal - 取消信号。
+	 * @returns 调试信息快照帧。
+	 */
+	@Remote({ mode: 'stream' })
+	async *watchDebug(_request: RemoteTypes.DebugInfoRequest, signal: AbortSignal): AsyncIterable<RemoteTypes.DebugInfoFrame> {
+		/** 待冲刷的快照；连接建立时先推当前快照。 */
+		let pending: RemoteTypes.DebugInfoFrame | null = debugFrame();
+		let wake: (() => void) | undefined;
+		const timer = createCoalesceTimer(DEBUG_COALESCE_MS, () => {
+			const resume = wake;
+			wake = undefined;
+			resume?.();
+		});
+		const flush = (): void => {
+			timer.cancel();
+			const resume = wake;
+			wake = undefined;
+			resume?.();
+		};
+		const off = onDebugChanged(() => {
+			pending = debugFrame();
+			timer.schedule();
+		});
+		const onAbort = (): void => {
+			flush();
+		};
+		signal.addEventListener('abort', onAbort);
+		try {
+			while (!aborted(signal)) {
+				if (pending === null) await new Promise<void>((resolve) => { wake = resolve; });
+				if (aborted(signal)) break;
+				const frame = pending;
+				pending = null;
+				if (frame !== null) yield frame;
+			}
+		} finally {
+			timer.cancel();
+			signal.removeEventListener('abort', onAbort);
+			off();
+		}
 	}
 }

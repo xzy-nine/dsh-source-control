@@ -41,8 +41,47 @@ export interface WorkspaceStatusOptionProps {
 	readonly open: () => void;
 }
 
-/** 轮询间隔（毫秒）：外部进程的文件改动不产生写事件，靠重取发现。 */
-const POLL_MS = 15_000;
+/** 兜底轮询间隔（毫秒）：外部进程改动由共享事件流之外的低频校对发现。 */
+const POLL_MS = 60_000;
+
+/** 合并窗口定时器：窗口内的重复事件只触发一次重取。 */
+class TriggerTimer {
+	private timer: number | null = null;
+	private readonly onVisibility = (): void => {
+		if (typeof document !== 'undefined' && document.visibilityState === 'visible') this.fire();
+	};
+
+	/** 排一次重取；窗口内重复调用不延长窗口。 */
+	schedule(delay: number, run: () => void): void {
+		this.clear();
+		if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+			document.addEventListener('visibilitychange', this.onVisibility, { once: true });
+			return;
+		}
+		this.timer = window.setTimeout(() => {
+			this.timer = null;
+			run();
+		}, delay);
+	}
+
+	/** 取消排队的重取。 */
+	clear(): void {
+		if (this.timer !== null) {
+			window.clearTimeout(this.timer);
+			this.timer = null;
+		}
+		if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility);
+	}
+
+	/** 立即触发回调，并清除排队与可见性监听。 */
+	private fire(): void {
+		if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility);
+		this.run?.();
+	}
+
+	/** 当前绑定的回调。 */
+	run: (() => void) | null = null;
+}
 
 /** 一个会话的工作区状态控制器：随入口挂载创建，卸载时释放订阅与定时器。 */
 export class WorkspaceDirtyController {
@@ -54,12 +93,14 @@ export class WorkspaceDirtyController {
 	private offSessions: () => void = () => {};
 	private offWorkspace: () => void = () => {};
 	private offEvents: () => void = () => {};
-	private timer: number | null = null;
+	private readonly trigger = new TriggerTimer();
 	private controller: AbortController | null = null;
 	private reading = false;
 	private current: Promise<void> | null = null;
 	private needsFollowUp = false;
 	private generation = 0;
+	/** 兜底轮询标记：为真时向宿主请求绕过短时缓存的当前工作区。 */
+	private fallbackPoll = false;
 
 	/**
 	 * @param ctx - 浏览器插件上下文。
@@ -88,7 +129,7 @@ export class WorkspaceDirtyController {
 
 	/** 停止当前工作区的在途取数与轮询。 */
 	private resetRun(): void {
-		this.clearTimer();
+		this.trigger.clear();
 		this.controller?.abort();
 		this.controller = null;
 		this.current = null;
@@ -141,6 +182,12 @@ export class WorkspaceDirtyController {
 			onWrite: (event) => {
 				if (matchesRepository(root, event.repo)) this.readNow();
 			},
+			onTree: (event) => {
+				if (matchesRepository(root, event.repo) || matchesRepository(event.repo, root)) this.readNow();
+			},
+			onState: (state) => {
+				if (state === 'open') this.readNow();
+			},
 		});
 		void this.read();
 	}
@@ -152,25 +199,29 @@ export class WorkspaceDirtyController {
 	 * @returns 无。
 	 */
 	private readNow(afterCurrent = false): void {
-		this.clearTimer();
+		this.trigger.clear();
+		this.fallbackPoll = false;
 		void this.read(afterCurrent);
 	}
 
 	/** 排下一轮重取。 */
 	private scheduleNext(delay = POLL_MS): void {
 		if (this.disposed || this.root === null) return;
-		this.clearTimer();
-		this.timer = window.setTimeout(() => {
-			this.timer = null;
+		this.trigger.run = () => {
+			this.fallbackPoll = true;
 			void this.read();
-		}, delay);
+		};
+		this.trigger.schedule(delay, () => {
+			this.trigger.run = null;
+			this.fallbackPoll = true;
+			void this.read();
+		});
 	}
 
 	/** 清掉已排队的重取。 */
 	private clearTimer(): void {
-		if (this.timer === null) return;
-		window.clearTimeout(this.timer);
-		this.timer = null;
+		this.trigger.run = null;
+		this.trigger.clear();
 	}
 
 	/**
@@ -210,8 +261,8 @@ export class WorkspaceDirtyController {
 			try {
 				const results = await Promise.all(paths.map(async (path) => {
 					try {
-						// 外部进程改动不会作废宿主缓存；noCache 让这一轮读到当前工作区。
-						const payload = await callApi(path, { command: 'loadWorkingTreeSnapshot', noCache: true }, controller.signal);
+						// 事件驱动的重取先按当前缓存读，仅兜底轮询用 noCache 覆盖外部进程改动。
+						const payload = await callApi(path, { command: 'loadWorkingTreeSnapshot', noCache: this.fallbackPoll }, controller.signal);
 						const entries = Array.isArray(payload.entries) ? payload.entries as WorkingTreeEntry[] : [];
 						return entries.length > 0;
 					} catch {

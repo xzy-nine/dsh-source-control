@@ -47,7 +47,7 @@ function unavailableNodeEmpty(node: RepoNode): WorkspaceEmpty | null {
 	if (node.kind === 'submodule') {
 		return {
 			title: t('子模块 {name} 尚未检出', { name: node.name }),
-			description: t('该目录在当前磁盘上没有工作区，分支与提交都读不到。初始化后即可查看。'),
+			description: t('该目录没有工作区，无法读取分支与提交；初始化后可查看。'),
 			action: t('初始化子模块'),
 			actionKind: 'init-submodule',
 			path: node.path,

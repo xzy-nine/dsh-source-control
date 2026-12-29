@@ -1,6 +1,7 @@
 /**
  * Typert Remote 请求边界回归：生成器按请求类型生成的严格 schema 必须接受客户端实际发送的载荷。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -52,7 +53,7 @@ test('writeWorkspace：接受可选 selectedRepo 与 expandedRepos', () => {
 
 test('readState：四字段齐全的成功快照经 wire 解码不丢字段', async () => {
 	const { installLegacyClientConnection: installClientConnection } = await import('../../../test/client-remote.mjs');
-	const { readState } = await import('../../../src/client/api/state.ts');
+	const { readState } = await loadArtifact("src/client/api/state");
 
 	const snapshot = {
 		command: 'readState',

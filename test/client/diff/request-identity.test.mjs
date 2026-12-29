@@ -3,10 +3,11 @@
  *
  * 纯函数层，无进程级共享状态，用例并发执行；并发前提见 test/harness.mjs。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
 
-const { isCurrentDiffRequest, nextDiffRequest } = await import('../../../src/client/diff/request-identity.ts');
+const { isCurrentDiffRequest, nextDiffRequest } = await loadArtifact("src/client/diff/request-identity");
 
 parallel('差异页取数身份', (t) => {
 	t.test('序号递增，文件与作用域取自发起时的页面', () => {

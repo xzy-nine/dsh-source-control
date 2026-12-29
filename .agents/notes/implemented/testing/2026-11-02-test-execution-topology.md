@@ -14,7 +14,7 @@ Status: implemented
 
 依赖进程级单例（`globalThis` 桩、`process.env`、真实 `fs.watch` 句柄）或起真实 git 子进程的文件保持串行，并在文件头写明理由。`repo-discovery` 与 `api-commands` 按主题拆成两个文件，让文件级并行消化关键路径。`--test-timeout=120000` 让挂起的用例失败并指出用例名，而不是等 CI 的 job 超时。
 
-断言口径：文案归各模块导出的常量表（`REFRESH_TEXT`、`ROW_TEXT`、`DIFF_TITLE_TEXT`、`DISCARD_TEXT`、`SSH_TEXT`、`FEEDBACK_TEXT`、`REDACT_TEXT`、`REF_FILTER_TEXT`、`OVERWRITE_PATTERNS`），测试按引用取用而不是复制文本。跨进程的拒绝原因用稳定 `code` 字段（`not-tip`、`no-branch`、`same-branch`、`unknown-command`），调用方按码分支、按文本展示。
+断言口径：文案归各模块导出的常量表（`REFRESH_TEXT`、`ROW_TEXT`、`DIFF_TITLE_TEXT`、`DISCARD_TEXT`、`SSH_TEXT`、`FEEDBACK_TEXT`、`REDACT_TEXT`、`REF_FILTER_TEXT`、`OVERWRITE_PATTERNS`），测试按引用取用而不是复制文本。跨进程的拒绝原因用稳定 `code` 字段（`not-tip`、`no-branch`、`same-branch`、`unknown-command`），调用方按码分支、按文本展示。测试从 `lib/` 构建产物取被测实现：客户端与共享源码由 `scripts/build-test-artifacts.mjs` 逐文件编译到 `lib/test-artifacts/`，`scripts/verify-test-artifacts.ts` 禁止新增源码直连。
 
 ## Alternatives considered
 

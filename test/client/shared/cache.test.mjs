@@ -4,11 +4,12 @@
  * 覆盖容量淘汰、取值次序（`get` 置新、`peek` 不动次序）、按身份与按键的派生值缓存，
  * 以及映射表比对与就地淘汰。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	LruMap, forKey, forObject, mapsEqual, trimOldest,
-} from '../../../src/client/shared/cache.ts';
+} = await artifactOf("src/client/shared/cache");
 
 /** 取全部键，按旧到新排列。 */
 const keysOf = (map) => [...map.keys()];

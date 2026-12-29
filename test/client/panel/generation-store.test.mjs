@@ -5,13 +5,14 @@
  * 生成状态活在组件实例里，换仓库即换实例。这里守护三条：任务按发起仓库登记、结果只交付一次、
  * 上屏要同时满足「属于当前仓库 + 生成已结束 + 提交框在屏幕上 + 草稿已读完」。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+const {
 	appendGeneration, beginGeneration, clearGeneration, endGeneration, generationStateOf,
 	noteGenerationStats, resetGenerationsForTests, subscribeGeneration, takeGenerationText, warnGeneration,
-} from '../../../src/client/panel/commit/generation-store.ts';
-import { canLandGeneration } from '../../../src/client/panel/commit/generation-landing.ts';
+} = await artifactOf("src/client/panel/commit/generation-store");
+const { canLandGeneration } = await artifactOf("src/client/panel/commit/generation-landing");
 import { parallel } from '../../harness.mjs';
 
 /** 每个用例前后清空登记，避免互相看见对方的仓库键。 */

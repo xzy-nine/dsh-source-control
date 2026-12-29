@@ -3,9 +3,10 @@
  *
  * 判据是纯函数，直接由 `src/` 导入 `.ts`。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import { parallel } from '../../harness.mjs';
 import assert from 'node:assert/strict';
-import { workspaceEmptyOf } from '../../../src/client/panel/repo-tree/workspace-empty.ts';
+const { workspaceEmptyOf } = await artifactOf("src/client/panel/repo-tree/workspace-empty");
 
 /** 造一个节点。 */
 function node(kind, available, path = '/ws/sub') {

@@ -11,6 +11,7 @@
 import { logDebug } from '../log/logger.js';
 import { errorText } from '../../shared/error-text.js';
 import type { DebugChildren } from '../../shared/debug-info.js';
+import { notifyDebugChanged } from './debug-events.js';
 
 /** 子进程收集输出的内存上限（字节）；超出时按宿主约定保留尾部并标记截断。由插件配置写入。 */
 let maxOutputBytes = 64 * 1024 * 1024;
@@ -275,6 +276,7 @@ export function terminateAllChildren(): void {
 	runningByCommand.clear();
 	runningStartTimes.clear();
 	cancellable.clear();
+	notifyDebugChanged();
 }
 
 /**
@@ -290,6 +292,7 @@ function releaseRunningCount(command: string, startId: number): void {
 		else runningByCommand.set(command, count - 1);
 	}
 	runningStartTimes.delete(startId);
+	notifyDebugChanged();
 }
 
 /**
@@ -305,6 +308,7 @@ export function childRuntimeStats(): DebugChildren {
 		total: groups.reduce((sum, group) => sum + group.count, 0),
 		groups,
 		longestMs: earliest === null ? null : Date.now() - earliest,
+		longestSince: earliest,
 	};
 }
 
@@ -371,6 +375,7 @@ export async function runCollect(spec: CollectSpec): Promise<CollectResult> {
 	runningByCommand.set(spec.command, (runningByCommand.get(spec.command) ?? 0) + 1);
 	const startId = nextStartId++;
 	runningStartTimes.set(startId, Date.now());
+	notifyDebugChanged();
 	let registered: Set<{ terminate(): void }> | undefined;
 	if (spec.cancelKey !== undefined) {
 		registered = cancellable.get(spec.cancelKey);

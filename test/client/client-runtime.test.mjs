@@ -1,12 +1,13 @@
 /**
  * 客户端运行期归属契约：Remote 贡献、失败转报钩子与共享菜单服务都由运行期实例持有，互不串扰。
  */
+import { artifactOf, loadArtifact } from '../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../harness.mjs';
-import { activateClientRuntime, createClientRuntime, releaseClientRuntime } from '../../src/client/runtime.ts';
-import { currentClientRemote } from '../../src/client/api/remote.ts';
-import { currentApiTransport } from '../../src/client/api/http.ts';
-import { currentSharedContextMenu } from '../../src/client/ui/context-menu.ts';
+const { activateClientRuntime, createClientRuntime, releaseClientRuntime } = await artifactOf("src/client/runtime");
+const { currentClientRemote } = await artifactOf("src/client/api/remote");
+const { currentApiTransport } = await artifactOf("src/client/api/http");
+const { currentSharedContextMenu } = await artifactOf("src/client/ui/context-menu");
 
 /* 本文件可并发：每个用例各自创建运行期实例，只有最后一个用例读写默认引用。 */
 

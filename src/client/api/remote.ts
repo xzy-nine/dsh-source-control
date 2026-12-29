@@ -16,6 +16,12 @@ export type RemoteCallResult<T> =
 	| { readonly ok: true; readonly value: T }
 	| { readonly ok: false; readonly error: RemoteCallFailure };
 
+/** 调试信息实时流句柄。 */
+export interface DebugInfoStream extends AsyncIterable<RemoteTypes.DebugInfoFrame> {
+	/** 取消并释放流。 */
+	dispose?(): void;
+}
+
 /** AI 提交信息流句柄。 */
 export interface AiCommitStream extends AsyncIterable<RemoteTypes.AiCommitFrame> {
 	/** 取消并释放流。 */
@@ -118,6 +124,7 @@ export interface SourceControlRemoteNamespace {
 	writeWorkspace(request: RemoteTypes.WriteWorkspaceRequest, signal?: AbortSignal): Promise<RemoteCallResult<RemoteTypes.WriteWorkspaceResult>>;
 	models(): Promise<RemoteCallResult<RemoteTypes.AiModelsResult>>;
 	commit(request: RemoteTypes.AiCommitGenerateRequest, signal?: AbortSignal): AiCommitStream;
+	watchDebug(request: RemoteTypes.DebugInfoRequest, signal?: AbortSignal): DebugInfoStream;
 }
 
 /** Client Remote 服务面。 */

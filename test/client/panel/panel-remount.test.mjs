@@ -5,12 +5,13 @@
  * 这里只覆盖客户端渲染态与取数参数的行为。数据缓存在宿主内存里（见
  * host-cache.test.mjs），模块边界由 [代码结构](../../Docs/实现/代码结构.md) 持有。
  */
+import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
-import {
+const {
 	dropGraphWindows, dropRenderedGraph, rememberedMaxCommits, rememberedFieldsOf,
 	rememberPanelState, rememberedPanelState, rememberRepoInfo, rememberedRepoInfo, repoKeyOf,
-} from '../../../src/client/panel/graph-window-cache.ts';
+} = await artifactOf("src/client/panel/graph-window-cache");
 
 /** 一个最小可用的面板状态。 */
 function state(head = 'main') {

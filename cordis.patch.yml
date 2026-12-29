@@ -3,3 +3,5 @@
     - id: source-control
       name: dsh-source-control
       config: {}
+    - id: auxiliary-model-source-control-commit
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'

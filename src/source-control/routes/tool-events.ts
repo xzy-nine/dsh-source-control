@@ -1,7 +1,10 @@
 /**
  * 宿主工具事件的旁听：文件写入意图、工具调用结算与会话空闲。
  */
+import { invalidateSnapshotStamps } from '../git/host-cache.js';
 import { noteFileWrite, noteSessionIdleSoon, noteToolActivity, noteToolSettled } from '../repo-watcher.js';
+import { invalidateRepoFacts } from '../git/repo-facts.js';
+import { repositoryOwningPath } from '../repo/repo-watch-registry.js';
 
 /**
  * 旁听一个上下文事件；事件或 `ctx` 缺失时安静跳过。
@@ -40,7 +43,14 @@ function subscribeQuietly<K extends keyof ToolEventMap>(
 export function registerFileWrites(ctx: ToolEventsLike | undefined): () => void {
 	const listener: FileIntentListener = (target, _actor, next) => {
 		const path = (target as { displayPath?: unknown } | null | undefined)?.displayPath;
-		if (typeof path === 'string' && path !== '') noteFileWrite(path);
+		if (typeof path === 'string' && path !== '') {
+			const repo = repositoryOwningPath(path);
+			if (repo !== null) {
+				invalidateSnapshotStamps(repo);
+				invalidateRepoFacts(repo);
+			}
+			noteFileWrite(path);
+		}
 		return next();
 	};
 	const disposers = [

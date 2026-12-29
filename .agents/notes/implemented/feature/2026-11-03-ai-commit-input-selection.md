@@ -13,7 +13,7 @@ Status: implemented
 
 ## Decision
 
-`commit-diff.ts` 收集、`ai-commit-request.ts` 组装，`collectDiff` 返回 `{ diff, binary, merged, dropped }` 而不是一段字符串。
+`commit-diff.ts` 收集、`ai-commit-request.ts` 组装，`collectDiff` 返回 `{ diff, binary, merged, submodules, dropped }` 而不是一段字符串。
 
 ### 二进制文件只留文件名
 
@@ -28,6 +28,10 @@ Status: implemented
 ### 合并提交先给历史
 
 合并进行中取 `MERGE_HEAD` 指向的提交（每行一个，章鱼合并因此有多行）；修补上一次提交且该提交本身是合并提交时，取 `rev-list --parents` 的第二父提交起。两者的短哈希与完整信息用 `log --no-walk=unsorted -z --format=%h%x00%B` 一次取回。请求按「被合并入的提交 → 二进制清单 → diff」三段拼接，提示词要求模型先据历史概括合并目的、diff 只补充细节。
+
+### 变更子模块给出新哈希的提交信息
+
+子模块条目只在旧、新两侧都指向不同提交时取信息：补丁头含模式 `160000`，块内同时有 `-Subproject commit` 与 `+Subproject commit` 两行。变更子模块的补丁块不进 diff，只由子模块段的提交信息表示。diff 固定用 `--submodule=short`，新哈希在子模块工作区用 `log --no-walk=unsorted -z --format=%h%x00%B <新哈希>` 取短哈希与完整信息；子模块未检出或提交对象不可用时跳过。新增与删除的子模块没有新旧两侧，其 diff 块照常保留且不取提交信息。请求在合并段之后、二进制清单之前列出子模块路径、短哈希与提交信息，提示词要求据其理解子模块改动的内容。
 
 ### 超长丢弃向用户报告
 
@@ -45,6 +49,8 @@ Status: implemented
 
 **被合并入的提交只取标题行。** 否决：合并分支的正文说明（动机、影响面）恰是生成合并提交信息最有用的输入。
 
+**新增子模块也取提交信息。** 否决：新增子模块没有旧指向，其引入事实已由 `.gitmodules` 与子模块条目表达；只有变更指向才需要新提交说明改了什么。
+
 **超长整文件删除也保留截断正文。** 否决：删除内容对提交信息的价值低于新增与修改，五万字符删除正文挤占的预算本可留给其他文件；压缩为路径标记既保留删除事实又省出预算。
 
 **把丢弃清单也写进提示词让模型知情。** 否决：模型看不到这些改动的内容，告知它只会诱导它按文件名猜测。
@@ -57,14 +63,15 @@ Status: implemented
 
 **代价**：
 
-- 提示词 JSON 多两段模板（`merged` / `binary`），`data-sources.test.mjs` 的形状校验随之覆盖。
-- `collectDiff` 的返回类型改变，调用方必须按字段取用；`test/diff/ai-commit-diff.test.mjs` 全部断言改为读 `collected.diff`。
+- 提示词 JSON 的模板段（`merged` / `submodules` / `binary`）由 `test/shared/data-sources.test.mjs` 的形状校验覆盖占位符。
+- `collectDiff` 返回 `{ diff, binary, merged, submodules, dropped }`，调用方按字段取用；`test/source-control/ai/ai-commit-diff.test.mjs` 断言读 `collected.diff`。
 - 二进制判定对未跟踪文件要读文件头部，未跟踪文件很多时会多出等量读取；沿用既有逐文件构造 patch 的代价。
 - 文档扩展名是白名单，新增文档格式需要同时改这里。
 - 这条契约的正家是 `Docs/功能/AI提交信息.md`，`Docs/实现/代码结构.md` 只列举两个模块与指向该页的链接；改判定或上限时两者要一起看。
+- 变更子模块要进其工作区读一次 `git log`；未检出的子模块没有可读提交对象，提交信息跳过。
 
 ## Testing
 
-- `test/diff/ai-commit-diff.test.mjs`：二进制只留文件名（含未跟踪二进制）、代码排在文档之前、超预算时文档记 `document` 而代码记 `budget`、`MERGE_HEAD` 与第二父提交两种合并来源、非合并提交不产生合并段、文档扩展名与二进制判定的纯函数用例。超长删除压缩为路径标记、未超限删除保留原补丁、超长修改仍走截断，以及 `collectDiff` 走真实 git 的删除压缩各有用例。把 `fillBudget` 的代码/文档两段合并、让二进制重新进入填充、把 `document` 原因改成 `budget`、去掉 `MERGE_HEAD` 分支，四处各让对应用例变红。
-- `test/diff/ai-commit-request.test.mjs`：三段顺序、多个被合并入提交逐条列出、二进制清单排在 diff 之前、修补模板、丢弃说明的列举上限与总数。
-- 既有 `test/ui/data-sources.test.mjs` 校验提示词各段非空且占位符可用。
+- `test/source-control/ai/ai-commit-diff.test.mjs`：二进制只留文件名（含未跟踪二进制）、代码排在文档之前、超预算时文档记 `document` 而代码记 `budget`、`MERGE_HEAD` 与第二父提交两种合并来源、非合并提交不产生合并段、变更子模块取新哈希的提交信息、新增与删除子模块不取信息、文档扩展名与二进制判定的纯函数用例。超长删除压缩为路径标记、未超限删除保留原补丁、超长修改仍走截断，以及 `collectDiff` 走真实 git 的删除压缩各有用例。把 `fillBudget` 的代码/文档两段合并、让二进制重新进入填充、把 `document` 原因改成 `budget`、去掉 `MERGE_HEAD` 分支，四处各让对应用例变红。
+- `test/source-control/ai/ai-commit-request.test.mjs`：四段顺序、多个被合并入提交逐条列出、变更子模块排在合并段之后与二进制清单之前、二进制清单排在 diff 之前、修补模板、丢弃说明的列举上限与总数。
+- 既有 `test/shared/data-sources.test.mjs` 校验提示词各段非空且占位符可用。

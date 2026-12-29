@@ -100,7 +100,7 @@ export function RemoteConfigSection({ remotes, onDeleteRemote, onAddRemote, onEd
 	const convertUrl = async (value: string, target: RemoteProtocolSlot): Promise<string | null> => {
 		const next = target === 'ssh' ? toSshRemoteUrl(value) : toHttpsRemoteUrl(value);
 		if (next === null) {
-			await showMessage({ title: t("无法转换"), message: t("该地址不是 HTTP(S) 或 SSH 形态的远程地址。") });
+			await showMessage({ title: t("无法转换"), message: t("该地址不是 HTTP(S) 或 SSH 远程地址。") });
 			return null;
 		}
 		if (next === value.trim() || target === 'https') return next;
