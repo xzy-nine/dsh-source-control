@@ -214,7 +214,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		patchFilter(next);
 	}, [refFilter, refItems, workingTreePath, patchFilter]);
 
-	const { state, setState, refresh, refreshEntries, loadMore, busyRef, graphScope } = useGraphData({
+	const { state, setState, refresh, refreshEntries, loadMore, busyRef, graphScope, refsEpoch } = useGraphData({
 		workingTreePath, hasWorkspace, maxCommits, settings, selectedId,
 		filter: refFilter, branchBase, headHint: selectedNode?.branch ?? null,
 		// 仅作首轮筛选的起点提示：这是渲染态缺席时的兜底，取数结果仍以该轮快照为准。
@@ -257,7 +257,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		statsByHash, messageByHash, containingRemotesByHash, translatedByHash, translatedFromByHash, translatingHash,
 		graphTranslated, graphTranslating,
 		hoverCommit, translateCommit, cancelTranslateCommit, translateCommits, cancelTranslateCommits,
-	} = useCommitStats({ workingTreePath, translateReady, onTranslateError: (message: string) => { void showError(message); }, cleanupSeconds: settings.cleanupSeconds });
+	} = useCommitStats({ workingTreePath, refsEpoch, translateReady, onTranslateError: (message: string) => { void showError(message); }, cleanupSeconds: settings.cleanupSeconds });
 
 	/*
 	 * 宿主事件流：别处的写操作、agent 经 `ctx.fs` 的写入，以及仓库目录句柄发现的引用变化，

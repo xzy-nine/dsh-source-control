@@ -28,6 +28,8 @@ const TRANSLATION_SOURCE_CACHE_LIMIT = 1200;
 export interface UseCommitStatsOptions {
 	/** 当前工作树路径；未选中时为 null。 */
 	readonly workingTreePath: string | null;
+	/** 引用代次：每轮提交图取数成功后递增，包含关系缓存随之作废。 */
+	readonly refsEpoch: number;
 	/** 翻译服务是否可用；不可用时不给翻译入口。 */
 	readonly translateReady: boolean;
 	/** 翻译失败时的提示出口。 */
@@ -127,7 +129,7 @@ export interface UseCommitStatsResult extends CommitCacheMaps {
  * @param options - 见 {@link UseCommitStatsOptions}。
  * @returns 三份缓存、批量翻译状态、悬停回调与翻译回调。
  */
-export function useCommitStats({ workingTreePath, translateReady, onTranslateError, cleanupSeconds }: UseCommitStatsOptions): UseCommitStatsResult {
+export function useCommitStats({ workingTreePath, refsEpoch, translateReady, onTranslateError, cleanupSeconds }: UseCommitStatsOptions): UseCommitStatsResult {
 	// 悬停卡片的改动统计与完整信息：按提交哈希缓存，悬停时按需拉取。
 	const [statsByHash, setStatsByHash] = React.useState<Map<string, CommitStats>>(() => new Map());
 	const [messageByHash, setMessageByHash] = React.useState<Map<string, string>>(() => new Map());
@@ -141,6 +143,10 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	const [graphTranslating, setGraphTranslating] = React.useState<{ done: number; total: number } | null>(null);
 	// 改动统计与完整信息同属一次 `commitDetails`，共用一份在途登记：两者都已在缓存时不必再取。
 	const statsInFlight = React.useRef<Map<string, AbortController>>(new Map());
+	// 包含关系查询与统计请求分开登记：统计缓存命中或失败都不影响分支数据补取。
+	const containingInFlight = React.useRef<Set<string>>(new Set());
+	/** 工作树代次：每次切换或引用作废都递增，迟到的包含关系结果据此丢弃。 */
+	const containingGeneration = React.useRef(0);
 	const hoverTimer = React.useRef<number | null>(null);
 	// 批量翻译的哈希与取消信号：取消时据此只回退这一批。
 	const graphBatchRef = React.useRef<string[]>([]);
@@ -153,6 +159,7 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	// 缓存写入时间：定时清理据此丢弃过期项。
 	const statsStamps = React.useRef<ReadonlyMap<string, number>>(new Map());
 	const messageStamps = React.useRef<ReadonlyMap<string, number>>(new Map());
+	const containingStamps = React.useRef<ReadonlyMap<string, number>>(new Map());
 	const translationStamps = React.useRef<ReadonlyMap<string, number>>(new Map());
 	// 翻译回调经 ref 读取：调用方每次渲染都传新函数，直接进依赖会让回调重建。
 	const onTranslateErrorRef = React.useRef(onTranslateError);
@@ -215,11 +222,29 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 		singleAbortRef.current = null;
 		statsStamps.current = new Map();
 		messageStamps.current = new Map();
+		containingStamps.current = new Map();
 		translationStamps.current = new Map();
+		containingGeneration.current += 1;
+		containingInFlight.current.clear();
 	}, [workingTreePath]);
 
+	/*
+	 * 引用变化（推送、抓取、其他引用操作）后作废旧仓库下的包含关系结果：
+	 * 推送前缓存的空数组会让卡片继续隐藏托管站入口。仅递增代次并清空缓存，
+	 * 不触碰已取到的统计与完整提交信息。
+	 */
+	const lastRefsEpoch = React.useRef(refsEpoch);
+	React.useEffect(() => {
+		if (lastRefsEpoch.current === refsEpoch) return;
+		lastRefsEpoch.current = refsEpoch;
+		containingGeneration.current += 1;
+		containingInFlight.current.clear();
+		containingStamps.current = new Map();
+		setContainingRemotesByHash(new Map());
+	}, [refsEpoch]);
+
 	useCacheCleanup({ stamps: statsStamps, drop: dropFrom(setStatsByHash), periodSeconds: cleanupSeconds });
-	useCacheCleanup({ stamps: statsStamps, drop: dropFrom(setContainingRemotesByHash), periodSeconds: cleanupSeconds });
+	useCacheCleanup({ stamps: containingStamps, drop: dropFrom(setContainingRemotesByHash), periodSeconds: cleanupSeconds });
 	useCacheCleanup({ stamps: messageStamps, drop: dropFrom(setMessageByHash), periodSeconds: cleanupSeconds });
 	useCacheCleanup({
 		stamps: translationStamps,
@@ -231,6 +256,8 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	// 卸载时取消未完成的请求与悬停计时。
 	React.useEffect(() => () => {
 		if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+		containingGeneration.current += 1;
+		containingInFlight.current.clear();
 		for (const controller of statsInFlight.current.values()) controller.abort();
 		statsInFlight.current.clear();
 	}, []);
@@ -244,20 +271,28 @@ export function useCommitStats({ workingTreePath, translateReady, onTranslateErr
 	 * @returns 无。
 	 */
 	const requestCommitDetails = React.useCallback((hash: string) => {
-		if (workingTreePath === null || statsInFlight.current.has(hash)) return;
-		// 两份缓存都在时不必再取：缓存清理可能只丢掉其中一份，此时仍需补齐。
-		if (statsByHash.has(hash) && messageByHash.has(hash)) return;
-		const controller = new AbortController();
-		statsInFlight.current.set(hash, controller);
-		if (!containingRemotesByHash.has(hash)) {
-			void branchesContaining(workingTreePath, hash).then(({ remote }) => {
-				if (controller.signal.aborted) return;
+		if (workingTreePath === null) return;
+		const repo = workingTreePath;
+		const generation = containingGeneration.current;
+		if (!containingRemotesByHash.has(hash) && !containingInFlight.current.has(hash)) {
+			containingInFlight.current.add(hash);
+			void branchesContaining(repo, hash).then(({ remote }) => {
+				if (containingGeneration.current !== generation) return;
+				containingInFlight.current.delete(hash);
+				containingStamps.current = trimOldest(new Map(containingStamps.current).set(hash, Date.now()), STATS_CACHE_LIMIT);
 				setContainingRemotesByHash((previous) => trimOldest(
 					new Map(previous).set(hash, remote),
 					STATS_CACHE_LIMIT,
 				));
-			}).catch(() => {});
+			}).catch(() => {
+				if (containingGeneration.current === generation) containingInFlight.current.delete(hash);
+			});
 		}
+		if (statsInFlight.current.has(hash)) return;
+		// 两份缓存都在时不必再取：缓存清理可能只丢掉其中一份，此时仍需补齐。
+		if (statsByHash.has(hash) && messageByHash.has(hash)) return;
+		const controller = new AbortController();
+		statsInFlight.current.set(hash, controller);
 		loadCommitStatsAndMessage(workingTreePath, hash, controller.signal).then(({ files, message, truncated }) => {
 			statsInFlight.current.delete(hash);
 			if (controller.signal.aborted) return;

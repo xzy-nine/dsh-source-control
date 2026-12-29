@@ -8,7 +8,7 @@ import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { parallel } from '../../harness.mjs';
 const {
-	hasGitHubRemote, localNameForRemoteBranch, remoteNameOfBranch,
+	forgeCommitForBranches, hasGitHubRemote, localNameForRemoteBranch, remoteNameOfBranch,
 } = await artifactOf("src/client/shared/github");
 const { forgeCommitOf, forgeRemoteNames } = await artifactOf("src/client/shared/forge");
 
@@ -53,7 +53,7 @@ parallel('托管站远端识别', (t) => {
 		);
 		assert.deepEqual(
 			forgeCommitOf([remote('origin', 'ssh://git@bitbucket.org/owner/repo.git')], 'abc123'),
-			{ name: 'Bitbucket', url: 'https://bitbucket.org/owner/repo/commit/abc123' },
+			{ name: 'Bitbucket', url: 'https://bitbucket.org/owner/repo/commits/abc123' },
 		);
 		assert.deepEqual(
 			forgeCommitOf([remote('origin', 'git@git.mycompany.com:team/project.git')], 'abc123'),
@@ -63,6 +63,30 @@ parallel('托管站远端识别', (t) => {
 			forgeCommitOf([remote('origin', 'https://code.internal.net/org/sub/repo')], 'abc123'),
 			{ name: 'code.internal', url: 'https://code.internal.net/org/sub/repo/commit/abc123' },
 		);
+	});
+
+	t.test('HTTP(S) 显式端口进入网页地址，SSH 传输端口不进入', () => {
+		assert.deepEqual(
+			forgeCommitOf([remote('origin', 'https://git.example.com:8443/team/repo.git')], 'abc123'),
+			{ name: 'git.example', url: 'https://git.example.com:8443/team/repo/commit/abc123' },
+		);
+		assert.deepEqual(
+			forgeCommitOf([remote('origin', 'ssh://git@git.example.com:2222/team/repo.git')], 'abc123'),
+			{ name: 'git.example', url: 'https://git.example.com/team/repo/commit/abc123' },
+		);
+	});
+
+	t.test('从包含该提交的远程分支中选远端，origin 优先只在匹配集合内生效', () => {
+		const remotes = [
+			remote('origin', 'https://github.com/owner/repo.git'),
+			remote('upstream', 'https://gitlab.com/team/repo.git'),
+		];
+		assert.deepEqual(
+			forgeCommitForBranches(remotes, ['upstream/topic'], 'abc123'),
+			{ name: 'GitLab', url: 'https://gitlab.com/team/repo/commit/abc123' },
+		);
+		assert.equal(forgeCommitForBranches(remotes, ['other/topic'], 'abc123'), null);
+		assert.equal(forgeCommitForBranches(remotes, [], 'abc123'), null);
 	});
 
 	t.test('取指向托管站的远程名', () => {

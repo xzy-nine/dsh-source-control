@@ -81,6 +81,8 @@ export interface UseGraphDataResult extends PanelStateAccess {
 	readonly busyRef: React.RefObject<readonly BusyEntry[]>;
 	/** 取数范围：仓库、引用起点、提交窗口与影响提交行的设置项。范围相同的两轮提交列表才可比。 */
 	readonly graphScope: string;
+	/** 引用代次：每轮提交图取数成功后递增，供依赖引用包含关系的缓存作废。 */
+	readonly refsEpoch: number;
 }
 
 /**
@@ -267,6 +269,8 @@ export function useGraphData({
 	});
 	const generationRef = React.useRef(0);
 	const controllerRef = React.useRef<AbortController | null>(null);
+	/** 引用代次：每轮提交图取数成功后递增。 */
+	const [refsEpoch, setRefsEpoch] = React.useState(0);
 	/** 只取快照那一路的控制器；与提交图的控制器分开，避免作废在途的提交图请求。 */
 	const entriesControllerRef = React.useRef<AbortController | null>(null);
 	const busyRef = React.useRef<readonly BusyEntry[]>([]);
@@ -543,6 +547,7 @@ export function useGraphData({
 				detail: mode === 'full' ? null : previous.detail,
 			}));
 			logRefreshDone('I', mode === 'full' ? t("主动刷新完成") : t("对账刷新完成"), workingTreePath, startedAt);
+			setRefsEpoch((previous) => previous + 1);
 		} catch (error) {
 			if (generation !== generationRef.current || controller.signal.aborted) return;
 			// 完整刷新两路都走过，两处分区一并收回。
@@ -621,6 +626,7 @@ export function useGraphData({
 				settled: endBackground(endBackground(previous, 'graph', Date.now(), owner), 'entries', Date.now(), owner),
 				detail: previous.detail,
 			}));
+			setRefsEpoch((previous) => previous + 1);
 			rememberFromGraph(repo, known, graph);
 		} catch (error) {
 			if (generation !== generationRef.current) return;
@@ -745,6 +751,6 @@ export function useGraphData({
 		workingTreePath, settings, busyRef, setState, loadedHeadRef, reloadGraphOnly, loadedSignature,
 	});
 
-	return { state, setState, refresh, refreshEntries, loadMore, busyRef, graphScope };
+	return { state, setState, refresh, refreshEntries, loadMore, busyRef, graphScope, refsEpoch };
 
 }

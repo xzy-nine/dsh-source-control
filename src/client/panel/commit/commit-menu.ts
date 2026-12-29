@@ -14,8 +14,7 @@ import {
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { openExternal, showContextMenu, type ContextMenuItem } from '../../ui/context-menu.ts';
 import { showSelect, showText } from '../../ui/dialog.ts';
-import { forgeCommitOf, forgeRemoteNames } from '../../shared/forge.ts';
-import { remoteNameOfBranch } from '../../shared/github.ts';
+import { forgeCommitForBranches } from '../../shared/github.ts';
 import { checkoutFailureText, withDescribedFailure } from '../git-messages.ts';
 import { COMMIT_MENU, MENU_ACTIONS } from '../menu-actions.ts';
 import type { Commit } from '../../shared/types.ts';
@@ -113,10 +112,8 @@ function containingOf(deps: GraphMenuDeps, commit: Commit): Promise<Containing> 
  */
 function buildCommitItems(ctx: MenuContext): ContextMenuItem[] {
 	const { commit, deps, isUncommitted } = ctx;
-	// 只有已同步到托管站远程的提交才有对应网页：本地独有的提交打开会得到 404。
-	const forgeRemotes = forgeRemoteNames(deps.remotes);
-	const onForge = ctx.remoteBranches.some((branch) => forgeRemotes.has(remoteNameOfBranch(branch)));
-	const forgeCommit = isUncommitted || !onForge ? null : forgeCommitOf(deps.remotes, commit.hash);
+	// 只有已同步到托管站远程的提交才有对应网页：从包含该提交的远程分支中选远端。
+	const forgeCommit = isUncommitted ? null : forgeCommitForBranches(deps.remotes, ctx.remoteBranches, commit.hash);
 	const byId = (id: string): ContextMenuItem | null => ACTION_BY_ID.get(id)?.build(ctx) ?? null;
 	const push = (items: ContextMenuItem[], item: ContextMenuItem | null): void => { if (item !== null) items.push(item); };
 	/**
