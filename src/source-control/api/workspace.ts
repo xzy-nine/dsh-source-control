@@ -7,7 +7,7 @@ import { removeWorktree } from '../git/worktree-remove.js';
 import { initSubmodule } from '../git/submodule-ops.js';
 import { detectHooks } from '../git/hooks.js';
 import { addToGitignore, addToLocalExclude, localExcludeState } from '../git/ignore.js';
-import { readHooksPath, readSnapshot, writeHooksPath, writeSnapshot } from '../git/host-cache.js';
+import { invalidateRepo, readHooksPath, readSnapshot, writeHooksPath, writeSnapshot } from '../git/host-cache.js';
 import { emptySnapshot, getWorkingTreeSnapshot } from '../git/git-query.js';
 import { workingTreeStamp } from '../git/worktree-stamp.js';
 import type { WorkingTreeSnapshot } from '../git/status-parse.js';
@@ -126,6 +126,8 @@ export async function handleWorkspaceCommand(ctx: ApiContext): Promise<boolean> 
 				const paths = arr<string>('paths');
 				const untracked = bool('untracked');
 				const outcome = await discardPaths(repo, paths, untracked);
+				// 子模块条目不经过父仓库的 git restore，父仓库收不到写事件；显式作废快照缓存。
+				invalidateRepo(repo);
 				logInfo('repo', `已丢弃 ${String(paths.length)} 个${untracked ? '未跟踪' : '已跟踪'}路径的改动`);
 				return { repo, ...outcome };
 			});
