@@ -83,7 +83,15 @@
 
 .pager{display:flex;justify-content:center;padding:8px;color:var(--dsw-alias-label-tertiary);font-size:12px}
 
-/* ── 悬停卡片（浮窗外观由 HoverCard 提供，这里只排内容） ── */
+/* ── 悬停卡片 ── */
+
+/* 左侧外部气泡的纯色尖角：卡片由 HoverCard 的 compact + side="start" 定位到 document.body。 */
+
+:global(body) [data-hovercard-bridge] ~ div:has(> .card)::after{content:'';position:absolute;top:calc(50% - 7px);right:-7px;width:12px;height:12px;transform:rotate(45deg);background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l1);border-right:1px solid var(--dsw-alias-border-l1);pointer-events:none}
+
+/* compact 卡片默认 244px，提交详情更宽；沿用主题卡片宽度。 */
+
+:global(body) [data-hovercard-bridge] ~ div:has(> .card){width:360px}
 
 .card{display:flex;flex-direction:column;padding:12px 0;color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.6}
 
