@@ -86,15 +86,32 @@
 /* ── 悬停卡片 ── */
 
 /* 左侧外部气泡的纯色尖角：卡片由 HoverCard 的 compact + side="start" 定位到 document.body。
- * compact 模式不渲染 data-hovercard-bridge，直接按包含卡片正文的浮层容器限定。 */
-
-:global(body) div:has(> .card)::after{content:'';position:absolute;top:calc(50% - 7px);right:-7px;width:12px;height:12px;transform:rotate(45deg);background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l1);border-right:1px solid var(--dsw-alias-border-l1);pointer-events:none}
+ * compact 模式不渲染 data-hovercard-bridge，直接按包含卡片正文的浮层容器限定。
+ * 卡片垂直居中于所悬停的提交行，尖角由卡片正文按行中心与卡片边缘渲染。 */
 
 /* compact 卡片默认 244px，提交详情更宽；沿用主题卡片宽度。 */
 
-:global(body) div:has(> .card){width:360px;padding:8px 0}
+:global(body) div:has(> .card){width:360px;padding:8px 0;position-area:inline-start span-all;inset-block:0;align-self:anchor-center}
 
-.card{display:flex;flex-direction:column;padding:12px 0;color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.6}
+/* 卡片正文由 HoverCard 的浮层卡片包裹；position:relative 让尖角以正文内边距盒定位。
+ * z-index:0 建立层叠上下文：负层级的尖角画在卡片背景之上、正文与滚动条之下。 */
+
+.card{position:relative;z-index:0;display:flex;flex-direction:column;padding:12px 0;color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.6}
+
+/* 气泡尖角：指向所悬停提交行的中心，位置由 card-arrow.ts 按行与卡片的矩形计算。
+ * 默认在卡片右沿；卡片落到行下方、上方或右侧时，尖角分别贴上沿、下沿或左沿。
+ * 旋转 45° 后，朝外的一角由相邻两边围成：右为上+右，上为上+左，下为右+下，左为下+左。
+ * 尖角一半嵌在卡片边缘内形成箭头；负层级使其位于正文与滚动条之下，不遮挡滚动条。 */
+
+.cardArrow{position:absolute;z-index:-1;top:calc(50% - 6px);right:-7px;width:12px;height:12px;transform:rotate(45deg);background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l1);border-right:1px solid var(--dsw-alias-border-l1);pointer-events:none}
+
+/* 卡片翻到行下方或上方时尖角贴上沿/下沿，水平位置由行中心决定。 */
+
+.card[data-arrow-side='top'] .cardArrow{top:-7px;right:auto;border-top:1px solid var(--dsw-alias-border-l1);border-right:none;border-left:1px solid var(--dsw-alias-border-l1)}
+
+.card[data-arrow-side='bottom'] .cardArrow{top:auto;bottom:-7px;right:auto;border-top:none;border-right:1px solid var(--dsw-alias-border-l1);border-bottom:1px solid var(--dsw-alias-border-l1)}
+
+.card[data-arrow-side='left'] .cardArrow{right:auto;border-top:none;border-right:none;border-bottom:1px solid var(--dsw-alias-border-l1);border-left:1px solid var(--dsw-alias-border-l1)}
 
 .cardHead{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 14px}
 
