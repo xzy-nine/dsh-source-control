@@ -41,6 +41,35 @@ export interface DocSystemConfig {
   readonly budgetCoveragePatterns: readonly string[]
   /** Agent Note 树布局。 */
   readonly agentNotes: AgentNoteLayout
+  /** `Docs/` 索引门禁读取的布局。 */
+  readonly docsIndex: DocsIndexConfig
+  /** 根指令文件的结构声明。 */
+  readonly rootInstructions: RootInstructionsConfig
+}
+
+/**
+ * `Docs/` 的封闭布局：索引文档、允许的顶层目录与根目录白名单。
+ *
+ * 索引门禁按此比对文档树与索引表格，新增目录或根文件必须同时登记，
+ * 因此分类不靠散文约定。
+ */
+export interface DocsIndexConfig {
+  /** 承载索引表格的文档，相对仓库根路径。 */
+  readonly indexPath: string
+  /** `Docs/` 下允许的顶层目录，封闭集合。 */
+  readonly sections: readonly string[]
+  /** 允许直接位于 `Docs/` 根的文件；这些文件不进入索引。 */
+  readonly rootAllow: readonly string[]
+}
+
+/** 根 `AGENTS.md` 的二级标题声明。 */
+export interface RootInstructionsConfig {
+  /** 指令文件路径，相对仓库根。 */
+  readonly path: string
+  /** 允许出现的二级标题文本，封闭集合。 */
+  readonly sections: readonly string[]
+  /** 每条列表项允许占用的物理行数上限。 */
+  readonly bulletMaxLines: number
 }
 
 /** 文档系统配置的范围。 */
@@ -66,5 +95,15 @@ export const docSystem: DocSystemConfig = {
     lifecycles: ['proposed', 'implemented', 'rejected'],
     classes: ['feature', 'bug-fix', 'simplification', 'architecture', 'process', 'testing'],
     archived: 'archived',
+  },
+  docsIndex: {
+    indexPath: 'Docs/README.md',
+    sections: ['功能', '实现'],
+    rootAllow: ['AGENTS.md', 'README.md'],
+  },
+  rootInstructions: {
+    path: 'AGENTS.md',
+    sections: ['分层', '命令', '正家', '校验'],
+    bulletMaxLines: 3,
   },
 }

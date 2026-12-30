@@ -1,9 +1,9 @@
 /**
  * 提交信息门禁：校验待推送的提交标题符合 Conventional Commits。
  *
- * 标题格式为 `type[(scope)][!]: <description>`。类型取自 feat/fix/docs/style/refactor/
- * perf/test/build/ci/chore/revert。破坏性标记 `!` 位于类型或作用域之后、冒号之前。
- * 冒号后有一个空格。合并提交、撤销提交、fixup 与 squash 提交不参与校验。
+ * 标题格式为 `type[(scope)][!]: <description>`，type 为任意标识词（如 feat、fix、perf）。
+ * 破坏性标记 `!` 位于类型或作用域之后、冒号之前。冒号后有一个空格。
+ * 合并提交、撤销提交、fixup 与 squash 提交不参与校验。
  *
  * 由 pre-push 调用，标准输入为 git 给出的
  * `<local ref> <local sha> <remote ref> <remote sha>` 行。
@@ -11,14 +11,14 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-/** 允许的提交类型。 */
-const TYPES = 'feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert';
+/** 类型：任意标识词，不以 Conventional Commits 未规定的白名单限制。 */
+const TYPE = '[A-Za-z][A-Za-z0-9-]*';
 
 /** 合规标题：类型、(作用域)、破坏性标记、冒号、空格、描述。 */
-const TITLE = new RegExp(`^(${TYPES})(\\(([^)]*)\\))?!?: .+$`);
+const TITLE = new RegExp(`^(${TYPE})(\\(([^)]*)\\))?!?: .+$`);
 
 /** 破坏性标记位于冒号之后的标题。 */
-const MISPLACED_BANG = new RegExp(`^(${TYPES})(\\(([^)]*)\\))?:\\s*!\\s*(.*)$`);
+const MISPLACED_BANG = new RegExp(`^(${TYPE})(\\(([^)]*)\\))?:\\s*!\\s*(.*)$`);
 
 /** 不参与校验的标题前缀。 */
 const SKIPPABLE = /^(Merge |Revert |revert:|fixup! |squash! )/;

@@ -97,7 +97,7 @@ function assertSupportedSegment(segment: string): void {
  * 重新解析；通配段与 `**` 依据 dirent 类型解析，因此从不进入符号链接
  * 目录，也从不匹配点开头的名字。node 只为 `**` 展开记录了
  * `follow: false`，所以通配侧行为是本遍历器自己的契约，由
- * repo-files.spec.ts 固定，而非 node 的跨版本保证；四个消费门禁的当前
+ * `matchesRepoGlob` 与门禁自身的违规样本固定，而非 node 的跨版本保证；四个消费门禁的当前
  * 模式中不存在覆盖符号链接目录的通配段，故语料不变。`**` 跨越零个或
  * 多个目录。末段匹配文件与符号链接；损坏或成环的符号链接随后在调用方
  * 的 realpathSync 中立刻失败，而不是缩小被扫描的语料；而字面非末段下
@@ -215,6 +215,41 @@ function expandGlob(
 /** 判断模式段是否含 `*` 或 `?`，即是否为通配段。 */
 function hasWildcard(segment: string): boolean {
   return segment.includes('*') || segment.includes('?')
+}
+
+/**
+ * 判断一个相对仓库路径是否匹配一条门禁 glob。
+ *
+ * \`**\` 跨零个或多个目录；段内的 \`*\` 匹配除点开头名字以外的任意文本。比较忽略
+ * 大小写，与 {@link uniqueRepoFiles} 选择语料的方式一致，因此配置里的 \`Docs/\`
+ * 与磁盘上的 \`docs/\` 不会造成差异。
+ *
+ * @param path - 相对仓库、斜杠分隔的路径。
+ * @param pattern - 门禁配置里的 glob。
+ * @returns 匹配时为 true。
+ */
+export function matchesRepoGlob(path: string, pattern: string): boolean {
+  const parts = path.split('/')
+  const segments = pattern.split('/')
+  const matchesSegment = (segment: string, name: string): boolean => {
+    if (!segment.includes('*')) return segment.toLowerCase() === name.toLowerCase()
+    if (name.startsWith('.')) return false
+    const source = segment.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+    return new RegExp('^' + source + '$', 'i').test(name)
+  }
+  const visit = (index: number, cursor: number): boolean => {
+    if (index === segments.length) return cursor === parts.length
+    const segment = segments[index]
+    if (segment === '**') {
+      for (let next = cursor; next <= parts.length; next++) {
+        if (visit(index + 1, next)) return true
+      }
+      return false
+    }
+    if (cursor >= parts.length) return false
+    return matchesSegment(segment, parts[cursor] ?? '') && visit(index + 1, cursor + 1)
+  }
+  return visit(0, 0)
 }
 
 /**

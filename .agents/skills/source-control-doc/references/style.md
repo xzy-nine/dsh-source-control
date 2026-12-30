@@ -23,7 +23,7 @@
 
 ## 简短摘要
 
-每个手写页面都以简短的 `Summary` 开头：一段三到五句的文字，说明读者能做什么或观察到什么、读者为何在意、运行模型，以及最重要的边界。目录与各章节承载细节；放置与章节顺序见 [structure-hierarchy.md](structure-hierarchy.md)。英文包 README 的 Summary 还受 `verify-package-readme-summaries` 限制在 100 个 `wc -w` 式词以内。
+每个手写页面都以简短的 `Summary` 开头：一段三到五句的文字，说明读者能做什么或观察到什么、读者为何在意、运行模型，以及最重要的边界。目录与各章节承载细节；放置与章节顺序见 [structure-hierarchy.md](structure-hierarchy.md)。英文 `README.en.md` 的上限由 `verify-doc-budgets` 与 `scripts/doc-budgets.manifest.json` 决定。
 
 <a id="controlled-technical-english"></a>
 

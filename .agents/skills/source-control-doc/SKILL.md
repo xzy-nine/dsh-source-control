@@ -48,7 +48,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 
 文档陈述产品今天的行为；操作类断言的唯一可采信证据是实际运行过。每份新文档、以及每个声称操作、命令、默认值、错误或平台差异的新段落，都必须走本流程。
 
-1. **写安装指引前先判定对象类型。** 读事实，绝不看文件夹名：`package.json` 里是否有 `source-control.bundle.patch` 声明，入口文件是什么插件形态（`apply` 导出或默认服务导出是插件；朴素模块 API 是库）。bundle 用 `source-control plugin --profile <name> add <package>` 安装，且只有这一种包形态会让该命令激活 profile 层；plugin 以 `cordis.yml` 行挂载；库是依赖，没有自己的安装路径。特殊形态的包（库、bundle）用自己的 README 模板——绝不为插件写不适用的安装指引。
+1. **写安装指引前先判定对象类型。** 读事实，绝不看文件夹名：`package.json` 里是否有 `dsh.bundle.patch` 声明，入口文件是什么插件形态（`apply` 导出或默认服务导出是插件；朴素模块 API 是库）。bundle 用 `dsh plugin --profile <name> add <package>` 安装，且只有这一种包形态会让该命令激活 profile 层；plugin 以 `cordis.yml` 行挂载；库是依赖，没有自己的安装路径。特殊形态的包（库、bundle）用自己的 README 模板——绝不为插件写不适用的安装指引。
 2. **在当前检出上实际运行每个声称的操作。** 逐条执行文档将要展示的 CLI 命令、配置片段、profile 或 patch 示例；只记录你观察到的内容，包括确切输出、告警与失败形态。若某条断言依赖你没有的密钥或网络，说明这一点并点明验证所有者，而不是断言其行为。
 3. **删掉无法复现的内容。** 绝不凭记忆、类比或相邻包 README 搬运命令、字段、默认值或行为。断言无法复现时，改正断言——不是改正测试。
 4. **对照最新 master 检查旧文档。** 修订既有页面前先 `git fetch origin`，把该节与 `origin/master` 对比；配对 sidecar 可恢复任一侧最后确认的文本。master 上的过期陈述仍然是错的：按代码改正，而不是按旧散文。
