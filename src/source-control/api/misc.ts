@@ -167,10 +167,64 @@ function requiredFilePathOf(str: (name: string) => string, sendBadRequest: (mess
  * 取配置写入位置参数。
  *
  * @param str - 上下文给出的字符串参数读取器。
- * @returns 位置；未给出时按当前仓库处理。
+ * @returns 位置；仓库作用域接受 `repo` 与 `local`，非法值返回 null。
  */
-function configLocationOf(str: (name: string) => string): 'local' | 'global' {
-	return str('location') as 'local' | 'global';
+function configLocationOf(str: (name: string) => string): 'local' | 'global' | null {
+	const location = str('location');
+	if (location === 'global') return 'global';
+	if (location === 'repo' || location === 'local') return 'local';
+	return null;
+}
+
+/**
+ * 取用户身份命令的写入位置并校验。
+ *
+ * @param str - 上下文给出的字符串参数读取器。
+ * @param repo - 目标仓库路径；空串表示无仓库。
+ * @param sendBadRequest - 回投 400 的函数。
+ * @returns 配置位置；非法或缺少仓库时为 null。
+ */
+function userDetailLocationOf(str: (name: string) => string, repo: string, sendBadRequest: (message: string) => void): 'local' | 'global' | null {
+	const location = configLocationOf(str);
+	if (location === null) { sendBadRequest('未知的配置位置'); return null; }
+	if (location === 'local' && repo === '') { sendBadRequest('缺少 repo'); return null; }
+	return location;
+}
+
+/**
+ * 收集用户身份编辑的写入动作。
+ *
+ * @param repo - 目标仓库路径；空串时只写全局位置。
+ * @param str - 上下文给出的字符串参数读取器。
+ * @param bool - 上下文给出的布尔参数读取器。
+ * @param location - 配置写入位置。
+ * @returns 写入动作列表。
+ */
+function editUserWrites(
+	repo: string, str: (key: string) => string, bool: (key: string) => boolean, location: 'local' | 'global',
+): UserDetailWrite[] {
+	const fields: readonly ['name', 'email'] = ['name', 'email'];
+	const writes: UserDetailWrite[] = fields.map((field) => () => setConfigValue(repo, 'user.' + field, str(field), location));
+	if (repo !== '' && bool('deleteLocalName')) writes.push(() => unsetConfigValue(repo, 'user.name', 'local'));
+	if (repo !== '' && bool('deleteLocalEmail')) writes.push(() => unsetConfigValue(repo, 'user.email', 'local'));
+	return writes;
+}
+
+/**
+ * 处理用户身份写命令：校验位置后执行对应写入并回投结果。
+ *
+ * @param ctx - 命令上下文。
+ * @returns 无。
+ */
+async function handleUserDetailCommand(ctx: ApiContext): Promise<void> {
+	const { command, repo, str, bool, respond, sendBadRequest } = ctx;
+	const location = userDetailLocationOf(str, repo, sendBadRequest);
+	if (location === null) return;
+	const fields: readonly ['name', 'email'] = ['name', 'email'];
+	const writes: UserDetailWrite[] = command === 'editUserDetails'
+		? editUserWrites(repo, str, bool, location)
+		: fields.filter((field) => bool(field)).map((field) => () => unsetConfigValue(repo, 'user.' + field, location));
+	respond({ command, errors: await userDetailWrites(writes) });
 }
 
 /** 一次用户身份配置写入。 */
@@ -502,22 +556,11 @@ export async function handleMiscCommand(ctx: ApiContext): Promise<boolean> {
 			break;
 		}
 		case 'deleteUserDetails': {
-			const location = configLocationOf(str);
-			const writes: UserDetailWrite[] = [];
-			if (bool('name')) writes.push(() => unsetConfigValue(repo, 'user.name', location));
-			if (bool('email')) writes.push(() => unsetConfigValue(repo, 'user.email', location));
-			respond({ command: 'deleteUserDetails', errors: await userDetailWrites(writes) });
+			await handleUserDetailCommand(ctx);
 			break;
 		}
 		case 'editUserDetails': {
-			const location = configLocationOf(str);
-			const writes: UserDetailWrite[] = [
-				() => setConfigValue(repo, 'user.name', str('name'), location),
-				() => setConfigValue(repo, 'user.email', str('email'), location),
-			];
-			if (bool('deleteLocalName')) writes.push(() => unsetConfigValue(repo, 'user.name', 'local'));
-			if (bool('deleteLocalEmail')) writes.push(() => unsetConfigValue(repo, 'user.email', 'local'));
-			respond({ command: 'editUserDetails', errors: await userDetailWrites(writes) });
+			await handleUserDetailCommand(ctx);
 			break;
 		}
 		/*

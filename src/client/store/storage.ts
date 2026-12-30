@@ -121,11 +121,13 @@ export function settleStorageWrite(write: Promise<void>): void {
 /**
  * 首次预取宿主状态快照到内存缓存。
  *
- * @param cwd - 会话工作区路径。
+ * 空路径表示无工作区的全局作用域：已记录工作区路径时保留原路径，不把仓库级写入改投到全局。
+ *
+ * @param cwd - 会话工作区路径；空串表示只读写全局状态。
  * @returns 无。
  */
 export async function primeStorage(cwd: string): Promise<void> {
-	currentCwd = cwd;
+	if (cwd !== '' || currentCwd === null) currentCwd = cwd;
 	if (primed) return;
 	if (priming !== null) return priming;
 	priming = (async () => {

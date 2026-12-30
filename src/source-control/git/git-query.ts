@@ -6,6 +6,7 @@
  */
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { gitOrThrow, runGit } from '../git-exec.js';
 import { STATUS_LIMIT, forEachStatusRecord, parseStatusSnapshot } from './status-parse.js';
 import type { WorkingTreeEntry, WorkingTreeSnapshot } from './status-parse.js';
@@ -217,7 +218,9 @@ export async function getCommits(
 /**
  * 读取设置面板使用的仓库配置。
  *
- * @param repo - 仓库路径。
+ * 仓库路径为空时读取全局配置，不依赖任何仓库。
+ *
+ * @param repo - 仓库路径；空串表示只读全局配置。
  * @param remotes - 已知远程名。
  * @returns 仓库配置；读取失败时 `config` 为 null 且 `error` 为错误文本。
  */
@@ -616,17 +619,27 @@ export async function repoRoot(pathOfPotentialRepo: string): Promise<string | nu
  * 分三次读（合并、`--local`、`--global`）要跑三个子进程，`--show-scope` 一次即可给出
  * 每条记录的作用域，按作用域分流与分次读取等价。
  *
- * @param repo - 仓库路径。
+ * 仓库路径为空时以用户主目录为工作目录读取全局配置，不依赖任何仓库；读取绕过短时只读缓存，
+ * 全局配置写入后立即读到当前值。
+ *
+ * @param repo - 仓库路径；空串表示只读全局配置。
  * @returns 三种视图；配置文件不存在时三者都为空对象。
  */
 async function readConfigScoped(repo: string): Promise<ScopedConfigs> {
-	const result = await runGit(['config', '--list', '-z', '--includes', '--show-scope'], repo);
+	const globalOnly = repo === '';
+	const result = await runGit(
+		['config', '--list', '-z', '--includes', '--show-scope'],
+		globalOnly ? homedir() : repo,
+		globalOnly ? { noCache: true, globalConfigWrite: true } : { noCache: true },
+	);
 	if (result.code !== 0) {
 		/* 配置文件缺失时 git 报 `unable to read config file`。 */
 		if (result.stderr.includes('unable to read config file')) return { merged: {}, local: {}, global: {} };
 		throw new Error(result.stderr.trim() || result.stdout.trim() || 'git config 执行失败');
 	}
-	return parseScopedConfigList(result.stdout);
+	const parsed = parseScopedConfigList(result.stdout);
+	if (!globalOnly) return parsed;
+	return { merged: parsed.global, local: {}, global: parsed.global };
 }
 
 /**

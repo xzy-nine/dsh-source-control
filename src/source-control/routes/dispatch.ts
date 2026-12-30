@@ -22,7 +22,24 @@ import { currentRoutesState } from './state.js';
  * 不要求会话仓库的命令：日志位置、反馈与客户端日志与仓库无关，工作区声明也不带仓库
  * （会话全部隐藏时客户端发的是空声明，`repo` 为空）。
  */
-const REPO_FREE_COMMANDS: ReadonlySet<string> = new Set(['debugInfo', 'feedbackInfo', 'submitFeedback', 'logEvent', 'setActiveWorkspaces']);
+const REPO_FREE_COMMANDS: ReadonlySet<string> = new Set([
+	'debugInfo', 'feedbackInfo', 'submitFeedback', 'logEvent', 'setActiveWorkspaces',
+	'loadConfig', 'readState', 'writeSettings', 'mergeLegacyEntries',
+]);
+
+/**
+ * 用户身份命令是否只操作全局配置。
+ *
+ * 全局配置不依赖仓库；仓库位置（`repo` / `local`）仍要求非空 `repo`。
+ *
+ * @param command - 命令名。
+ * @param msg - 请求体。
+ * @returns 无仓库也可执行时为 true。
+ */
+function isRepoFreeUserDetailCommand(command: string, msg: Record<string, unknown>): boolean {
+	if (command !== 'editUserDetails' && command !== 'deleteUserDetails') return false;
+	return msg.location === 'global';
+}
 
 /*
  * 并发请求合并：同一仓库、同一命令、同一参数的请求同时到达时只执行一轮，其余等它的结果。
@@ -79,7 +96,7 @@ async function handleApiInScope(command: string, payload: unknown, aiDeps: AiCom
 	/** 记下本条命令的耗时。 */
 	const recordCost = (): void => { recordCommandCost(command, Date.now() - started, repo, refreshIdParam, scope.spawns); };
 	// 日志与反馈与仓库无关：面板未选中仓库时也要能用。
-	if (!repo && !REPO_FREE_COMMANDS.has(command)) {
+	if (!repo && !REPO_FREE_COMMANDS.has(command) && !isRepoFreeUserDetailCommand(command, msg)) {
 		return badRequestPayload('缺少 repo');
 	}
 
