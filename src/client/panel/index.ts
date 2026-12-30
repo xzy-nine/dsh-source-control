@@ -41,7 +41,8 @@ import { lastRefreshText as relativeRefreshText } from './graph/refresh-time.ts'
 import { useRepos } from './repo-tree/use-repos.ts';
 import { findNodeByPath } from './repo-tree/repo-tree.ts';
 import { mentionPathOf } from './changes/change-tree.ts';
-import { workspaceEmptyOf } from './repo-tree/workspace-empty.ts';
+import { connectionLostEmpty, workspaceEmptyOf } from './repo-tree/workspace-empty.ts';
+import { useConnectionLost, type ConnectionHandleLike } from './connection.ts';
 import { addBusy, busyFlagsOf, removeBusy, setBusyLabel } from './busy.ts';
 import { primaryActionOf } from './commit/submit-state.ts';
 import { AI_SECTION_ANCHOR, formatDate } from './settings/settings.ts';
@@ -62,6 +63,8 @@ export interface GitGraphPanelProps extends Pick<ExternalOpenHandlers, 'onReveal
 	readonly cwd?: string | undefined;
 	/** 会话 id，用于持久化存储库选中与展开状态。 */
 	readonly sessionId: string;
+	/** DSH 后端连接服务；服务缺席时为 undefined。 */
+	readonly connection?: ConnectionHandleLike | undefined;
 	/** 打开文件差异（打开右侧栏 Diff 页）。 */
 	readonly onOpenDiff?: ((target: unknown) => void) | undefined;
 
@@ -94,7 +97,7 @@ function issueLinkingConfigOf(settings: Settings): unknown {
  * @param props - 见 {@link GitGraphPanelProps}。
  * @returns 面板元素。
  */
-export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
+export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
 	const {
 		settings, setSettings, settingsOpen, setSettingsOpen, settingsTab, setSettingsTab, settingsAnchor, setSettingsAnchor,
 		rescanPending, layout, refreshClock, graphScrollRef, storageReady,
@@ -151,10 +154,14 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		? (selectedNode.available ? selectedNode.path : null)
 		: (treeStatus === 'loading' || !workspaceIsRepo ? null : (cwd ?? null));
 	const hasWorkspace = cwd !== undefined;
-	/** 读不到仓库数据时的空态；更改区与图形区取同一份判据。 */
+	/** 后端断链的空态模式；连接正常时为 null。 */
+	const connectionLost = useConnectionLost(connection);
+	/** 读不到仓库数据时的空态；断链时优先于仓库状态。 */
 	const workspaceEmpty = React.useMemo(
-		() => workspaceEmptyOf({ hasWorkspace, treeLoading: treeStatus === 'loading', selectedNode, workspaceIsRepo }),
-		[hasWorkspace, treeStatus, selectedNode, workspaceIsRepo],
+		() => (connectionLost === null
+			? workspaceEmptyOf({ hasWorkspace, treeLoading: treeStatus === 'loading', selectedNode, workspaceIsRepo })
+			: connectionLostEmpty(connectionLost.state)),
+		[connectionLost, hasWorkspace, treeStatus, selectedNode, workspaceIsRepo],
 	);
 
 	const maxCommits = useMaxCommits(workingTreePath);
@@ -247,6 +254,19 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 		}
 		wasOnScreen.current = onScreen;
 	}, [onScreen, refresh, refreshTree, workingTreePath]);
+
+	/** 连接恢复后刷新：断链期间面板不取数，恢复时补回这段变化。 */
+	const wasConnectionLost = React.useRef(false);
+	React.useEffect(() => {
+		if (connectionLost !== null) {
+			wasConnectionLost.current = true;
+			return;
+		}
+		if (!wasConnectionLost.current) return;
+		wasConnectionLost.current = false;
+		refreshTree();
+		void refresh('reconcile', { fresh: true });
+	}, [connectionLost, refresh, refreshTree]);
 	/** 选中仓库的忙碌分级；分区按控件用途取用，慢操作不会禁用无关按钮。 */
 	const busyFlags = React.useMemo(() => busyFlagsOf(state.busy, workingTreePath), [state.busy, workingTreePath]);
 	/** 未解决的冲突条目数：大于零时提交按钮禁用，冲突分组据此显示。 */
@@ -504,6 +524,11 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 	 */
 	const runEmptyAction = React.useCallback((empty: { readonly actionKind: string; readonly path: string }) => {
 		if (emptyActionBusy) return;
+		if (empty.actionKind === 'reconnect') {
+			logClient('I', 'action', '用户操作：重新连接后端');
+			connection?.reconnect();
+			return;
+		}
 		/** 该动作的目标与执行体；两种动作只有这两项不同。 */
 		let target: string;
 		let perform: () => Promise<void>;
@@ -531,7 +556,7 @@ export function GitGraphPanel({ cwd, sessionId, onOpenDiff, onRevealPath, pickDi
 			// 重扫会在发现完成后重算选中，新仓库因此直接成为当前仓库。
 			rescan();
 		})();
-	}, [cwd, emptyActionBusy, rescan]);
+	}, [cwd, emptyActionBusy, rescan, connection]);
 
 	/**
 	 * 在进度条下执行一次不刷新的预备调用。

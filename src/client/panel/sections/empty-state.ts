@@ -1,11 +1,11 @@
 /**
- * 面板空态：工作区里没有仓库，或选中的节点尚未检出。
+ * 面板空态：工作区里没有仓库、选中的节点尚未检出，或与后端连接断开。
  *
  * 没有可读的仓库数据时，面板在存储库区之后只渲染这一块内容：提交框、变更列表与提交图都不显示，
  * 由这里说明原因并给出唯一的下一步动作。
  */
 import React from 'react';
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client';
+import { Button, IconWarningTriangleOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import css from '../../css/sections.module.css';
 
 /** 空态的内容。 */
@@ -16,6 +16,8 @@ export interface WorkspaceEmptyState {
 	readonly description: string;
 	/** 主按钮文案；为 null 时不显示按钮。 */
 	readonly action: string | null;
+	/** 以警告样式呈现：显示警告图标。 */
+	readonly warning: boolean;
 }
 
 /** 空态组件的属性。 */
@@ -36,6 +38,8 @@ export function WorkspaceEmpty({ empty, busy, onAction }: WorkspaceEmptyProps): 
 	return React.createElement(
 		'div',
 		{ className: css.workspaceEmpty },
+		empty.warning && React.createElement('span', { className: css.workspaceEmptyIcon },
+			React.createElement(IconWarningTriangleOutlineRegular, { size: 20 })),
 		React.createElement('div', { className: css.workspaceEmptyTitle }, empty.title),
 		React.createElement('div', { className: css.workspaceEmptyText }, empty.description),
 		empty.action !== null && React.createElement(Button, {

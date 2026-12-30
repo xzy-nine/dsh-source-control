@@ -1,14 +1,14 @@
 /**
- * 面板空态的判据：什么情况下读不到仓库数据，以及唯一的下一步动作是什么。
+ * 面板空态的判据：什么情况下用一块空态取代更改区与图形区，以及唯一的下一步动作是什么。
  *
- * 判据是纯函数：面板据此决定存储库区之后显示空态还是更改区与图形区，更改区与图形区因此
- * 不会停在取数占位。不依赖 React，可直接单测。
+ * 仓库状态与后端连接状态各自给出空态：仓库状态由 {@link workspaceEmptyOf} 判定，断链由
+ * {@link connectionLostEmpty} 判定。判据是纯函数，不依赖 React，可直接单测。
  */
 import type { RepoNode } from '../../shared/types.ts';
 import { t } from '../../i18n.ts';
 
 /** 空态里可执行的动作。 */
-export type WorkspaceEmptyAction = 'init-workspace' | 'init-submodule' | 'none';
+export type WorkspaceEmptyAction = 'init-workspace' | 'init-submodule' | 'reconnect' | 'none';
 
 /** 一块面板空态。 */
 export interface WorkspaceEmpty {
@@ -22,6 +22,8 @@ export interface WorkspaceEmpty {
 	readonly actionKind: WorkspaceEmptyAction;
 	/** 动作的目标路径：初始化子模块时为子模块路径，其余为空串。 */
 	readonly path: string;
+	/** 以警告样式呈现时附带警告图标。 */
+	readonly warning: boolean;
 }
 
 /** 空态判据的入参。 */
@@ -51,6 +53,7 @@ function unavailableNodeEmpty(node: RepoNode): WorkspaceEmpty | null {
 			action: t('初始化子模块'),
 			actionKind: 'init-submodule',
 			path: node.path,
+			warning: false,
 		};
 	}
 	return {
@@ -59,6 +62,7 @@ function unavailableNodeEmpty(node: RepoNode): WorkspaceEmpty | null {
 		action: null,
 		actionKind: 'none',
 		path: node.path,
+		warning: false,
 	};
 }
 
@@ -77,6 +81,7 @@ function absentRepositoryEmpty(treeLoading: boolean, workspaceIsRepo: boolean): 
 		action: t('初始化仓库'),
 		actionKind: 'init-workspace',
 		path: '',
+		warning: false,
 	};
 }
 
@@ -93,4 +98,31 @@ export function workspaceEmptyOf(input: WorkspaceEmptyInput): WorkspaceEmpty | n
 	if (!input.hasWorkspace) return null;
 	if (input.selectedNode !== null) return unavailableNodeEmpty(input.selectedNode);
 	return absentRepositoryEmpty(input.treeLoading, input.workspaceIsRepo);
+}
+
+/**
+ * 取后端断链时的面板空态。
+ *
+ * @param state - 连接状态：已断开或重连中。
+ * @returns 断链空态。
+ */
+export function connectionLostEmpty(state: 'disconnected' | 'connecting'): WorkspaceEmpty {
+	if (state === 'connecting') {
+		return {
+			title: t('正在重新连接后端…'),
+			description: t('连接恢复后会自动刷新仓库数据。'),
+			action: t('立即重连'),
+			actionKind: 'reconnect',
+			path: '',
+			warning: true,
+		};
+	}
+	return {
+		title: t('与后端连接已断开'),
+		description: t('无法读取仓库数据；连接恢复后会自动刷新，也可以立即重连。'),
+		action: t('重新连接'),
+		actionKind: 'reconnect',
+		path: '',
+		warning: true,
+	};
 }
