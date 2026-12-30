@@ -1,6 +1,6 @@
 {
   "name": "dsh-source-control",
-  "version": "3.4.1",
+  "version": "3.5.0",
   "description": "右侧边栏的 Git 源代码管理面板",
   "license": "MIT",
   "author": "xzy-nine",
