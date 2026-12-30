@@ -11,7 +11,7 @@ description: 创建、重构、评审、审计或迁移 dsh-source-control 的 M
 
 ## 摘要
 
-dsh-source-control 文档标准：让每一页都可检索、新人可读，并且精确到足以让 agent 与维护者使用。先执行仓库 `AGENTS.md` 与已落地的门禁，再用本工作流处理页面层级、渐进细节与语料库审计。每个事实只有一个所有者：源码、测试、生成的清单、包 README、指南、Agent Note 与 scratch 各自持有自己那类真相。`范例 README` README 对是格式的参考范例。
+dsh-source-control 文档标准：让每一页都可检索、新人可读，并且精确到足以让 agent 与维护者使用。先执行仓库 `AGENTS.md` 与已落地的门禁，再用本工作流处理页面层级、渐进细节与语料库审计。每个事实只有一个所有者：源码、测试、生成的清单、包 README、指南、Agent Note 与 scratch 各自持有自己那类真相。
 
 <a id="table-of-contents"></a>
 
@@ -40,7 +40,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 5. 按该顺序写 `Summary`、`Table of Contents`、面向用户的内容、面向开发者的内容、可选的 `Further Exploration` 与最后的 `Dev Note`（文档类型允许时）。
 6. 校验页面与其声明的所有者一致：标题、列表、表格、代码与链接的布局保持稳定，改动不超出该页范围。
 7. 对照源码、测试、生成器、包元数据或当前决策所有者校验每条断言，并按下方事实核查流程实际运行页面所指示的操作。先更新所有者，再改任何派生产物。
-8. 先跑聚焦检查，再跑 `pnpm run test:docs`、`pnpm run test:docs`、`pnpm run lint` 与 `git diff --check`；完整复读 diff，先查正确性，再查简洁度与仓库契合度。
+8. 先跑聚焦检查，再跑 `pnpm run test:docs`、`pnpm run lint` 与 `git diff --check`；完整复读 diff，先查正确性，再查简洁度与仓库契合度。
 
 <a id="fact-check-procedure-test-do-not-assume"></a>
 
@@ -106,7 +106,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 - [元数据与链接](references/metadata-links.md)：README frontmatter、description 语义与仓库路径。
 - [页面结构与层级](references/structure-hierarchy.md)：必需章节顺序、章节摘要、从用户到开发者的推进、docs 树放置、小规则文件、Further Exploration 与 Dev Note 归属。
 - [页面风格](references/style.md)：简短摘要、`-----` 章节分隔线、可折叠内容节与强调纪律。
-- [评审标准](references/review.md)：新人测试、证据检查、参考范例与校验命令。
+- [评审标准](references/review.md)：新人测试、证据检查与校验命令。
 
 句子级契约覆盖与编辑判断用 [source-control-prose-standard](../source-control-prose-standard/SKILL.md)。
 

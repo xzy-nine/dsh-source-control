@@ -5,7 +5,7 @@ description: 审计或修复读起来像泄漏的推理记录的散文时使用�
 
 # 精简思维链泄漏
 
-思维链泄漏的散文，其视角是编写会话而不是仓库：它引用只有那个会话能看到的制品，叙述变更而不是状态，或者与已经离场的评审者争论。当段落承载事实分句时，修复从不只是删除——把每个分句重述成在 HEAD 上成立，然后删掉周围的记录；不承载任何事实分句的段落（审计代号、控制流叙述）直接删除。**必需背景：** [source-control-prose-standard](../source-control-prose-standard/SKILL.md) 拥有本技能所套用的完整命题规则；归档的 committed-artifact-citations 记录保存引用规则的历史理由。这是指引，不是脚本。
+思维链泄漏的散文，其视角是编写会话而不是仓库：它引用只有那个会话能看到的制品，叙述变更而不是状态，或者与已经离场的评审者争论。当段落承载事实分句时，修复从不只是删除——把每个分句重述成在 HEAD 上成立，然后删掉周围的记录；不承载任何事实分句的段落（审计代号、控制流叙述）直接删除。**必需背景：** [source-control-prose-standard](../source-control-prose-standard/SKILL.md) 拥有本技能所套用的完整命题规则。这是指引，不是脚本。
 
 <a id="the-one-test"></a>
 
@@ -47,7 +47,7 @@ description: 审计或修复读起来像泄漏的推理记录的散文时使用�
 ## 工作流
 
 1. 范围与排除按 [source-control-prose-standard](../source-control-prose-standard/SKILL.md)：要求显式范围；绝不触碰 `vendor/` 或 `.agents/notes/archived/`。录制 fixture 与快照是派生物，不是散文目标：改动拥有它们的源或场景，并且只有授权行为变更需要新证据时才重新生成。
-2. 先做只读审计：运行[召回题库](references/recall-batteries.md)（带 `--hidden` 以便搜到 `.agents/`），用已知正例与近似负例校准每个探针，再信任其输出，然后按语义判断每个命中。题库是探针而不是定义——原清理的每一轮评审都发现了题库漏掉的案例，所以还要在没有具体模式的情况下，读范围内最密集的散文（模块 JSDoc、README、Agent Note）。
+2. 先做只读审计：运行[召回题库](references/recall-batteries.md)（带 `--hidden` 以便搜到 `.agents/`），用已知正例与近似负例校准每个探针，再信任其输出，然后按语义判断每个命中。题库是探针而不是定义——它会漏掉没有任何探针匹配的案例，所以还要在没有具体模式的情况下，读范围内最密集的散文（模块 JSDoc、README、Agent Note）。
 3. 按面先修所有者：生成的目录 → 追踪每个消费方，修源 JSDoc 或生成器模板，再重新生成所有派生物；提交信息规则 → 格式规则只在 `.githooks/commit-msg` 与 `scripts/verify-commit-messages.mjs` 各写一份，类型不设白名单；散文 → 遵循[轻量例行流程](../../../Docs/AGENTS.md#writing-rules)；逐字围栏 → 只改一次源，再重新生成派生物；面向模型或用户的字符串 → 经 [source-control-prose-standard](../source-control-prose-standard/SKILL.md) 路由，且只有拿到所属行为证据时才改动，否则保持不变并报告推迟。
 4. 删除任何内容之前，枚举该段落的命题（prose-standard 规则），并对照[过度纠正陷阱](references/examples.md#overcorrection-traps)：那些把义务翻转成认可、把假设提升为已交付特性、删掉真实事实，或丢掉证据来源的精简。
 5. 校验：重跑题库，预期只剩获准保留项、本技能自身目录，以及所属记录中被引用的证据；确认每个剩余引用在 HEAD 上可解析；对触及的面运行门禁（文档与引用用 `pnpm run test:docs`）。
