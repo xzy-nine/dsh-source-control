@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import React from 'react';
-import { parallel } from '../../harness.mjs';
+import { serial } from '../../harness.mjs';
 import { loadClientModule } from '../../helpers/client-module.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,12 +27,22 @@ function fakeSlots() {
 	};
 }
 
-/** 经客户端入口安装构建产物里的真实注册逻辑。 */
-function registerInto(slots) {
+/** 经客户端入口安装构建产物里的真实注册逻辑；options 可注入 remote 替身。 */
+function registerInto(slots, options = {}) {
 	const disposers = [];
 	clientModule.apply({
 		effect(run) { const dispose = run(); if (typeof dispose === 'function') disposers.push(dispose); },
-		inject() {},
+		inject(_deps, callback) {
+			const scope = {
+				get(name) {
+					if (name === 'remote') return options.remote;
+					if (name === 'remote:sourceControl') return options.namespace;
+					return undefined;
+				},
+				effect(run) { const dispose = run(); if (typeof dispose === 'function') disposers.push(dispose); },
+			};
+			callback(scope);
+		},
 		get() { return undefined; },
 		slots,
 	});
@@ -60,8 +70,8 @@ async function withDom(run) {
 	}
 }
 
-parallel('规范设置页', (t) => {
-	t.test('只注册组合包设置页，卸载一并撤销', () => {
+serial('规范设置页', async (t) => {
+	await t.test('只注册组合包设置页，卸载一并撤销', () => {
 		const slots = fakeSlots();
 		const dispose = registerInto(slots);
 		const bundle = slots.entries.find((e) => e.meta.name === 'plugins.bundle.config' && e.meta.key === 'dsh-source-control');
@@ -72,7 +82,7 @@ parallel('规范设置页', (t) => {
 		assert.equal(slots.entries.some((e) => e.meta.name === 'plugins.bundle.config'), false, '卸载时撤销注册');
 	});
 
-	t.test('组合包设置页组件：无 close prop 也渲染全局设置且无仓库页签', async () => {
+	await t.test('组合包设置页组件：无 close prop 也渲染全局设置且无仓库页签', async () => {
 		const slots = fakeSlots();
 		const dispose = registerInto(slots);
 		const bundle = slots.entries.find((e) => e.meta.name === 'plugins.bundle.config');
@@ -94,14 +104,14 @@ parallel('规范设置页', (t) => {
 		});
 	});
 
-	t.test('页签项随仓库上下文显示或隐藏「仓库设置」', () => {
+	await t.test('页签项随仓库上下文显示或隐藏「仓库设置」', () => {
 		const withRepo = clientModule.settingsTabItems(true).map((tab) => tab.value);
 		const withoutRepo = clientModule.settingsTabItems(false).map((tab) => tab.value);
 		assert.deepEqual(withRepo, ['repo', 'global', 'feedback', 'debug'], '有仓库上下文时仓库页签照常显示');
 		assert.deepEqual(withoutRepo, ['global', 'feedback', 'debug'], '无仓库上下文时隐藏仓库页签');
 	});
 
-	t.test('无仓库上下文：规范设置页默认落在全局设置，展示全局、反馈、调试三个页签', async () => {
+	await t.test('无仓库上下文：规范设置页默认落在全局设置，展示全局、反馈、调试三个页签', async () => {
 		const slots = fakeSlots();
 		const dispose = registerInto(slots);
 		const entry = slots.entries.find((e) => e.meta.name === 'plugins.bundle.config' && e.meta.key === 'dsh-source-control');
@@ -125,5 +135,63 @@ parallel('规范设置页', (t) => {
 				dispose();
 			}
 		});
+	});
+
+	await t.test('无仓库上下文：全局设置读取 Git 全局身份，不发送仓库路径', async () => {
+		const calls = [];
+		const slots = fakeSlots();
+		const namespace = new Proxy({}, {
+			get(_target, prop) {
+				if (prop === 'then' || typeof prop !== 'string') return undefined;
+				return async (request) => {
+					const command = prop;
+					calls.push({ command, ...request });
+					if (command === 'loadConfig') {
+						return {
+							ok: true,
+							value: {
+								command, error: null,
+								config: {
+									branches: {}, diffTool: null, guiDiffTool: null, pushDefault: null, remotes: [],
+									user: {
+										name: { local: null, global: 'GlobalUser' },
+										email: { local: null, global: 'global@example.com' },
+									},
+								},
+							},
+						};
+					}
+					if (command === 'readState') return { ok: true, value: { command, settings: null, layout: null, refFilters: {}, workspaces: {} } };
+					return { ok: true, value: { command, error: null } };
+				};
+			},
+		});
+		const dispose = registerInto(slots, { remote: { $mount: async () => () => {}, sourceControl: namespace } });
+		const entry = slots.entries.find((e) => e.meta.name === 'plugins.bundle.config' && e.meta.key === 'dsh-source-control');
+		try {
+			await withDom(async () => {
+				const container = document.getElementById('root');
+				const reactRoot = createDomRoot(container);
+				try {
+					await React.act(async () => {
+						reactRoot.render(React.createElement(entry.component, { view: 'page' }));
+					});
+					const deadline = Date.now() + 2000;
+					while (Date.now() < deadline && calls.filter((call) => call.command === 'loadConfig').length === 0) {
+						await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+					}
+					await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+					assert.ok((container.textContent ?? '').includes('GlobalUser'), '无仓库上下文仍显示全局用户名');
+					const load = calls.find((call) => call.command === 'loadConfig');
+					assert.ok(load !== undefined, '调用 loadConfig 读取全局配置');
+					assert.equal(load.repo, '', '全局读取不携带仓库路径');
+					assert.equal(load.remotes.length, 0);
+				} finally {
+					await React.act(async () => { reactRoot.unmount(); });
+				}
+			});
+		} finally {
+			dispose();
+		}
 	});
 });

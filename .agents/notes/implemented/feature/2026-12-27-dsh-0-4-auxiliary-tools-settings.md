@@ -14,7 +14,7 @@ DSH `0.4.0-alpha.1` 起，辅助模型服务、工具注册表与 `plugins.bundl
 
 ### 版本下限与依赖
 
-`engines.dsh` 上调为 `>=0.4.0-alpha.1 <0.4.1-0`，`devDependencies` 与 `peerDependencies` 的 DSH 模块同步对齐，并新增 `@deepseek-ai/dsh-tools` 与 `@deepseek-ai/dsh-auxiliary-model`；`@deepseek-ai/cordis` 下限为 `>=4.2.2-alpha.3 <5`。旧宿主不再声明支持后，`src/client/api/remote-keys.ts` 的点号键回退直接删除，只按冒号键读取；`baselines/dual-track-baseline.json` 不变。
+`engines.dsh` 上调为 `>=0.4.0-alpha.1 <0.4.1-0 || 0.4.1-alpha.1`，`devDependencies` 与 `peerDependencies` 的 DSH 模块同步对齐，并新增 `@deepseek-ai/dsh-tools` 与 `@deepseek-ai/dsh-auxiliary-model`；`@deepseek-ai/cordis` 下限为 `>=4.2.2-alpha.3 <5`。旧宿主不再声明支持后，`src/client/api/remote-keys.ts` 的点号键回退直接删除，只按冒号键读取；`baselines/dual-track-baseline.json` 不变。
 
 ### 辅助模型默认路径
 

@@ -10,6 +10,9 @@ import { splitLines } from './repo-files.ts'
 
 const ROOT = resolve(import.meta.dirname, '..')
 
+/** 技能 description 的长度上限，防止摘要挤占常驻上下文。 */
+const DESCRIPTION_LIMIT = 320
+
 /** 返回对象形状的 YAML 值；其他形状一律返回 undefined。 */
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -45,6 +48,48 @@ function skillDirectories(root: string): string[] {
  */
 export function collectSkillInvocationMetadataViolations(root: string): string[] {
   const violations: string[] = []
+
+  const allSkillsRoot = resolve(root, '.agents/skills')
+  if (existsSync(allSkillsRoot)) {
+    for (const entry of readdirSync(allSkillsRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const relativeRoot = '.agents/skills/' + entry.name
+      const skillFile = resolve(root, relativeRoot, 'SKILL.md')
+      if (!existsSync(skillFile)) {
+        violations.push(relativeRoot + ': skill directory has no SKILL.md')
+        continue
+      }
+      let frontmatter: Record<string, unknown>
+      try {
+        frontmatter = parseSkillFrontmatter(readFileSync(skillFile, 'utf8'))
+      } catch (error) {
+        violations.push(relativeRoot + '/SKILL.md: ' + (error instanceof Error ? error.message : String(error)))
+        continue
+      }
+      if (frontmatter.name !== entry.name) {
+        violations.push(relativeRoot + '/SKILL.md: frontmatter name must equal the directory name "' + entry.name + '"')
+      }
+      const description = frontmatter.description
+      if (typeof description !== 'string' || description.trim() === '') {
+        violations.push(relativeRoot + '/SKILL.md: description must be a non-empty string')
+      } else {
+        if (/[\r\n]/.test(description)) violations.push(relativeRoot + '/SKILL.md: description must be a single line')
+        if (description.length > DESCRIPTION_LIMIT) {
+          violations.push(relativeRoot + '/SKILL.md: description is ' + String(description.length) + ' characters, limit is ' + String(DESCRIPTION_LIMIT))
+        }
+      }
+      const referencesRoot = resolve(root, relativeRoot, 'references')
+      if (existsSync(referencesRoot)) {
+        const skillSource = readFileSync(skillFile, 'utf8')
+        for (const reference of readdirSync(referencesRoot, { withFileTypes: true })) {
+          if (!reference.isFile() || !reference.name.endsWith('.md')) continue
+          if (!skillSource.includes('references/' + reference.name)) {
+            violations.push(relativeRoot + '/references/' + reference.name + ' is not linked from SKILL.md')
+          }
+        }
+      }
+    }
+  }
 
   for (const skill of skillDirectories(root)) {
     const relativeRoot = `.agents/skills/${skill}`

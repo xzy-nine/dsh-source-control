@@ -14,6 +14,7 @@ import { openExternal } from '../ui/context-menu.ts';
 import { OPEN_ON_FORGE_TEXT } from '../shared/forge.ts';
 import { forgeCommitForBranches } from '../shared/github.ts';
 import { avatarUrlsOf, titleOf, type RefLabel } from './row-model.ts';
+import { placeCardArrow, sameCardArrowPlacement, type CardArrowPlacement } from './card-arrow.ts';
 import css from '../css/graph.module.css';
 import { cx } from '../css/cx.ts';
 import { t } from '../i18n.ts';
@@ -56,6 +57,8 @@ export interface CommitCardBodyProps extends CommitCardTextFields {
 	readonly message: string | null;
 	readonly onTranslate?: ((text: string) => void) | undefined;
 	readonly onCancelTranslate?: (() => void) | undefined;
+	/** 所悬停提交行的元素；给出时在卡片上渲染指向该行中心的尖角。 */
+	readonly anchorRef?: React.RefObject<HTMLElement | null> | undefined;
 }
 
 /**
@@ -120,8 +123,37 @@ function CardChip({ label }: { readonly label: RefLabel }) {
  */
 export function CommitCardBody({
 	commit, labels, stats, remotes, remoteBranches, formatDate, formatDetail, markdown, showAvatars, message,
-	translation, translatedFrom, translating, translateReady, onTranslate, onCancelTranslate,
+ 	translation, translatedFrom, translating, translateReady, onTranslate, onCancelTranslate, anchorRef,
 }: CommitCardBodyProps) {
+	const cardRef = React.useRef<HTMLDivElement>(null);
+	const [arrow, setArrow] = React.useState<CardArrowPlacement | null>(null);
+	const anchorElement = anchorRef?.current ?? null;
+	/* 卡片高度随正文、统计与译文变化，位置在每次提交后按行与卡片的矩形重算。 */
+	React.useLayoutEffect(() => {
+		if (anchorElement === null) { setArrow(null); return undefined; }
+		const update = (): void => {
+			const card = cardRef.current;
+			if (card === null) return;
+			const next = placeCardArrow(card.getBoundingClientRect(), anchorElement.getBoundingClientRect());
+			setArrow((previous) => (sameCardArrowPlacement(previous, next) ? previous : next));
+		};
+		update();
+		window.addEventListener('scroll', update, true);
+		window.addEventListener('resize', update);
+		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+		if (cardRef.current !== null) observer?.observe(cardRef.current);
+		return () => {
+			window.removeEventListener('scroll', update, true);
+			window.removeEventListener('resize', update);
+			observer?.disconnect();
+		};
+	}, [anchorElement]);
+	const arrowStyle = arrow === null ? undefined : {
+		...(arrow.top === undefined ? {} : { top: arrow.top }),
+		...(arrow.bottom === undefined ? {} : { bottom: arrow.bottom }),
+		...(arrow.left === undefined ? {} : { left: arrow.left }),
+		...(arrow.right === undefined ? {} : { right: arrow.right }),
+	};
 	const isUncommitted = commit.hash === '*';
 	const dated = typeof commit.date === 'number' && Number.isFinite(commit.date);
 	const timeText = dated ? formatDate(commit.date) : '';
@@ -148,7 +180,12 @@ export function CommitCardBody({
 	const openOnForgeLabel = forgeCommit === null ? '' : t(OPEN_ON_FORGE_TEXT, { name: forgeCommit.name });
 	return React.createElement(
 		'div',
-		{ className: css.card },
+		{ className: css.card, ref: cardRef, 'data-arrow-side': arrow?.side ?? 'right' },
+		anchorRef !== undefined && React.createElement('span', {
+			className: css.cardArrow,
+			'aria-hidden': 'true',
+			style: arrowStyle,
+		}),
 		React.createElement(
 			'div',
 			{ className: css.cardHead },

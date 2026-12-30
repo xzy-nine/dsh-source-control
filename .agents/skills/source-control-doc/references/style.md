@@ -6,7 +6,7 @@
 
 ## 摘要
 
-页面级风格偏好，让 dsh-source-control 页面易于扫读且难以误读：简短的 Summary、受控技术英语、主要部分之间的 `-----` 分隔线、保持章节标题可见的 `<details>` 折叠，以及有节制的强调。模板是 `范例 README` README 对。
+页面级风格偏好，让 dsh-source-control 页面易于扫读且难以误读：简短的 Summary、受控技术英语、主要部分之间的 `-----` 分隔线、保持章节标题可见的 `<details>` 折叠，以及有节制的强调。
 
 <a id="table-of-contents"></a>
 
@@ -23,7 +23,7 @@
 
 ## 简短摘要
 
-每个手写页面都以简短的 `Summary` 开头：一段三到五句的文字，说明读者能做什么或观察到什么、读者为何在意、运行模型，以及最重要的边界。目录与各章节承载细节；放置与章节顺序见 [structure-hierarchy.md](structure-hierarchy.md)。英文包 README 的 Summary 还受 `verify-package-readme-summaries` 限制在 100 个 `wc -w` 式词以内。
+每个手写页面都以简短的 `Summary` 开头：一段三到五句的文字，说明读者能做什么或观察到什么、读者为何在意、运行模型，以及最重要的边界。目录与各章节承载细节；放置与章节顺序见 [structure-hierarchy.md](structure-hierarchy.md)。英文 `README.en.md` 的上限由 `verify-doc-budgets` 与 `scripts/doc-budgets.manifest.json` 决定。
 
 <a id="controlled-technical-english"></a>
 
@@ -50,7 +50,7 @@
 
 ## 可折叠内容节
 
-把面向开发者的细节与末尾的 Dev Note 折进 GitHub 原生的 `<details>`/`<summary>` 块。保持章节标题（H2 或 H3）及其 `<a id>` 锚点可见；只折叠标题下的内容。块内 `<summary>` 之后留一个空行，每行 Markdown 保持在第 0 列（缩进的内容会变成代码块），并在空行之后用 `</details>` 关闭。折叠内的标题、列表、表格与链接正常解析，并保留其锚点。`范例 README` README 对演示了两处折叠：实现节与 Dev Note。
+把面向开发者的细节与末尾的 Dev Note 折进 GitHub 原生的 `<details>`/`<summary>` 块。保持章节标题（H2 或 H3）及其 `<a id>` 锚点可见；只折叠标题下的内容。块内 `<summary>` 之后留一个空行，每行 Markdown 保持在第 0 列（缩进的内容会变成代码块），并在空行之后用 `</details>` 关闭。折叠内的标题、列表、表格与链接正常解析，并保留其锚点。
 
 包 README 中，`## Model Experience` 与 `## Known Limitations and Deferred Work` 保持为最后两个 H2 标题。把 limitations 的锚点紧接在其 H2 之后，免得它变成前一个 Model Experience 正文的一部分。把末尾的 Dev Note 作为带锚点的 H3 放在 limitations 节下。被明确豁免 limitations 节的包可以使用 H2 的 Dev Note。
 
@@ -58,7 +58,7 @@
 
 ## 强调纪律
 
-粗体只留给改变行为的那条从句，或真正重要的那组比较。基准表里，把列标题与每行的最佳值加粗，如参考范例所示。
+粗体只留给改变行为的那条从句，或真正重要的那组比较。基准表里，把列标题与每行的最佳值加粗。
 
 <a id="dev-note"></a>
 

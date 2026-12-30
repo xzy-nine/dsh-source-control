@@ -1,6 +1,6 @@
 # 泄漏示例（少样本）
 
-提炼自 2026-08 的全仓清理及其多轮评审。用它们识别主导原则，而不是当作文本模板。本文件刻意引用泄漏原文作为校准材料——[召回题库](recall-batteries.md)排除本技能目录，其措辞在其他地方不构成许可。
+用它们识别主导原则，而不是当作文本模板。本文件刻意引用泄漏原文作为校准材料——[召回题库](recall-batteries.md)排除本技能目录，其措辞在其他地方不构成许可。
 
 被引用的英文原句是泄漏示例本体，逐字保留；点评与说明使用中文。
 
@@ -42,9 +42,9 @@
 
 ### 未提交草稿的章节号
 
-**泄漏：** "Layering follows the design (v2 §3.2): `src/core/` is the pure core."
+**泄漏：** "Layering follows the design (v2 §3.2): `src/shared/` is the pure core."
 
-**修复：** "Layering: `src/core/` is the pure core."
+**修复：** "Layering: `src/shared/` is the pure core."
 
 无人提交的草稿的 `§N` 无法解析。对照："escapes per RFC 9110 §10.1.5" 保留——外部标准按设计在仓库外解析，拥有自身 § 编号的已提交文档可以按章节引用。
 
@@ -54,7 +54,7 @@
 
 **泄漏：** "`src/client/` is the shell (T4); the P-I migration owns the adapters."
 
-**修复：** "`src/client/` is the shell; the adapters live in `src/client/adapters/`."
+**修复：** "`src/client/` is the shell; the adapters live in `src/client/api/`."
 
 阶段标签索引的是一份从未落地的计划。用该阶段产出的东西替换标签。
 
@@ -308,7 +308,7 @@ alternatives-considered 体裁是获准的归属地；评审者与轮次不属�
 
 ## 过度纠正陷阱
 
-下列每个陷阱都曾在原清理中交付，并在评审中被抓住。精简一段之前，先枚举它的命题。
+下列每个陷阱都曾在一次清理中交付并修正。精简一段之前，先枚举它的命题。
 
 <a id="flipping-an-obligation-into-an-endorsement"></a>
 
@@ -338,11 +338,11 @@ alternatives-considered 体裁是获准的归属地；评审者与轮次不属�
 
 ### 连同周围的记录一起删掉真实事实
 
-**原始：** "The gate notice narrates the check order; the notice text is also what `verify-doc-typecheck` compiles against."
+**原始：** "The gate notice narrates the check order; the notice text is also what `scripts/gate-hint.ts` prints."
 
 **过度纠正：** "…"（整句作为叙述被删除。）
 
-**正确：** "The notice text is what `verify-doc-typecheck` compiles against."
+**正确：** "The notice text is what `scripts/gate-hint.ts` prints."
 
 句子一半是叙述，另一半是承重的耦合。当命题共享一行时，删除分句，不是删除整句。
 

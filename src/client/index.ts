@@ -14,6 +14,7 @@ import { errorText } from '../shared/error-text.ts';
 import { stringListOf } from '../shared/record-list.ts';
 import { FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { GitGraphPanel } from './panel/index.ts';
+import type { ConnectionHandleLike } from './panel/connection.ts';
 import { diffFileAddress, gitDiffAddress, gitDiffTitle, parseGitDiffAddress, type GitDiffScope } from './diff/resource-path.ts';
 import { installOverlay } from './ui/overlay-host.ts';
 import type { ContextMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client';
@@ -90,6 +91,7 @@ interface SessionsServiceLike {
 /** 侧栏正文组件收到的席位属性。 */
 interface GitGraphTabProps {
 	readonly sessionId: string;
+	readonly connection?: ConnectionHandleLike | undefined;
 	readonly useSessions?: SessionsSelectorHook | undefined;
 	readonly useSessionRetainInfo?: ((sessionId: string, selector: (retain: SessionRetain | undefined) => unknown) => unknown) | undefined;
 	readonly useTabInfo?: TabInfoHook | undefined;
@@ -232,6 +234,7 @@ function GitGraphTab(props: GitGraphTabProps): React.ReactElement {
 	}, [tabActions, sessionId, cwd]);
 	return React.createElement(GitGraphPanel, {
 		sessionId,
+		connection: props.connection,
 		onInsertText: insertText,
 		cwd: typeof cwd === 'string' ? cwd : undefined,
 		onOpenDiff,
@@ -592,6 +595,7 @@ export function apply(ctx: ClientContextLike): void {
 	const gitGraphTab = (props: Record<string, unknown>) => React.createElement(GitGraphTab, {
 		...(props as unknown as GitGraphTabProps),
 		revealPath,
+		connection: ctx.get?.('connection') as ConnectionHandleLike | undefined,
 		uiWorkspace: ctx.get?.('uiWorkspace') as GitGraphTabProps['uiWorkspace'],
 		terminals: ctx.get?.('webTerminals') as GitGraphTabProps['terminals'],
 		sidebarRightService: ctx.get?.('sidebarRight') as GitGraphTabProps['sidebarRightService'],

@@ -313,6 +313,7 @@ function CommitRowView({
 	// 行标题：批量翻译或单条翻译的译文首行可用时用它，否则用原文。
 	const title = titleOf(commit);
 	const shownTitle = translatedTitle(title, message, translation, translatedFrom) ?? title;
+	const anchorRef = React.useRef<HTMLDivElement>(null);
 	const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
 		event.preventDefault();
 		const target = event.target as HTMLElement;
@@ -328,6 +329,7 @@ function CommitRowView({
 		{
 			className: cx(css.row, selected && css.isSelected, isUncommitted && css.rowUncommitted, isMuted && css.rowMuted, stickyHead && css.rowStickyHead),
 			'data-hash': commit.hash,
+			ref: anchorRef,
 			role: 'button',
 			tabIndex: 0,
 			'aria-pressed': selected,
@@ -374,6 +376,7 @@ function CommitRowView({
 			commit, labels, stats, message, formatDate, formatDetail, markdown, showAvatars,
 			remotes, remoteBranches: containingRemotes ?? commit.remotes?.map((remote) => remote.name) ?? [],
 			translation, translatedFrom, translating, translateReady,
+			anchorRef,
 			// 行内按哈希自建闭包，父组件因此只传稳定的两个回调。
 			onTranslate: (text) => { onTranslateCommit?.(commit.hash, text); },
 			onCancelTranslate: () => { onCancelTranslateCommit?.(commit.hash); },

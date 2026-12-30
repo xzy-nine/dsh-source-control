@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs/promises';
 import nodePath from 'node:path';
+import { homedir } from 'node:os';
 import type { ConfigLocation, ErrorInfo, PushMode, ResetMode } from './git-types.js';
 import type { GitResult } from '../git-exec.js';
 import { upstreamShortName } from './git-parse.js';
@@ -40,10 +41,11 @@ function stripTrailingNewlines(text: string): string {
  * 跑一次 git，并把非零退出码转成错误文本。
  *
  * @param args - 参数数组，按原样传给 git。
- * @param cwd - 工作目录，必须是仓库或其子目录。
+ * @param cwd - 工作目录，必须是仓库或其子目录；全局配置写入时为用户主目录。
+ * @param options - 透传给执行层的选项；全局配置写入带 `globalConfigWrite` 与 `quietWrite`。
  * @returns 成功为 null；失败为 stderr 文本（去掉末尾换行），stderr 为空时退回 stdout，两者皆空时返回通用失败文本。
  */
-async function gitErrorInfo(args: readonly string[], cwd: string, options: { readonly quietWrite?: boolean; readonly cancelKey?: string } = {}): Promise<ErrorInfo> {
+async function gitErrorInfo(args: readonly string[], cwd: string, options: { readonly quietWrite?: boolean; readonly cancelKey?: string; readonly globalConfigWrite?: boolean } = {}): Promise<ErrorInfo> {
 	let result: GitResult;
 	try {
 		result = await runGit(args, cwd, options);
@@ -782,26 +784,40 @@ export function revertCommit(repo: string, commitHash: string, parentIndex: numb
 /**
  * 写入一条配置。
  *
- * @param repo - 仓库路径。
+ * 全局位置不依赖仓库：以用户主目录为工作目录写入，跳过仓库级目录所有权短路。
+ *
+ * @param repo - 仓库路径；全局位置忽略。
  * @param key - 配置键。
  * @param value - 配置值。
  * @param location - 写入位置。
  * @returns 成功为 null；失败为 git 的 stderr 文本。
  */
 export function setConfigValue(repo: string, key: string, value: string, location: ConfigLocation): Promise<ErrorInfo> {
+	if (location === 'global') {
+		return gitErrorInfo(['config', '--global', key, value], homedir(), { quietWrite: true, globalConfigWrite: true });
+	}
 	return gitErrorInfo(['config', '--' + location, key, value], repo);
 }
 
 /**
  * 删除一条配置的全部取值。
  *
- * @param repo - 仓库路径。
+ * 键不存在时 git 以退出码 5 结束，按成功处理；全局位置不依赖仓库。
+ *
+ * @param repo - 仓库路径；全局位置忽略。
  * @param key - 配置键。
  * @param location - 配置所在位置。
  * @returns 成功为 null；失败为 git 的 stderr 文本。
  */
-export function unsetConfigValue(repo: string, key: string, location: ConfigLocation): Promise<ErrorInfo> {
-	return gitErrorInfo(['config', '--' + location, '--unset-all', key], repo);
+export async function unsetConfigValue(repo: string, key: string, location: ConfigLocation): Promise<ErrorInfo> {
+	const global = location === 'global';
+	const args = ['config', global ? '--global' : '--' + location, '--unset-all', key];
+	const result = await runGit(args, global ? homedir() : repo, global ? { quietWrite: true, globalConfigWrite: true } : {});
+	if (result.code === 0 || result.code === 5) return null;
+	const stderr = stripTrailingNewlines(result.stderr);
+	if (stderr !== '') return stderr;
+	const stdout = stripTrailingNewlines(result.stdout);
+	return stdout !== '' ? stdout : `git ${args[0] ?? ''} 执行失败`;
 }
 
 /**

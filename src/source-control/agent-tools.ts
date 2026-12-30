@@ -7,6 +7,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { commitStaged, stagePaths, unstagePaths } from './git/worktree-ops.js';
+import { gitOrThrow } from './git-exec.js';
 import { generateAiCommit } from './routes/ai.js';
 import type { AiCommitDeps } from './ai/ai-deps.js';
 import { logInfo } from './log/logger.js';
@@ -86,11 +87,9 @@ function definePathTool(ctx: AgentToolsContext, defineTool: DefineTool, kind: Pa
 	const staging = kind === 'stage';
 	const name = staging ? 'source_control_stage' : 'source_control_unstage';
 	const description = staging
-		? '暂存指定的文件或文件夹路径到 Git 暂存区。paths 为空数组时暂存全部变更。'
-		: '取消暂存指定的文件或文件夹路径。paths 为空数组时取消全部暂存。';
-	const pathRule = staging ? '要暂存的路径（相对仓库根）；空数组表示全部。' : '要取消暂存的路径（相对仓库根）；空数组表示全部。';
-	const resultKey = staging ? 'staged' : 'unstaged';
-	const verb = staging ? '已暂存' : '已取消暂存';
+		? '暂存指定路径或文件到 Git 暂存区，paths 为空数组时暂存全部变更。'
+		: '取消暂存指定路径或文件，paths 为空数组时取消全部暂存。';
+	const pathRule = staging ? '要暂存的路径或文件（相对仓库根）；空数组表示全部。' : '要取消暂存的路径或文件（相对仓库根）；空数组表示全部。';
 	const parameters = {
 			paths: { type: 'array', items: { type: 'string' }, description: pathRule },
 			repo: { type: 'string', description: '仓库路径；省略时使用调用会话的工作目录。' },
@@ -100,19 +99,20 @@ function definePathTool(ctx: AgentToolsContext, defineTool: DefineTool, kind: Pa
 		additionalProperties: false,
 		properties: {
 			repo: { type: 'string', required: true },
-			[resultKey]: { type: 'array', items: { type: 'string' }, required: true },
+			status: { type: 'string', required: true },
 		},
 	};
 	const render = (_args: unknown, value: unknown): Array<{ type: string; text: string }> => {
-		const result = value as Record<string, unknown>;
-		return [{ type: 'text', text: `${verb} ${String((result[resultKey] as string[]).length)} 个路径：${String(result.repo)}` }];
+		const result = value as { repo: string; status: string };
+		return [{ type: 'text', text: `仓库状态（${result.repo}）：\n${result.status}` }];
 	};
 	const execute = async (args: { paths?: string[]; repo?: string }, exec: ToolExecContext): Promise<Record<string, unknown>> => {
 		const repo = targetRepoOf(ctx, exec, args.repo);
 		const paths = [...(args.paths ?? [])].filter((item) => typeof item === 'string' && item !== '');
 		await (staging ? stagePaths(repo, paths) : unstagePaths(repo, paths));
+		const status = (await gitOrThrow(['-c', 'core.quotePath=false', 'status', '--short', '--branch', '--untracked-files=all'], repo)).trimEnd();
 		logInfo('repo', `Agent ${staging ? '暂存' : '取消暂存'} ${String(paths.length)} 个路径：${repo}`);
-		return { repo, [resultKey]: paths };
+		return { repo, status };
 	};
 	return defineTool({ name, description, parameters, output: { schema, render }, execute });
 }
@@ -150,7 +150,7 @@ export function defineUnstageTool(ctx: AgentToolsContext, defineTool: DefineTool
 export function defineCommitTool(ctx: AgentToolsContext, aiDeps: AiCommitDeps, defineTool: DefineTool): unknown {
 	return defineTool({
 		name: 'source_control_commit',
-		description: '用默认模型为暂存区改动生成提交信息并提交。生成失败或提交信息为空时不提交。',
+ 		description: '暂存区存在改动时，用默认模型生成规范的提交信息并提交。生成失败或提交信息为空时不提交。',
 		parameters: {
 			repo: { type: 'string', description: '仓库路径；省略时使用调用会话的工作目录。' },
 			amend: { type: 'boolean', description: '是否修补上一次提交。' },

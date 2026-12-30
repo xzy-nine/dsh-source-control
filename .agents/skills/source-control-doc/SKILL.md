@@ -11,7 +11,7 @@ description: 创建、重构、评审、审计或迁移 dsh-source-control 的 M
 
 ## 摘要
 
-dsh-source-control 文档标准：让每一页都可检索、新人可读，并且精确到足以让 agent 与维护者使用。先执行仓库 `AGENTS.md` 与已落地的门禁，再用本工作流处理页面层级、渐进细节与语料库审计。每个事实只有一个所有者：源码、测试、生成的清单、包 README、指南、Agent Note 与 scratch 各自持有自己那类真相。`范例 README` README 对是格式的参考范例。
+dsh-source-control 文档标准：让每一页都可检索、新人可读，并且精确到足以让 agent 与维护者使用。先执行仓库 `AGENTS.md` 与已落地的门禁，再用本工作流处理页面层级、渐进细节与语料库审计。每个事实只有一个所有者：源码、测试、生成的清单、包 README、指南、Agent Note 与 scratch 各自持有自己那类真相。
 
 <a id="table-of-contents"></a>
 
@@ -40,7 +40,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 5. 按该顺序写 `Summary`、`Table of Contents`、面向用户的内容、面向开发者的内容、可选的 `Further Exploration` 与最后的 `Dev Note`（文档类型允许时）。
 6. 校验页面与其声明的所有者一致：标题、列表、表格、代码与链接的布局保持稳定，改动不超出该页范围。
 7. 对照源码、测试、生成器、包元数据或当前决策所有者校验每条断言，并按下方事实核查流程实际运行页面所指示的操作。先更新所有者，再改任何派生产物。
-8. 先跑聚焦检查，再跑 `pnpm run test:docs`、`pnpm run test:docs`、`pnpm run lint` 与 `git diff --check`；完整复读 diff，先查正确性，再查简洁度与仓库契合度。
+8. 先跑聚焦检查，再跑 `pnpm run test:docs`、`pnpm run lint` 与 `git diff --check`；完整复读 diff，先查正确性，再查简洁度与仓库契合度。
 
 <a id="fact-check-procedure-test-do-not-assume"></a>
 
@@ -48,7 +48,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 
 文档陈述产品今天的行为；操作类断言的唯一可采信证据是实际运行过。每份新文档、以及每个声称操作、命令、默认值、错误或平台差异的新段落，都必须走本流程。
 
-1. **写安装指引前先判定对象类型。** 读事实，绝不看文件夹名：`package.json` 里是否有 `source-control.bundle.patch` 声明，入口文件是什么插件形态（`apply` 导出或默认服务导出是插件；朴素模块 API 是库）。bundle 用 `source-control plugin --profile <name> add <package>` 安装，且只有这一种包形态会让该命令激活 profile 层；plugin 以 `cordis.yml` 行挂载；库是依赖，没有自己的安装路径。特殊形态的包（库、bundle）用自己的 README 模板——绝不为插件写不适用的安装指引。
+1. **写安装指引前先判定对象类型。** 读事实，绝不看文件夹名：`package.json` 里是否有 `dsh.bundle.patch` 声明，入口文件是什么插件形态（`apply` 导出或默认服务导出是插件；朴素模块 API 是库）。bundle 用 `dsh plugin --profile <name> add <package>` 安装，且只有这一种包形态会让该命令激活 profile 层；plugin 以 `cordis.yml` 行挂载；库是依赖，没有自己的安装路径。特殊形态的包（库、bundle）用自己的 README 模板——绝不为插件写不适用的安装指引。
 2. **在当前检出上实际运行每个声称的操作。** 逐条执行文档将要展示的 CLI 命令、配置片段、profile 或 patch 示例；只记录你观察到的内容，包括确切输出、告警与失败形态。若某条断言依赖你没有的密钥或网络，说明这一点并点明验证所有者，而不是断言其行为。
 3. **删掉无法复现的内容。** 绝不凭记忆、类比或相邻包 README 搬运命令、字段、默认值或行为。断言无法复现时，改正断言——不是改正测试。
 4. **对照最新 master 检查旧文档。** 修订既有页面前先 `git fetch origin`，把该节与 `origin/master` 对比；配对 sidecar 可恢复任一侧最后确认的文本。master 上的过期陈述仍然是错的：按代码改正，而不是按旧散文。
@@ -106,7 +106,7 @@ dsh-source-control 文档标准：让每一页都可检索、新人可读，并�
 - [元数据与链接](references/metadata-links.md)：README frontmatter、description 语义与仓库路径。
 - [页面结构与层级](references/structure-hierarchy.md)：必需章节顺序、章节摘要、从用户到开发者的推进、docs 树放置、小规则文件、Further Exploration 与 Dev Note 归属。
 - [页面风格](references/style.md)：简短摘要、`-----` 章节分隔线、可折叠内容节与强调纪律。
-- [评审标准](references/review.md)：新人测试、证据检查、参考范例与校验命令。
+- [评审标准](references/review.md)：新人测试、证据检查与校验命令。
 
 句子级契约覆盖与编辑判断用 [source-control-prose-standard](../source-control-prose-standard/SKILL.md)。
 

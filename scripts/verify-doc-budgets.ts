@@ -11,7 +11,7 @@
  * @module scripts/verify-doc-budgets
  */
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { docSystem, repoRoot } from './doc-system.config.ts'
 import { gateHint } from './gate-hint.ts'
@@ -53,9 +53,28 @@ function normalizePath(path: string): string {
 
 const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as Record<string, number>
 
+/** 同一文件连续超限达到该次数后，诊断额外提示上调是既有合法入口。 */
+const RAISE_HINT_STREAK = 3
+
+/** 连续超限计数文件；只记录失败，文件通过时清除条目。 */
+const ATTEMPTS_PATH = resolve(root, '.dsh-ops', 'doc-budget-attempts.json')
+
+/** 读取上次记录的连续超限次数；文件缺失或损坏时为空表。 */
+function readAttempts(): Record<string, number> {
+  if (!existsSync(ATTEMPTS_PATH)) return {}
+  try {
+    const parsed = JSON.parse(readFileSync(ATTEMPTS_PATH, 'utf8')) as unknown
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
+    return parsed as Record<string, number>
+  } catch {
+    return {}
+  }
+}
+
 const listOnly = process.argv.includes('--list')
 const failures: string[] = []
 const rows: string[] = []
+const overPaths: string[] = []
 
 /** 配置声明必须配预算的常驻文档。 */
 const covered = uniqueRepoFiles(root, docSystem.budgetCoveragePatterns).map(file => toRepoPath(file.abs))
@@ -83,12 +102,31 @@ for (const [path, ceiling] of Object.entries(manifest)) {
   rows.push(`${words <= ceiling ? 'ok  ' : 'OVER'}  ${String(words).padStart(6)} / ${String(ceiling).padEnd(6)} ${path}`)
   if (words > ceiling) {
     failures.push(`${path}: ${words} words exceeds the ${ceiling}-word ceiling — relocate or condense per Docs/AGENTS.md (raising the ceiling requires justification in the change)`)
+    overPaths.push(path)
   }
 }
 
 if (listOnly) {
   console.log(rows.join('\n'))
   process.exit(0)
+}
+
+// 连续超限计数写盘失败不影响门禁结果。
+try {
+  const attempts = readAttempts()
+  const next: Record<string, number> = {}
+  for (const path of overPaths) {
+    const key = normalizePath(path)
+    const count = (attempts[key] ?? 0) + 1
+    next[key] = count
+    if (count >= RAISE_HINT_STREAK) {
+      failures.push(`${path}: has exceeded its ceiling ${count} times in a row — the ceiling is a guardrail; when the content genuinely needs the space, raising it is a legitimate option, state the reason for the manifest diff in the change (Docs/AGENTS.md#wordcount-budgets)`)
+    }
+  }
+  mkdirSync(resolve(root, '.dsh-ops'), { recursive: true })
+  writeFileSync(ATTEMPTS_PATH, JSON.stringify(next, null, 2) + '\n')
+} catch {
+  // 计数只影响诊断的措辞，读写失败时保持既有失败信息。
 }
 
 if (failures.length > 0) {

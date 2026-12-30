@@ -44,24 +44,16 @@ description: 用于新增、审计、精简、归档、恢复或评审 dsh-sourc
 
 这些示例设定了门槛；其中的字数说明篇幅不是判据。
 
-删除此类已实施记录：
-
-- 折叠后的侧边栏控制栏——533 词：已关闭的小型 UI 行为；
-- issue-policy 模块归属——已完成函数搬迁与导入改接，行为不变。
+删除此类已实施记录：仅描述小型 UI 调整或纯机械变更的记录，例如只改展示文案或只做重命名搬迁（当前活跃语料没有已确认符合删除条件的样本；遇到时按此判据删除，不归档）。
 
 保留此类已实施记录：
 
-- 事件溯源会话——248 词：基础性权威与持久化边界；
-- 单一 Harness-home 解析器——596 词：跨产品归属规则；
-- 项目会话目录——628 词：持久化存储与身份策略；
-- 并行 pre-push 门禁——400 词：处于交界处，但仍指导门禁排期与资源调优；
-- 丢弃的图片内容块——334 词：保留到多模态支持落地，因为它写明了协同重新引入条件。
+- [host-capability-face](../../notes/implemented/architecture/2026-11-04-host-capability-face.md)：宿主能力面与进程树终止的跨平台边界仍约束未来接入；
+- [test-execution-topology](../../notes/implemented/testing/2026-11-02-test-execution-topology.md)：测试并发与断言口径是长期测试策略。
 
 对于 rejected 记录：
 
-- 继续合并 compaction 包拆分——426 词：合并这些包的诱惑仍然有分量；
-- 删除经由工具调用流式上报 workflow 进度——972 词：其 ACP/UI 前提已过时；
-- 删除丢弃 ACP 终端元数据——362 词：后续「仅自动化 ACP」的决策已解决该问题。
+- [host-capability-non-adoption](../../notes/rejected/architecture/2026-11-04-host-capability-non-adoption.md)：逐项说明宿主能力为何在数据模型、作用域或生命周期上不对齐，仍能阻止反复重估。
 
 <a id="archive-one-implemented-note"></a>
 
@@ -69,11 +61,10 @@ description: 用于新增、审计、精简、归档、恢复或评审 dsh-sourc
 
 每份 Agent Note 是单个 `.md` 文件：归档移动这一个文件，不涉及对侧译本或伴随记录。
 
-1. 把 `foo.md` 从 `implemented/<kind>/` 移到 `archived/<kind>/`；归档路径中有意不含 `implemented`。
-2. 不改正文。仅在 `Status: implemented` 紧下方插入 `Archived: YYYY-MM-DD`，使用归档日期。
-3. 不要翻译、重排、更新事实或修复记录内的链接。既有标题标点与空行布局原样保留，不是归档的前提。
-4. 搜索来自活跃散文的入站链接。把它们改指向当前权威；仅当有意引用历史快照时才改为归档路径；否则删除。绝不从归档记录向外校验或修复链接。
-5. 运行 `pnpm run verify-archived-agent-notes --write`。其仅追加模式先证明每份既有封印仍然匹配，然后只加入新记录的 hash。随后运行常规校验。
+1. 先判断记录该归档（上述分类）。确定归档后运行 `pnpm run archive-agent-note -- .agents/notes/implemented/<kind>/<file>.md`：脚本把文件 `git mv` 到 `archived/<kind>/`（路径中有意不含 `implemented`），在 `Status: implemented` 紧下方插入归档日期行，并以 `--write` 重记封存哈希。
+2. 脚本不改正文其余部分。既有标题标点与空行布局原样保留，不是归档的前提。
+3. 不要翻译、重排、更新事实或修复记录内的链接。脚本结束时列出来自活跃文档的入站链接：把它们改指向当前权威，仅当有意引用历史快照时才改为归档路径，否则删除。绝不从归档记录向外校验或修复链接。
+4. 运行 `pnpm run verify-archived-agent-notes` 与常规校验。
 
 记录封印后，永不编辑、移动、翻译、重排或删除它。归档记录仍是有效的入站链接目标，但它们是历史快照，不是当前行为的权威。
 

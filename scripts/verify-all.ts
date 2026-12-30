@@ -23,6 +23,8 @@ const gates: Gate[] = [
   { script: 'verify-md-wrap', purpose: 'one physical line per paragraph' },
   { script: 'verify-md-links', purpose: 'relative links and fragments resolve' },
   { script: 'verify-doc-budgets', purpose: 'standing docs stay within their word ceilings' },
+  { script: 'verify-registries', purpose: 'declared registries match the repository' },
+  { script: 'verify-agent-text-references', purpose: 'agent-facing text cites existing scripts, paths and manifest keys' },
   { script: 'verify-agent-note-classification', purpose: 'Agent Note lifecycle/class paths and filenames' },
   { script: 'verify-agent-note-format', purpose: 'Agent Note headers, sections, and alternatives' },
   { script: 'verify-archived-agent-notes', purpose: 'sealed archive is frozen and append-only' },

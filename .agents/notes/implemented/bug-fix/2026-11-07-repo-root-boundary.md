@@ -27,7 +27,7 @@ Status: implemented
 
 未检出 → 检出是可用性翻转而非节点变化：`repo-preload.ts` 的 `syncAll` 记下上一轮每个节点的可用性，翻转成可用时把该节点移出「已取过领先/落后」集合，检出后重新取它自己的分支。
 
-工作区里没有任何仓库、或选中的子模块尚未检出时，更改区与图形区换成空态：提交框、变更列表与提交图都不渲染，只给一句说明与一个按钮（`git init` 或初始化子模块），见 `panel/workspace-empty.ts`。
+工作区里没有任何仓库、或选中的子模块尚未检出时，存储库区之后只显示一块面板级空态：更改区与图形区都不渲染，只给一句说明与一个按钮（`git init` 或初始化子模块），判据见 `panel/repo-tree/workspace-empty.ts`。
 
 ## Alternatives considered
 

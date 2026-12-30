@@ -13,12 +13,14 @@ import { repoRoot } from './doc-system.config.ts'
 /**
  * 各门禁的规则正家：门禁的 npm 脚本名到承载其规则的 Markdown 文件。
  *
- * 新增门禁时在这里登记；未登记的门禁走通用提示。
+ * 每个 `verify-*` 脚本都必须在此登记，`verify-agent-text-references` 检查这一点。
  */
 export const GATE_RULES: Readonly<Record<string, string>> = {
   'verify-md-wrap': 'Docs/AGENTS.md',
   'verify-md-links': 'Docs/AGENTS.md',
   'verify-doc-budgets': 'Docs/AGENTS.md',
+  'verify-registries': 'Docs/实现/构建与测试.md',
+  'verify-agent-text-references': 'Docs/实现/构建与测试.md',
   'verify-agent-note-classification': '.agents/notes/README.md',
   'verify-agent-note-format': '.agents/notes/README.md',
   'verify-archived-agent-notes': '.agents/notes/README.md',

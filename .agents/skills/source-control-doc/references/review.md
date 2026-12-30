@@ -14,7 +14,6 @@
 
 - [新人测试](#newcomer-test)
 - [证据评审](#evidence-review)
-- [参考范例](#reference-example)
 - [校验](#verification)
 - [Dev Note](#dev-note)
 
@@ -34,12 +33,6 @@
 
 只在某条陈述能帮助目标读者动手、推理或避免误用时保留它。把理由、历史、测试走查、重复清单与无关的包细节移到其所有者处。
 
-<a id="reference-example"></a>
-
-## 参考范例
-
-范例页演示了该格式：简短的 Summary；链接式目录；面向用户的使用节，覆盖读者能做什么与何时选用；GitHub 原生 `<details>` 折叠的开发者向设计与实现细节；Further Exploration；以及末尾的 Dev Note。以它的结构与证据标准作为范本，让每条断言落在其拥有的源码与证据上。
-
 <a id="verification"></a>
 
 ## 校验
@@ -47,8 +40,6 @@
 迭代时跑最小聚焦检查，之后跑常驻文档检查：
 
 ```sh
-pnpm run test:docs
-pnpm run test:docs
 pnpm run test:docs
 pnpm run lint
 git diff --check
