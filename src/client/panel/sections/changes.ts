@@ -21,8 +21,6 @@ import { indexGroupOf } from '../conflicts.ts';
 import { absolutePathOf } from '../changes/change-tree.ts';
 import { useStuckFolders } from '../../shared/use-stuck-folders.ts';
 import type { ChangeMenuDeps } from '../changes/change-menu.ts';
-import { WorkspaceEmpty } from './empty-state.ts';
-import type { SectionEmptyFields } from './empty-state.ts';
 import { refreshButton } from './refresh-button.ts';
 import { SectionHead } from './section-head.ts';
 import css from '../../css/sections.module.css';
@@ -30,7 +28,7 @@ import shared from '../../css/shared.module.css';
 import { cx } from '../../css/cx.ts';
 
 
-export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
+export interface ChangesSectionProps extends ChangeActions {
 	readonly entries: readonly WorkingTreeEntry[];
 	/** 工作区条目是否已在上限处截断：为 true 时计数只是下限。 */
 	readonly entriesTruncated: boolean;
@@ -107,11 +105,6 @@ export interface ChangesSectionProps extends ChangeActions, SectionEmptyFields {
 	readonly lastRefresh: string;
 	/** 把文件或文件夹写成 `@` 引用插进对话输入框；不可用时为 undefined。 */
 	readonly onAddToChat?: ((path: string, folder: boolean) => void) | undefined;
-	/**
-	 * 读不到仓库数据时的空态；为 null 时照常渲染提交框与变更列表。
-	 *
-	 * 非空时提交框与变更列表都不渲染：此时提交、暂存与丢弃都无处落地。
-	 */
 }
 
 /** 提交框的属性：更改分区属性中与提交信息、AI 与主按钮有关的部分。 */
@@ -298,7 +291,7 @@ const CommitBox = React.memo(CommitBoxView);
  * @returns 分区元素。
  */
 export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
-	const { entries, busy, phase, refreshing, lastRefresh, onRefresh, empty, emptyBusy, onEmptyAction } = props;
+	const { entries, busy, phase, refreshing, lastRefresh, onRefresh } = props;
 	// 变更列表的滚动容器：吸顶显隐按它的上沿判定。
 	const scrollRef = React.useRef<HTMLDivElement | null>(null);
 	/** 行集合签名：条目或折叠状态变化后重新挂上判定。 */
@@ -320,11 +313,7 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 		React.createElement(
 			'div',
 			{ className: css.workspaceBody },
-			// 空态整体取代提交框与变更列表：没有仓库时这两个控件无处落地。
-			empty !== null
-				? React.createElement(WorkspaceEmpty, { empty, busy: emptyBusy, onAction: onEmptyAction, fill: true })
-				: React.createElement(React.Fragment, null,
-					React.createElement(CommitBox, {
+			React.createElement(CommitBox, {
 				entries, busy, phase,
 				head: props.head, message: props.message, onMessageChange: props.onMessageChange,
 				amend: props.amend, onToggleAmend: props.onToggleAmend,
@@ -339,19 +328,18 @@ export function ChangesSection(props: ChangesSectionProps): React.ReactElement {
 				hasLocalExclude: props.hasLocalExclude, onShowLocalExclude: props.onShowLocalExclude,
 				operation: props.operation, onSyncContextMenu: props.onSyncContextMenu,
 				unresolvedConflicts: props.unresolvedConflicts,
-				}),
-				// 提交框与两个分组分开：提交框固定，只有变更列表滚动。
-				React.createElement(
-					'div',
-					{ className: css.changesScroll, ref: scrollRef },
-					/*
-					 * 加载占位：切换仓库时条目已清空，快照返回前显示占位，避免空白一片。
-					 * 有条目时不显示——刷新期间保留旧数据正是 reconcile 模式的目的。
-					 */
-					phase === 'loading' && entries.length === 0
-						&& React.createElement('div', { className: shared.hint, style: { padding: '12px 10px' } }, t('正在读取工作区…')),
-					React.createElement(ChangeLists, props),
-				),
+			}),
+			// 提交框与两个分组分开：提交框固定，只有变更列表滚动。
+			React.createElement(
+				'div',
+				{ className: css.changesScroll, ref: scrollRef },
+				/*
+				 * 加载占位：切换仓库时条目已清空，快照返回前显示占位，避免空白一片。
+				 * 有条目时不显示——刷新期间保留旧数据正是 reconcile 模式的目的。
+				 */
+				phase === 'loading' && entries.length === 0
+					&& React.createElement('div', { className: shared.hint, style: { padding: '12px 10px' } }, t('正在读取工作区…')),
+				React.createElement(ChangeLists, props),
 			),
 		),
 	);

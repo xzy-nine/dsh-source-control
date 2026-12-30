@@ -166,12 +166,9 @@
 
 /* ── 分区空态 ─────────────────────────────────────────────── */
 
-/* 读不到仓库数据时取代提交框、变更列表与提交图。 */
+/* 读不到仓库数据时取代更改区与图形区，填满存储库区之后的剩余高度。 */
 
-.workspaceEmpty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:20px 16px;text-align:center}
-
-/* 填满分区剩余高度；图形区按自身像素高度定尺寸，因此只由更改区使用。 */
-.workspaceEmpty.isFill{flex:1 1 0;min-height:0}
+.workspaceEmpty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:20px 16px;text-align:center;flex:1 1 0;min-height:0}
 
 .workspaceEmptyTitle{color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600}
 

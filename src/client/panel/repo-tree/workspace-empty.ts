@@ -1,8 +1,8 @@
 /**
- * 分区空态的判据：什么情况下三个分区都读不到仓库数据，以及唯一的下一步动作是什么。
+ * 面板空态的判据：什么情况下读不到仓库数据，以及唯一的下一步动作是什么。
  *
- * 判据是纯函数：面板据此同时决定更改区（含提交框）与图形区显示什么，两个分区因此不会一处显示
- * 空态、另一处显示取数占位。不依赖 React，可直接单测。
+ * 判据是纯函数：面板据此决定存储库区之后显示空态还是更改区与图形区，更改区与图形区因此
+ * 不会停在取数占位。不依赖 React，可直接单测。
  */
 import type { RepoNode } from '../../shared/types.ts';
 import { t } from '../../i18n.ts';
@@ -10,7 +10,7 @@ import { t } from '../../i18n.ts';
 /** 空态里可执行的动作。 */
 export type WorkspaceEmptyAction = 'init-workspace' | 'init-submodule' | 'none';
 
-/** 一块分区空态。 */
+/** 一块面板空态。 */
 export interface WorkspaceEmpty {
 	/** 一句话结论。 */
 	readonly title: string;
@@ -81,10 +81,10 @@ function absentRepositoryEmpty(treeLoading: boolean, workspaceIsRepo: boolean): 
 }
 
 /**
- * 判定当前要显示的分区空态。
+ * 判定当前要显示的面板空态。
  *
  * 顺序即优先级：选中的节点读不到数据时先说明该节点；仓库树就绪且工作区里没有仓库时再说明工作区。
- * 两者都不成立时返回 null，各分区按自己的加载与就绪状态渲染。
+ * 两者都不成立时返回 null，面板照常渲染更改区与图形区。
  *
  * @param input - 见 {@link WorkspaceEmptyInput}。
  * @returns 空态；不需要空态时为 null。

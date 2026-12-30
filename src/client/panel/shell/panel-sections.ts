@@ -14,6 +14,7 @@ import { openPluginSettings } from '../settings/settings-ai.ts';
 import { CancelDialog, CancelRow } from '../cancel-banner.ts';
 import { DEFAULT_REF_FILTER } from '../graph/refs.ts';
 import { MotionRoot } from '../../ui/motion.ts';
+import { WorkspaceEmpty as WorkspaceEmptyView } from '../sections/empty-state.ts';
 import type { ScrollToRowRequest } from '../../graph/use-graph-windowing.ts';
 import type { CancellableEntry } from '../busy.ts';
 import type { RefFilter } from '../graph/refs.ts';
@@ -231,12 +232,78 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 		graphScrollRef,
 	} = payload;
 
-	/** 改动区与图形区共用的空态属性。 */
-	const emptyStateProps = {
-		empty: workspaceEmpty, emptyBusy: emptyActionBusy,
-		onEmptyAction: () => { if (workspaceEmpty !== null) runEmptyAction(workspaceEmpty); },
-	};
-
+	/** 仓库区之后的内容：没有仓库时只渲染一块面板级空态，取代更改区与图形区。 */
+	const repoBody = workspaceEmpty !== null
+		? React.createElement(WorkspaceEmptyView, {
+			empty: workspaceEmpty, busy: emptyActionBusy,
+			onAction: () => { runEmptyAction(workspaceEmpty); },
+		})
+		: React.createElement(React.Fragment, null,
+			// ── 更改 ──────────────────────────────────────────────
+			React.createElement(ChangesSection, {
+				entries: state.entries, entriesTruncated: state.entriesTruncated, busy: busyFlags, phase: state.entriesPhase,
+				workingTreePath, head: state.head,
+				message: composer.message, onMessageChange: composer.setMessage, amend: composer.amend, onToggleAmend: composer.toggleAmend, onStash: handleStash,
+				// 任一类钩子存在即显示：同一个勾选项同时决定提交与推送是否带 --no-verify。
+				hooksActive: composer.hooksActive, runHooks: composer.runHooks, onToggleRunHooks: composer.setRunHooks,
+				showTranslate: composer.showTranslate, translateBusy: composer.translateBusy, onTranslate: composer.handleTranslate,
+				aiBusy: composer.aiBusy, aiWarning: composer.aiWarning, aiStats: composer.aiStats, onAiCommit: composer.handleAiCommit,
+				onOpenAiSettings: openAiSettings,
+				showSyncButton,
+				syncBehind: state.behind,
+				syncAhead: state.ahead,
+				onSync: remoteSync.handleSync,
+				showPublishButton, onPublish: remoteSync.handlePublish,
+				canSubmit: composer.canSubmit, onSubmit: composer.submit, onRefresh: refreshAll,
+				onSyncContextMenu: overwriteChoicesAvailable ? remoteSync.handleSyncContextMenu : undefined,
+				collapsedByGroup, groupExpanded, toggleChange, toggleGroup, run,
+				resolveConflict: (repo: string, paths: readonly string[], action: ConflictAction) => resolveConflictCommand(repo, paths, action),
+				onResolveConflict: handleResolveConflict,
+				unresolvedConflicts: unresolvedConflicts,
+				conflictStages,
+				onOpenConflict: handleOpenConflict,
+				stagePaths, unstagePaths, discardPaths: handleDiscardPaths, openDiff,
+				onAddToGitignore: repoCommands.handleAddToGitignore, onAddToLocalExclude: repoCommands.handleAddToLocalExclude,
+				onAddToChat: onInsertText === undefined ? undefined : handleAddToChat,
+				hasLocalExclude: (repoCommands.localExclude?.entries.length ?? 0) > 0, onShowLocalExclude: repoCommands.handleShowLocalExclude,
+				operation: state.operation, onAbortOperation: handleAbortOperation,
+				refreshing: backgroundFlags.entries, lastRefresh: lastRefreshText,
+			}),
+			// ── 图形 ────────────────────────────────────────────────
+			React.createElement(GraphSection, {
+				open: layout.graphSecOpen, height: layout.graphHeight, busy: busyFlags, phase: state.phase,
+				commitCount: state.commits.length, selectedNode, graphScrollRef,
+				commits: state.commits,
+				head: state.head, selectedHash: state.selectedHash, remotes: state.remotes, scrollTo,
+				localTip: syncMarkers.localTip, remoteTip: syncMarkers.remoteTip, baseTip: syncMarkers.baseHash,
+				upstream: state.upstream,
+				moreCommitsAvailable: state.more, statsByHash, messageByHash, containingRemotesByHash,
+				translatedByHash, translatedFromByHash, translatingHash, translateReady, onTranslateCommit: translateCommit,
+				onCancelTranslateCommit: cancelTranslateCommit,
+				graphTranslated, graphTranslating,
+				onTranslateVisible: translateCommits, onCancelTranslate: cancelTranslateCommits,
+				detail: state.detail, detailCollapsed: collapsedByGroup.detail, settings,
+				onToggleSection: layout.toggleGraphSec,
+				onToggleChange: toggleChange,
+				onOpenDiff: openDiff,
+				onToggleCommit: toggleCommit,
+				// 触底追加一个窗口：宿主按 offset 返回下一段，客户端不持有完整历史。
+				onLoadMore: loadMoreCommits,
+				onContextMenu: handleContextMenu,
+				onHoverCommit: hoverCommit,
+				onOpenFilter: openFilterDialog,
+				filterSummary,
+				filterActive: refFilter.mode !== 'all',
+				onGoToHead: goToHead,
+				onFetch: fetchAll,
+				onRefresh: refreshAll,
+				onResizeStart: layout.startGraphResize,
+				formatDate: dateFmt, formatDetail: dateDetail,
+				issueLinking,
+				refreshing: backgroundFlags.graph, lastRefresh: lastRefreshText,
+			}),
+		);
+	
 	return React.createElement(MotionRoot, null,
 		React.createElement('div', { className: css.root },
 
@@ -308,72 +375,8 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 			extraRowKeys: cancelDialogDismissed === null ? [] : [cancelDialogDismissed],
 		}),
 
-		// ── 更改 ──────────────────────────────────────────────
-		React.createElement(ChangesSection, {
-			entries: state.entries, entriesTruncated: state.entriesTruncated, busy: busyFlags, phase: state.entriesPhase,
-			workingTreePath, head: state.head,
-			message: composer.message, onMessageChange: composer.setMessage, amend: composer.amend, onToggleAmend: composer.toggleAmend, onStash: handleStash,
-			// 任一类钩子存在即显示：同一个勾选项同时决定提交与推送是否带 --no-verify。
-			hooksActive: composer.hooksActive, runHooks: composer.runHooks, onToggleRunHooks: composer.setRunHooks,
-			showTranslate: composer.showTranslate, translateBusy: composer.translateBusy, onTranslate: composer.handleTranslate,
-			aiBusy: composer.aiBusy, aiWarning: composer.aiWarning, aiStats: composer.aiStats, onAiCommit: composer.handleAiCommit,
-			onOpenAiSettings: openAiSettings,
-			showSyncButton,
-			syncBehind: state.behind,
-			syncAhead: state.ahead,
-			onSync: remoteSync.handleSync,
-			showPublishButton, onPublish: remoteSync.handlePublish,
-			canSubmit: composer.canSubmit, onSubmit: composer.submit, onRefresh: refreshAll,
-			onSyncContextMenu: overwriteChoicesAvailable ? remoteSync.handleSyncContextMenu : undefined,
-			collapsedByGroup, groupExpanded, toggleChange, toggleGroup, run,
-			resolveConflict: (repo: string, paths: readonly string[], action: ConflictAction) => resolveConflictCommand(repo, paths, action),
-			onResolveConflict: handleResolveConflict,
-			unresolvedConflicts: unresolvedConflicts,
-			conflictStages,
-			onOpenConflict: handleOpenConflict,
-			stagePaths, unstagePaths, discardPaths: handleDiscardPaths, openDiff,
-			onAddToGitignore: repoCommands.handleAddToGitignore, onAddToLocalExclude: repoCommands.handleAddToLocalExclude,
-			onAddToChat: onInsertText === undefined ? undefined : handleAddToChat,
-			hasLocalExclude: (repoCommands.localExclude?.entries.length ?? 0) > 0, onShowLocalExclude: repoCommands.handleShowLocalExclude,
-			operation: state.operation, onAbortOperation: handleAbortOperation,
-			refreshing: backgroundFlags.entries, lastRefresh: lastRefreshText,
-			...emptyStateProps,
-		}),
-
-		// ── 图形 ────────────────────────────────────────────────
-		React.createElement(GraphSection, {
-			open: layout.graphSecOpen, height: layout.graphHeight, busy: busyFlags, phase: state.phase,
-			commitCount: state.commits.length, selectedNode, graphScrollRef,
-			commits: state.commits,
-			head: state.head, selectedHash: state.selectedHash, remotes: state.remotes, scrollTo,
-			localTip: syncMarkers.localTip, remoteTip: syncMarkers.remoteTip, baseTip: syncMarkers.baseHash,
-			upstream: state.upstream,
-			moreCommitsAvailable: state.more, statsByHash, messageByHash, containingRemotesByHash,
-			translatedByHash, translatedFromByHash, translatingHash, translateReady, onTranslateCommit: translateCommit,
-			onCancelTranslateCommit: cancelTranslateCommit,
-			graphTranslated, graphTranslating,
-			onTranslateVisible: translateCommits, onCancelTranslate: cancelTranslateCommits,
-			detail: state.detail, detailCollapsed: collapsedByGroup.detail, settings,
-			onToggleSection: layout.toggleGraphSec,
-			onToggleChange: toggleChange,
-			onOpenDiff: openDiff,
-			onToggleCommit: toggleCommit,
-			// 触底追加一个窗口：宿主按 offset 返回下一段，客户端不持有完整历史。
-	onLoadMore: loadMoreCommits,
-			onContextMenu: handleContextMenu,
-			onHoverCommit: hoverCommit,
-			onOpenFilter: openFilterDialog,
-			filterSummary,
-			filterActive: refFilter.mode !== 'all',
-			onGoToHead: goToHead,
-			onFetch: fetchAll,
-			onRefresh: refreshAll,
-			onResizeStart: layout.startGraphResize,
-			formatDate: dateFmt, formatDetail: dateDetail,
-			issueLinking,
-			refreshing: backgroundFlags.graph, lastRefresh: lastRefreshText,
-			...emptyStateProps,
-		}),
+		// ── 更改与图形：空态只渲染一块，取代两个分区 ──────────────
+		repoBody,
 
 		// ── 阻塞型可停止操作的弹窗：只覆盖插件面板，不干预 DSH 本体 ──
 		blockingCancellable !== null && cancelDialogDismissed !== blockingCancellable.cancelKey
