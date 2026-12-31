@@ -1,11 +1,23 @@
 /**
- * 仓库变更事件流：帧解析、分帧与重连退避，以及事件与当前仓库的匹配。
+ * 仓库变更事件流：帧解析与重连退避，以及事件与当前仓库的匹配。
+ *
+ * 分帧与解析由 `eventsource-parser` 承担；这里验证适配层对多行 data、注释、CRLF、坏帧的处理。
  */
 import { artifactOf, loadArtifact } from '../../helpers/test-artifacts.mjs';
 import assert from 'node:assert/strict';
-const { matchesRepository, parseRepositoryEventFrame, parseRepositoryTreeFrame, parseRepositoryWriteFrame, reconnectDelayMs, splitFrames } = await artifactOf("src/client/api/repo-events");
+const {
+	createRepositoryEventParser, matchesRepository, parseRepositoryEventFrame, parseRepositoryTreeFrame,
+	parseRepositoryWriteFrame, reconnectDelayMs,
+} = await artifactOf("src/client/api/repo-events");
 import { parallel } from '../../harness.mjs';
 
+/** 把一组文本片段依次喂给解析器，收集全部可用事件。 */
+function feedAll(chunks) {
+	const events = [];
+	const parser = createRepositoryEventParser((event) => { events.push(event); });
+	for (const chunk of chunks) parser.feed(chunk);
+	return events;
+}
 
 /** 本文件的用例之间无共享进程级状态，因此并发执行；并发前提见 test/harness.mjs。 */
 parallel('仓库变更事件流', (t) => {
@@ -33,14 +45,22 @@ parallel('仓库变更事件流', (t) => {
 		assert.equal(parseRepositoryWriteFrame('event: repository-write\ndata: {"repo":""}'), null);
 	});
 
-	t.test('按空行切分帧并保留不完整的尾段', () => {
-		const { frames, rest } = splitFrames('a\n\nb\n\nc');
-		assert.deepEqual(frames, ['a', 'b']);
-		assert.equal(rest, 'c');
-		// 空缓冲不产生帧。
-		assert.deepEqual(splitFrames(''), { frames: [], rest: '' });
-		// 帧内保留单个换行，只有空行才分帧。
-		assert.deepEqual(splitFrames('event: a\ndata: 1\n\n'), { frames: ['event: a\ndata: 1'], rest: '' });
+	t.test('解析器处理多行 data、注释与 CRLF', () => {
+		const multi = feedAll(['event: repository-write\ndata: {"repo":\ndata: "E:/repo"}\n\n']);
+		assert.deepEqual(multi, [{ kind: 'write', repo: 'E:/repo' }], '多行 data 合并为一条事件');
+		const crlf = feedAll([': keepalive\r\nevent: repository-tree\r\ndata: {"repo":"/r"}\r\n\r\n']);
+		assert.deepEqual(crlf, [{ kind: 'tree', repo: '/r' }], 'CRLF 帧与注释行被正确处理');
+		const chunked = feedAll(['event: repository-write\n', 'data: {"repo":"/r"}', '\n\n']);
+		assert.deepEqual(chunked, [{ kind: 'write', repo: '/r' }], '跨片段的帧在收齐后投递');
+	});
+
+	t.test('坏帧不中断后续事件', () => {
+		const events = feedAll([
+			'event: repository-write\ndata: not json\n\n',
+			'event: repository-write\ndata: {"repo":42}\n\n',
+			'event: repository-write\ndata: {"repo":"/ok"}\n\n',
+		]);
+		assert.deepEqual(events, [{ kind: 'write', repo: '/ok' }], '坏帧被丢弃，后续帧照常投递');
 	});
 
 	t.test('重连延迟翻倍并封顶', () => {

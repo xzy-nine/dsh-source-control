@@ -42,7 +42,7 @@ Status: implemented
 
 ### 缓存淘汰收口
 
-新增 `src/shared/lru-map.ts`（`LruMap` + `CacheLimit` + `TRIM_RATIO = 0.75`），宿主 `host-cache.ts` / `repo-facts.ts` 与客户端 `client/shared/cache.ts` 共用同一份容量与淘汰顺序；`putCached` / `getCached` 去掉 `limit` 形参，TTL 包装仍留 `host-cache`。
+新增 `src/shared/lru-map.ts`（`LruMap` + `CacheLimit` + `TRIM_RATIO = 0.75`），宿主 `host-cache.ts` / `repo-facts.ts` 与客户端 `client/shared/cache.ts` 共用同一份容量与淘汰顺序；`putCached` / `getCached` 去掉 `limit` 形参，TTL 包装仍留 `host-cache`。LRU 次序与存取已由 `lru-cache` 承担，适配器只保留批量淘汰到目标比例、按值预算遍历与 undefined 值包装，见[第三方依赖与宿主功能替换](2026-12-31-third-party-and-dsh-reuse.md)。
 
 ### 浏览器存储的遗留数据
 
@@ -60,7 +60,7 @@ Status: implemented
 
 **差异视图偏好按页地址记忆。** 否决：见上，逐文件偏好在实际使用里是重复劳动。若将来确需逐文件记忆，应在设置里加一层 `Record<address, choice>`，而不是回到模块级 `Map`。
 
-**三处缓存各自保留容量逻辑。** 否决：同一语义三份实现，容量与淘汰时机必然漂移；抽取到 `lru-map.ts` 后调用点只声明容量。
+**三处缓存各自保留容量逻辑。** 否决：同一语义三份实现，容量与淘汰时机必然漂移；抽取到 `lru-map.ts` 后调用点只声明容量。该适配器随后把 LRU 次序委托给 `lru-cache`，调用点接口保持不变，见[第三方依赖与宿主功能替换](2026-12-31-third-party-and-dsh-reuse.md)。
 
 **把提交草稿搬进宿主持久化。** 当时的否决理由与现行选择相反，现已改按[提交草稿迁入宿主并明确失败与资源的归属](../architecture/2026-12-15-host-persisted-drafts-and-failure-ownership.md)执行：草稿需要跨标签页与重启保留。
 

@@ -8,6 +8,7 @@
 import { listDirAt, probePathAt, readTextAt } from '../runtime/host-runtime.js';
 import { dirname, join, resolve } from 'node:path';
 import { walkUp } from '../../shared/path-walk.js';
+import { parse as parseIni } from 'ini';
 
 /** `HEAD` 文件的解析结果。 */
 export interface HeadRef {
@@ -37,15 +38,12 @@ export interface CoreConfig {
 	readonly worktree: string | null;
 }
 
-/** 把 git 配置值去掉引号并还原转义。 */
-function unquote(value: string): string {
-	if (value.length < 2 || !value.startsWith('"') || !value.endsWith('"')) return value;
-	return value.slice(1, -1).replace(/\\([\\"])/g, '$1');
-}
-
 /** 把 `core.bare` 的文本按 git 的布尔写法求值。 */
-function toBoolean(value: string): boolean {
-	const text = value.toLowerCase();
+function toBoolean(value: unknown): boolean {
+	if (typeof value === 'boolean') return value;
+	if (typeof value === 'number') return value !== 0;
+	if (typeof value !== 'string') return false;
+	const text = value.trim().toLowerCase();
 	return !(text === '' || text === 'false' || text === 'no' || text === 'off' || text === '0');
 }
 
@@ -61,30 +59,24 @@ function toBoolean(value: string): boolean {
 export function parseCoreConfig(source: string): CoreConfig {
 	let bare = false;
 	let worktree: string | null = null;
-	let inCore = false;
 	let buffer = '';
+	const logical: string[] = [];
 	for (const raw of source.split(/\r?\n/)) {
 		buffer += raw;
 		if (buffer.endsWith('\\')) {
 			buffer = buffer.slice(0, -1);
 			continue;
 		}
-		const text = buffer.trim();
+		logical.push(buffer);
 		buffer = '';
-		if (text === '' || text.startsWith('#') || text.startsWith(';')) continue;
-		const section = /^\[([^\]\s.]+)(?:\s+"[^"]*")?\]$/.exec(text);
-		if (section !== null) {
-			// 带子段名的写法（`[core "x"]`）是 `core.x.*`，不是 `core` 段。
-			const named = /^\[[^\]]*\s+"/.test(text);
-			inCore = !named && section[1].toLowerCase() === 'core';
-			continue;
-		}
-		if (!inCore) continue;
-		const at = text.indexOf('=');
-		const key = (at === -1 ? text : text.slice(0, at)).trim().toLowerCase();
-		const value = at === -1 ? 'true' : unquote(text.slice(at + 1).trim());
-		if (key === 'bare') bare = toBoolean(value);
-		else if (key === 'worktree') worktree = value;
+	}
+	if (buffer !== '') logical.push(buffer);
+	const parsed = parseIni(logical.join('\n')) as Record<string, unknown>;
+	const core = Object.entries(parsed).find(([section]) => section.toLowerCase() === 'core')?.[1];
+	if (core === null || typeof core !== 'object') return { bare, worktree };
+	for (const [key, value] of Object.entries(core as Record<string, unknown>)) {
+		if (key.toLowerCase() === 'bare') bare = toBoolean(value);
+		else if (key.toLowerCase() === 'worktree') worktree = typeof value === 'string' ? value : String(value);
 	}
 	return { bare, worktree };
 }

@@ -83,7 +83,14 @@ function loadBundle() {
 				set: (next) => { value = next; for (const listener of [...listeners]) listener(); },
 				update: (recipe) => { value = recipe(value); for (const listener of [...listeners]) listener(); },
 			};
-		},
+			},
+		};
+	/** 平台虚拟化器的最小替身：只返回稳定的空区间，冒烟不驱动滚动。 */
+	const reactVirtualStub = {
+		useVirtualizer: () => ({
+			getVirtualItems: () => [], getTotalSize: () => 0, measureElement: () => {},
+			scrollToIndex: () => {}, measure: () => {},
+		}),
 	};
 	const load = ({ id, factory }) => {
 		registrations.push(id);
@@ -96,6 +103,7 @@ function loadBundle() {
 			if (name === 'zod') return zodStub;
 			if (name === '@deepseek-ai/dsh-client-store') return clientStore;
 			if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives;
+			if (name === '@tanstack/react-virtual') return reactVirtualStub;
 			throw new Error(`未预期的外部模块请求：${name}`);
 		});
 	};
@@ -212,6 +220,13 @@ test('apply 的 effect 安装样式节点，清理后移除且可重新安装', 
 				};
 			},
 		};
+		/** 平台虚拟化器的最小替身：只返回稳定的空区间，冒烟不驱动滚动。 */
+		const reactVirtualStub = {
+			useVirtualizer: () => ({
+				getVirtualItems: () => [], getTotalSize: () => 0, measureElement: () => {},
+				scrollToIndex: () => {}, measure: () => {},
+			}),
+		};
 		let client = null;
 		window.__ModuleLoader__ = {
 			load: ({ factory }) => {
@@ -224,6 +239,7 @@ test('apply 的 effect 安装样式节点，清理后移除且可重新安装', 
 					if (name === 'zod') return zodStub;
 					if (name === '@deepseek-ai/dsh-client-store') return clientStore;
 					if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives;
+					if (name === '@tanstack/react-virtual') return reactVirtualStub;
 					throw new Error(`未预期的外部模块请求：${name}`);
 				});
 			},

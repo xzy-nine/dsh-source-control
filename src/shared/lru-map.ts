@@ -1,8 +1,10 @@
 /**
  * 有界映射表，宿主与客户端共用容量与淘汰顺序实现。
  *
- * 运行时无平台依赖，两边各自打包。
+ * 运行时无平台依赖，两边各自打包；LRU 次序与存取委托给 `lru-cache`，
+ * 这里只保留批量淘汰到目标比例、值包装与旧到新遍历的适配。
  */
+import { LRUCache } from 'lru-cache';
 
 /**
  * 缓存超限后一次淘汰一批的目标比例，避免每次写入都在容量边界淘汰。
@@ -17,6 +19,11 @@ export interface CacheLimit {
 	readonly ratio?: number;
 }
 
+/** `lru-cache` 不存 undefined，所有值以这个包装存入。 */
+interface Stored<V> {
+	readonly value: V;
+}
+
 /**
  * 按最近使用顺序淘汰的映射表。
  *
@@ -24,7 +31,7 @@ export interface CacheLimit {
  * 删除与清空保留其余键的次序。`V` 为 undefined 的值仍按存在处理。
  */
 export class LruMap<K, V> {
-	private readonly entries = new Map<K, V>();
+	private readonly cache: LRUCache<K & {}, Stored<V>>;
 	private readonly maxSize: number;
 	private readonly ratio: number;
 
@@ -35,11 +42,13 @@ export class LruMap<K, V> {
 		this.maxSize = Math.max(1, Math.trunc(options.limit));
 		const ratio = options.ratio ?? 0.8;
 		this.ratio = ratio > 0 && ratio <= 1 ? ratio : 0.8;
+		// 多留一个空位：写入后由 trim 统一淘汰到目标比例，避免 lru-cache 逐项自动淘汰。
+		this.cache = new LRUCache<K & {}, Stored<V>>({ max: this.maxSize + 1 });
 	}
 
 	/** 当前条目数。 */
 	get size(): number {
-		return this.entries.size;
+		return this.cache.size;
 	}
 
 	/** 允许保留的最大条目数。 */
@@ -54,11 +63,7 @@ export class LruMap<K, V> {
 	 * @returns 已缓存的值；未缓存时为 undefined。
 	 */
 	get(key: K): V | undefined {
-		const value = this.entries.get(key);
-		if (value === undefined && !this.entries.has(key)) return undefined;
-		this.entries.delete(key);
-		this.entries.set(key, value as V);
-		return value;
+		return this.cache.get(key as K & {})?.value;
 	}
 
 	/**
@@ -68,7 +73,7 @@ export class LruMap<K, V> {
 	 * @returns 已缓存的值；未缓存时为 undefined。
 	 */
 	peek(key: K): V | undefined {
-		return this.entries.get(key);
+		return this.cache.peek(key as K & {})?.value;
 	}
 
 	/**
@@ -76,7 +81,7 @@ export class LruMap<K, V> {
 	 * @returns 是否已缓存该键（不改变次序）。
 	 */
 	has(key: K): boolean {
-		return this.entries.has(key);
+		return this.cache.has(key as K & {});
 	}
 
 	/**
@@ -87,9 +92,8 @@ export class LruMap<K, V> {
 	 * @returns 本对象，便于连续写入。
 	 */
 	set(key: K, value: V): this {
-		this.entries.delete(key);
-		this.entries.set(key, value);
-		if (this.entries.size > this.maxSize) this.trim();
+		this.cache.set(key as K & {}, { value });
+		if (this.cache.size > this.maxSize) this.trim();
 		return this;
 	}
 
@@ -100,12 +104,12 @@ export class LruMap<K, V> {
 	 * @returns 原先是否存在该键。
 	 */
 	delete(key: K): boolean {
-		return this.entries.delete(key);
+		return this.cache.delete(key as K & {});
 	}
 
 	/** 清空。 */
 	clear(): void {
-		this.entries.clear();
+		this.cache.clear();
 	}
 
 	/**
@@ -114,7 +118,7 @@ export class LruMap<K, V> {
 	 * @returns 键的迭代器。
 	 */
 	keys(): IterableIterator<K> {
-		return this.entries.keys();
+		return this.cache.rkeys() as IterableIterator<K>;
 	}
 
 	/**
@@ -124,8 +128,10 @@ export class LruMap<K, V> {
 	 *
 	 * @returns 条目的迭代器。
 	 */
-	entriesForBudget(): IterableIterator<[K, V]> {
-		return this.entries.entries();
+	*entriesForBudget(): IterableIterator<[K, V]> {
+		for (const [key, stored] of this.cache.rentries()) {
+			yield [key as K, (stored as Stored<V>).value];
+		}
 	}
 
 	/**
@@ -137,12 +143,10 @@ export class LruMap<K, V> {
 	 * @returns 无。
 	 */
 	trim(target: number = Math.max(1, Math.ceil(this.maxSize * this.ratio))): void {
-		if (this.entries.size <= target) return;
-		let remove = this.entries.size - target;
-		for (const key of this.entries.keys()) {
-			if (remove <= 0) return;
-			this.entries.delete(key);
-			remove -= 1;
+		if (this.cache.size <= target) return;
+		for (const key of [...this.cache.rkeys()]) {
+			if (this.cache.size <= target) return;
+			this.cache.delete(key);
 		}
 	}
 }

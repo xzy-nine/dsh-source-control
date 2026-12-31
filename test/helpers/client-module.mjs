@@ -11,6 +11,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** 平台替身 useModalLayer 的调用记录；每个用例前清空。 */
+export const modalLayerCalls = [];
+
 /**
  * 平台模块的测试替身。
  *
@@ -30,6 +33,9 @@ export async function platformModules() {
 	const icon = () => React.createElement('span', null);
 	const primitives = new Proxy({
 		Button: (props) => React.createElement('button', { onClick: props.onClick, disabled: props.disabled }, props.children),
+		useModalLayer: (ref, open, onClose) => {
+			modalLayerCalls.push({ ref, open, onClose });
+		},
 		Tag: Stub,
 		Tooltip: (props) => React.createElement('span', null, props.children),
 		Menu: Stub,
@@ -58,6 +64,22 @@ export async function platformModules() {
 		'react-dom': reactDom,
 		'react-dom/client': { createRoot },
 		'@deepseek-ai/dsh-client-ui-primitives/client': primitives,
+		'@tanstack/react-virtual': {
+			useVirtualizer: (options) => {
+				const items = [];
+				const count = options?.count ?? 0;
+				for (let index = 0; index < count; index += 1) {
+					items.push({ index, key: index, start: index * 24, size: 24, end: (index + 1) * 24, lane: 0 });
+				}
+				return {
+					getVirtualItems: () => items,
+					getTotalSize: () => count * 24,
+					measureElement: () => {},
+					measure: () => {},
+					scrollToIndex: () => {},
+				};
+			},
+		},
 		'@deepseek-ai/dsh-client-store': {
 			defineStore: () => ({ getSnapshot: () => ({}), subscribe: () => () => {} }),
 			createSnapshotStore: (value) => ({ getSnapshot: () => value, set: () => {}, subscribe: () => () => {} }),

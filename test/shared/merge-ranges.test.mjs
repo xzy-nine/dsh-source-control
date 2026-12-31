@@ -116,4 +116,13 @@ parallel('合并区间', (t) => {
 		const result = resultLinesOf(analysis, new Map());
 		assert.equal(`${result.join('\n')}\n`, base, '未处理的区间按基线内容写回');
 	});
+
+	t.test('大文件中段超过预算时整段按一次替换处理', () => {
+		// 2001 x 2001 = 4,004,001，超过 4M 的行数预算，中段回退为整段替换。
+		const size = 2001;
+		const base = Array.from({ length: size }, (_, index) => `base-${String(index)}`);
+		const other = Array.from({ length: size }, (_, index) => `other-${String(index)}`);
+		const changes = diffLines(base, other);
+		assert.deepEqual(changes, [{ baseStart: 0, baseLength: size, otherStart: 0, otherLength: size }], '预算超限回退为整段替换');
+	});
 });

@@ -1,33 +1,32 @@
 /**
  * `.gitmodules` 的纯解析：从文件正文取出子模块的相对路径。
  *
- * 无任何导入，供发现层、补齐层与子模块初始化共用，也可被测试直接导入。
+ * 解析委托给 `ini`；这里只保留按段取 `path`、统一分隔符与保持声明顺序的适配。
  */
+import { parse } from 'ini';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+
+/** 子模块段名：`submodule "name"`，名称可为任意非空文本。 */
+const SUBMODULE_SECTION = /^submodule\s+"[^"]+"$/i;
 
 /**
  * 解析 `.gitmodules` 中的子模块路径。
  *
- * 只认 `[submodule "…"]` 段内的 `path = …` 行；段外的同名键、注释行与空行忽略。
+ * 只认 `[submodule "…"]` 段内的 `path = …`；段外的同名键、注释行与空行忽略。
+ * 同名段重复声明时后一份覆盖前一份（与 `ini` 的段对象语义一致）。
  *
  * @param source - `.gitmodules` 文本。
  * @returns 相对仓库根的子模块路径，按出现顺序，分隔符统一为 `/`。
  */
 export function parseSubmodulePaths(source: string): string[] {
+	const parsed = parse(source);
 	const paths: string[] = [];
-	const section = /^\s*\[.*\]\s*$/;
-	const submodule = /^\s*\[submodule\s+"/;
-	const pathProperty = /^\s*path\s*=\s*(.*)$/;
-	let inSubmodule = false;
-	for (const line of source.split(/\r?\n/)) {
-		if (section.test(line)) {
-			inSubmodule = submodule.test(line);
-			continue;
-		}
-		if (!inSubmodule) continue;
-		const match = pathProperty.exec(line);
-		const value = match === null ? '' : match[1].trim();
-		if (value !== '') paths.push(value.replace(/\\/g, '/'));
+	for (const [section, value] of Object.entries(parsed)) {
+		if (!SUBMODULE_SECTION.test(section) || value === null || typeof value !== 'object') continue;
+		const path = (value as Record<string, unknown>).path;
+		if (typeof path !== 'string') continue;
+		const normalized = path.trim();
+		if (normalized !== '') paths.push(normalized.replace(/\\/g, '/'));
 	}
 	return paths;
 }

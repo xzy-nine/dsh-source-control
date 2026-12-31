@@ -4,7 +4,11 @@
  * `git diff` 的一份补丁由文件头与若干 `@@` 块组成。把某一块单独交回 git
  * （`git apply --cached` 暂存、`--cached -R` 取消暂存）就能只动这一块，
  * 不必整文件进出索引。输入输出都是文本，不调用 git。
+ *
+ * 块头、块数与行号由 `parse-diff` 解析校验；块体原文仍按原始文本切片，
+ * 因为重放要求字节级原文（`parse-diff` 不保留原始行尾与无换行标记）。
  */
+import parseDiff from 'parse-diff';
 
 /** 一块差异的两侧行号区间。 */
 export interface HunkRange {
@@ -36,21 +40,6 @@ export interface ParsedPatch {
 	readonly hunks: readonly PatchHunk[];
 }
 
-/** 块头：`@@ -a,b +c,d @@`，行数可省略（表示 1 行）。 */
-const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
-
-/**
- * 取块头里的行数；省略时表示 1 行。
- *
- * @param value - 捕获到的行数字符串。
- * @returns 行数。
- */
-function countOf(value: string | undefined): number {
-	if (value === undefined) return 1;
-	const parsed = Number(value);
-	return Number.isFinite(parsed) ? parsed : 1;
-}
-
 /**
  * 把一份补丁按块切开。
  *
@@ -65,24 +54,23 @@ export function parsePatch(diffText: string): ParsedPatch {
 	if (first < 0) return { header: diffText, hunks: [] };
 	const header = diffText.slice(0, first);
 	const parts = diffText.slice(first).split(/^(?=@@)/m);
+	const parsed = parseDiff(diffText).flatMap((file) => file.chunks);
 	const hunks: PatchHunk[] = [];
+	let chunkIndex = 0;
 	for (const [index, part] of parts.entries()) {
 		if (!part.startsWith('@@')) continue;
 		const newline = part.indexOf('\n');
 		if (newline < 0) continue;
 		const head = part.slice(0, newline);
-		const match = HUNK_HEADER.exec(head);
-		if (match === null) continue;
+		const chunk = parsed.at(chunkIndex);
+		if (chunk === undefined || chunk.content.replace(/\r$/, '') !== head) continue;
+		chunkIndex += 1;
 		hunks.push({
 			index,
 			header: head + '\n',
 			// git 要求补丁以换行结束：缺它时整份补丁被判成 corrupt。
 			body: part.slice(newline + 1).replace(/\n*$/, '\n'),
-			oldStart: Number(match[1]),
-			// 可选捕获组未匹配时是 undefined，`Number(undefined)` 为 NaN，因此按 1 行处理。
-			oldLines: countOf(match[2]),
-			newStart: Number(match[3]),
-			newLines: countOf(match[4]),
+			...rangeOf(chunk),
 		});
 	}
 	return { header, hunks };
