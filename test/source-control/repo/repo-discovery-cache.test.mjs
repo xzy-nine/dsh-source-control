@@ -44,7 +44,7 @@ test('invalidateDiscoveryCacheFor：只作废受影响的工作区，别的目�
 	const { discoverRepositories, clearDiscoveryCache, invalidateDiscoveryCacheFor } = await import(pathToFileURL(discoveryPath).href);
 	clearDiscoveryCache();
 	const inside = makeTree();
-	const other = makeTree();
+	const other = sharedTree;
 
 	const insideFirst = await discoverRepositories(inside.root);
 	const otherFirst = await discoverRepositories(other.root);

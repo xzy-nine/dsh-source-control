@@ -1,26 +1,30 @@
 /**
  * AI 提交信息生成：默认走辅助模型路由、回退会话模型、prepareCall 的 configure 与 off 覆盖；生成流程不发模型来源告警。
  */
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { parallel } from '../../harness.mjs';
 import { importHostModule } from '../../lib-import.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 const { generateAiCommit, collectAiModels } = await importHostModule('source-control/routes/ai.js');
 
+/** 带未暂存改动的模板仓库；各用例复制出独立副本。 */
+const aiRouteTemplate = makeRepoTemplate({
+	prefix: 'gg-ai-route-tpl-', email: 'ai@example.com', name: 'AiRoute',
+	setup({ git, write }) {
+		write('a.txt', 'one\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'first');
+		write('a.txt', 'one\ntwo\n');
+	},
+});
+test.after(() => rmSync(aiRouteTemplate.repo, { recursive: true, force: true }));
+
 /** 建一个带未暂存改动的隔离仓库。 */
 function makeAiRepo() {
-	const handle = makeRepo({
-		prefix: 'gg-ai-route-', email: 'ai@example.com', name: 'AiRoute',
-		setup({ git, write }) {
-			write('a.txt', 'one\n');
-			git('add', '-A');
-			git('commit', '-q', '-m', 'first');
-			write('a.txt', 'one\ntwo\n');
-		},
-	});
-	return handle;
+	return cloneTemplate(aiRouteTemplate.repo, { prefix: 'gg-ai-route-copy-' });
 }
 
 /** 收集帧。 */

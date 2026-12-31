@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { importHostModule } from '../../lib-import.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 const toolsModule = await importHostModule('source-control/agent-tools.js');
 const { Config } = await importHostModule('source-control/runtime/config.js');
@@ -14,21 +14,25 @@ const { Config } = await importHostModule('source-control/runtime/config.js');
 /** 一个最少形状的工具定义器：原样返回选项。 */
 const defineTool = (options) => options;
 
+/** 带少量改动与子目录的模板仓库；各用例复制出独立副本。 */
+const workTemplate = makeRepoTemplate({
+	prefix: 'gg-agent-tools-', email: 'agent@example.com', name: 'Agent',
+	setup({ git, write }) {
+		mkdirSync(join(git('rev-parse', '--show-toplevel').trim(), 'dir'), { recursive: true });
+		write('base.txt', 'base\n');
+		write('dir/a.txt', 'a\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'first');
+		write('base.txt', 'base changed\n');
+		write('dir/a.txt', 'a changed\n');
+		write('dir/b.txt', 'b\n');
+	},
+});
+test.after(() => rmSync(workTemplate.repo, { recursive: true, force: true }));
+
 /** 建一个带少量改动与子目录的仓库。 */
 function makeWorkRepo() {
-	return makeRepo({
-		prefix: 'gg-agent-tools-', email: 'agent@example.com', name: 'Agent',
-		setup({ git, write }) {
-			mkdirSync(join(git('rev-parse', '--show-toplevel').trim(), 'dir'), { recursive: true });
-			write('base.txt', 'base\n');
-			write('dir/a.txt', 'a\n');
-			git('add', '-A');
-			git('commit', '-q', '-m', 'first');
-			write('base.txt', 'base changed\n');
-			write('dir/a.txt', 'a changed\n');
-			write('dir/b.txt', 'b\n');
-		},
-	});
+	return cloneTemplate(workTemplate.repo, { prefix: 'gg-agent-tools-copy-' });
 }
 
 /** 收集 git 命令输出。 */

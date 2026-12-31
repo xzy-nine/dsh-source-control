@@ -11,13 +11,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tempPath } from '../../harness.mjs';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
+/** 已配置身份的模板仓库；各用例复制出独立副本。 */
+const snapTemplate = makeRepoTemplate({ prefix: 'gg-snap-', email: 'snap@example.com', name: 'Snap' });
+test.after(() => rmSync(snapTemplate.repo, { recursive: true, force: true }));
+
 /** 建一个已配置身份的隔离仓库。 */
 function makeSnapRepo() {
-	return makeRepo({ prefix: 'gg-snap-', email: 'snap@example.com', name: 'Snap' });
+	return cloneTemplate(snapTemplate.repo, { prefix: 'gg-snap-copy-' });
 }
 
 /** 请求一次工作区快照。 */

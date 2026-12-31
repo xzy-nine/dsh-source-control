@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importHostModule } from '../../lib-import.mjs';
 import { tempPath } from '../../harness.mjs';
-import { makeRepo as makeSharedRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -56,8 +56,11 @@ function gitIn(cwd, ...args) {
  * @param prefix - 目录名前缀。
  * @returns 仓库绝对路径。
  */
+const branchTemplate = makeRepoTemplate({ prefix: 'gg-branch-tpl-', email: 'branch@example.com', name: 'Branch' });
+test.after(() => rmSync(branchTemplate.repo, { recursive: true, force: true }));
+
 function makeBranchRepo(prefix = 'gg-branch-') {
-	const { repo } = makeSharedRepo({ prefix, email: 'branch@example.com', name: 'Branch' });
+	const { repo } = cloneTemplate(branchTemplate.repo, { prefix });
 	temps.push(repo);
 	return repo;
 }

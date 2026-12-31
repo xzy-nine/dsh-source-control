@@ -32,7 +32,7 @@ Status: implemented
 
 ## Testing
 
-- `test/source-control/api/debug-events.test.mjs`：窗口内多次通知合并一次、退订后不触发、快照包含 `longestSince`。
+- `test/source-control/api/debug-info.test.mjs`：窗口内多次通知合并一次、退订后不触发、快照包含 `longestSince`。
 - `test/client/api/debug.test.mjs`：实时帧载荷收窄与缺省默认值。
 - `test/shared/locale.test.mjs`：中英键集合、占位符、英文不含 CJK、简介为单行纯文本。
 - `pnpm lint`、`pnpm run typecheck`、`pnpm test`、`pnpm run test:docs`、`git diff --check`。

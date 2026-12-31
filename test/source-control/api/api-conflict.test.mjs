@@ -14,13 +14,17 @@ import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempPath } from '../../harness.mjs';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库 */
 
+/** 已配置身份的模板仓库；各用例复制出独立副本。 */
+const conflictTemplate = makeRepoTemplate({ prefix: 'gg-conflict-tpl-', email: 'conflict@example.com', name: 'Conflict' });
+test.after(() => rmSync(conflictTemplate.repo, { recursive: true, force: true }));
+
 /** 建一个隔离仓库；读取由调用方用 fs 完成。 */
 function makeConflictRepo(prefix) {
-	return makeRepo({ prefix, email: 'conflict@example.com', name: 'Conflict' });
+	return cloneTemplate(conflictTemplate.repo, { prefix });
 }
 
 /**

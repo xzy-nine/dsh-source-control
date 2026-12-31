@@ -75,7 +75,24 @@ const { useGraphData } = await artifactOf('src/client/panel/graph/use-graph-data
 	const calls = [];
 	/** 完整请求体记录：断言筛选等入参用。 */
 	const bodies = [];
-	const delays = new Map(Object.entries(initialDelays));
+	const delays = new Map(Object.entries(initialDelays).filter(([, value]) => value !== 'deferred'));
+	/** 被挡住并等待显式放行的命令。 */
+	const deferred = new Set(Object.entries(initialDelays).filter(([, value]) => value === 'deferred').map(([command]) => command));
+	/** 被挡住且尚未放行的请求：命令名 → 等待放行的 Promise 列表。 */
+	const waiters = new Map();
+	const waitDeferred = (command) => new Promise((resolve) => {
+		if (!waiters.has(command)) waiters.set(command, []);
+		waiters.get(command).push(resolve);
+	});
+	/** 放行被挡住的请求；放行后同一命令的后续请求不再被挡。 */
+	const release = (command) => {
+		deferred.delete(command);
+		const pending = waiters.get(command) ?? [];
+		waiters.set(command, []);
+		for (const resolve of pending) resolve();
+	};
+	/** 让同一命令的后续请求进入被挡状态。 */
+	const defer = (command) => { deferred.add(command); };
 	/** 当前快照条目；测试可改写以制造条目变化。 */
 	const snapshot = { entries: SNAPSHOT_PAYLOAD.entries };
 	/** 快照命令是否按失败回投；测试可改写。 */
@@ -118,8 +135,11 @@ const { useGraphData } = await artifactOf('src/client/panel/graph/use-graph-data
 	const replyOf = async (body, signal) => {
 		calls.push(body.command);
 		bodies.push(body);
-		const wait = delays.get(body.command) ?? 0;
-		if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+		if (deferred.has(body.command)) await waitDeferred(body.command);
+		else {
+			const wait = delays.get(body.command) ?? 0;
+			if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+		}
 		// 与真实载体一致：请求被中止时调用方看到 AbortError，而不是拿到正常响应。
 		if (signal?.aborted === true) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
 		/*
@@ -168,7 +188,7 @@ const { useGraphData } = await artifactOf('src/client/panel/graph/use-graph-data
 		restoreGlobals();
 	};
 	return {
-		calls, bodies, delays, snapshot, fail, graph, latest, act, reactRoot, teardown,
+		calls, bodies, delays, release, defer, snapshot, fail, graph, latest, act, reactRoot, teardown,
 		/** 让快照命令按失败回投。 */
 		set failSnapshot(value) { fail.snapshot = value; },
 		get failSnapshot() { return fail.snapshot; },
@@ -188,9 +208,9 @@ const { useGraphData } = await artifactOf('src/client/panel/graph/use-graph-data
 /** mount 覆写的浏览器全局；每个用例结束后按原值还原。 */
 const MOUNTED_GLOBALS = ['window', 'document', 'navigator', 'HTMLElement', 'IS_REACT_ACT_ENVIRONMENT', 'fetch'];
 
-/** 推进若干毫秒并让 React 处理副作用。 */
-async function settle(harness, ms) {
-	await harness.act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+/** 让出一轮事件循环并让 React 处理副作用。 */
+async function settle(harness) {
+	await harness.act(async () => { await new Promise((done) => setImmediate(done)); });
 }
 
 /**
@@ -202,12 +222,12 @@ async function settle(harness, ms) {
  * @param timeoutMs - 最长等待时间。
  * @returns 条件成立时结束。
  */
-async function settleUntil(harness, predicate, what, timeoutMs = 4000) {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
+async function settleUntil(harness, predicate, what, maxRounds = 200) {
+	for (let round = 0; round < maxRounds; round += 1) {
 		if (predicate()) return;
-		await settle(harness, 10);
+		await settle(harness);
 	}
+	if (predicate()) return;
 	throw new Error(`等待超时：${what}`);
 }
 
@@ -222,29 +242,28 @@ async function settleUntil(harness, predicate, what, timeoutMs = 4000) {
  * @param timeoutMs - 等待上限。
  * @returns 静默时为 true。
  */
-async function settleQuiescent(harness, quietMs = 100, timeoutMs = 2000) {
-	const deadline = Date.now() + timeoutMs;
+async function settleQuiescent(harness, quietRounds = 10, maxRounds = 200) {
 	let seen = harness.calls.length;
-	let quietSince = Date.now();
-	while (Date.now() < deadline) {
-		await settle(harness, 10);
+	let quiet = 0;
+	for (let round = 0; round < maxRounds; round += 1) {
+		await settle(harness);
 		if (harness.calls.length !== seen) {
 			seen = harness.calls.length;
-			quietSince = Date.now();
+			quiet = 0;
 			continue;
 		}
-		if (Date.now() - quietSince >= quietMs) return true;
+		quiet += 1;
+		if (quiet >= quietRounds) return true;
 	}
 	return false;
 }
 
-async function settleUntilReady(harness, timeoutMs = 1500) {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
+async function settleUntilReady(harness, maxRounds = 100) {
+	for (let round = 0; round < maxRounds; round += 1) {
 		// 还要等后台登记清空：就绪后仍可能有一轮对账刷新在途。
 		const state = harness.latest.state;
 		if (state.phase === 'ready' && state.background.length === 0) return true;
-		await settle(harness, 10);
+		await settle(harness);
 	}
 	return false;
 }
@@ -254,17 +273,17 @@ test('提交图在途时触发只取快照的刷新：phase 仍收敛到 ready',
 	 * 延迟必须在挂载之前设好：首屏请求在 render 期间发出，挂载完成时若首屏已就绪，`phase` 已是
 	 * ready，后续无论怎么 abort 都不会 stuck —— 那样就构造不出本用例要覆盖的时序。
 	 */
-	const harness = await mount({ loadCommits: 300 });
+	const harness = await mount({ loadCommits: 'deferred' });
 	assert.equal(harness.latest.state.phase, 'loading', '挂载后首屏应仍在途');
 	// 用 full 制造真实的在途窗口：它会把 phase 置 loading 并发出提交图请求。
 	await harness.act(async () => {
 		void harness.latest.refresh('full');
-		await new Promise((done) => setTimeout(done, 10));
+		await Promise.resolve();
 		assert.equal(harness.latest.state.phase, 'loading', '触发时提交图应在途');
 		await harness.latest.refreshEntries();
 	});
-	// 在途窗口已构造完毕：后续重取没有人为延迟，只验证 phase 能收敛。
-	harness.delays.clear();
+	// 在途窗口已构造完毕：放行被挡的请求，只验证 phase 能收敛。
+	harness.release('loadCommits');
 	await settleUntil(harness, () => harness.latest.state.phase === 'ready' && harness.latest.state.commits.length > 0, 'phase 收敛到 ready 且提交列表非空');
 	await harness.teardown();
 });
@@ -300,10 +319,15 @@ test('只取快照的刷新：条目由零变正时补出未提交行', { skip }
 
 test('reconcile 刷新：后台刷新登记在取数期间非空、结束后清空', { skip }, async () => {
 	// 两路都延迟：登记在请求发出时写入，取数返回后才移除。
-	const harness = await mount({ loadCommits: 100, loadWorkingTreeSnapshot: 100 });
+	const harness = await mount({ loadCommits: 'deferred', loadWorkingTreeSnapshot: 'deferred' });
+	harness.release('loadCommits');
+	harness.release('loadWorkingTreeSnapshot');
 	await settleUntilReady(harness);
 	assert.equal(harness.latest.state.phase, 'ready');
 	assert.deepEqual(harness.latest.state.background, [], '首屏收敛后不应有残留登记');
+	// 再次挡住两路，用于断言 reconcile 期间两个作用面都已登记。
+	harness.defer('loadCommits');
+	harness.defer('loadWorkingTreeSnapshot');
 
 	/*
 	 * 断言放在独立的 act 块里：同一 act 内的 await 之后读到的仍是进入该块时的快照，
@@ -319,28 +343,36 @@ test('reconcile 刷新：后台刷新登记在取数期间非空、结束后清�
 	assert.deepEqual(scopes, ['entries', 'graph'], 'reconcile 期间两个作用面都应登记');
 	assert.equal(harness.latest.state.phase, 'ready', 'reconcile 不改 phase');
 
+	harness.release('loadCommits');
+	harness.release('loadWorkingTreeSnapshot');
 	await settleUntil(harness, () => harness.latest.state.background.length === 0 && harness.latest.state.lastRefreshAt > 0, '刷新结束并记下完成时刻');
 	await harness.teardown();
 });
 
 test('full 刷新：不走后台登记，改用 phase 呈现', { skip }, async () => {
-	const harness = await mount({ loadCommits: 100 });
+	const harness = await mount({ loadCommits: 'deferred' });
+	harness.release('loadCommits');
 	await settleUntilReady(harness);
 	assert.equal(harness.latest.state.phase, 'ready');
 	await settleQuiescent(harness);
+	harness.defer('loadCommits');
 	await harness.act(async () => { void harness.latest.refresh('full'); });
 	assert.equal(harness.latest.state.phase, 'loading', 'full 模式应置加载态');
 	assert.deepEqual(harness.latest.state.background, [], 'full 模式不应登记后台刷新');
+	harness.release('loadCommits');
 	await settleUntil(harness, () => harness.latest.state.phase === 'ready' && harness.latest.state.entries.length > 0, 'full 刷新回到 ready');
 	await harness.teardown();
 });
 
 test('只取快照的刷新：登记 entries 作用面', { skip }, async () => {
-	const harness = await mount({ loadWorkingTreeSnapshot: 100 });
+	const harness = await mount({ loadWorkingTreeSnapshot: 'deferred' });
+	harness.release('loadWorkingTreeSnapshot');
 	await settleUntilReady(harness);
+	harness.defer('loadWorkingTreeSnapshot');
 	await harness.act(async () => { void harness.latest.refreshEntries(); });
 	const scopes = harness.latest.state.background.map((entry) => entry.scope);
 	assert.deepEqual(scopes, ['entries'], '只应登记 entries');
+	harness.release('loadWorkingTreeSnapshot');
 	await settleUntil(harness, () => harness.latest.state.background.length === 0, 'entries 后台登记清空');
 	await harness.teardown();
 });
@@ -370,11 +402,13 @@ test('换仓库：取数返回前条目与提交列表已清空', { skip }, asyn
 	assert.equal(harness.latest.state.entries.length, 1, '初始应有一个条目');
 	assert.ok(harness.latest.state.commits.length > 0, '初始应有提交');
 	// 换仓库由 workingTreePath 变化触发：改探针的入参即可，fetch 桩对任意路径都给同一份数据。
-	harness.delays.set('loadWorkingTreeSnapshot', 100);
-	harness.delays.set('loadCommits', 100);
+	harness.defer('loadWorkingTreeSnapshot');
+	harness.defer('loadCommits');
 	await harness.setPath('/other');
 	assert.deepEqual(harness.latest.state.entries, [], '取数返回前必须清空旧仓库的条目');
 	assert.deepEqual(harness.latest.state.commits, [], '取数返回前必须清空旧仓库的提交列表');
+	harness.release('loadWorkingTreeSnapshot');
+	harness.release('loadCommits');
 	await settleUntil(harness, () => harness.latest.state.entries.length === 1 && harness.latest.state.phase === 'ready', '新仓库取数返回');
 	await harness.teardown();
 });

@@ -10,19 +10,21 @@ import { rmSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { importHostModule } from '../../lib-import.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const { collectDiff, splitDiffBlocks, fitSingleDiff, fitDiffBlock, deletionNote, isDocPath, isBinaryBuffer, SINGLE_DIFF_MAX, DIFF_TOTAL_MAX, TRUNCATED_NOTE } = await importHostModule('source-control/ai/commit-diff.js');
 
-/** 建一个用于 AI 改动收集的隔离仓库。 */
+/** 建一个用于 AI 改动收集的隔离仓库：每个用例从模板复制独立副本。 */
+const aiTemplate = makeRepoTemplate({
+	prefix: 'gg-aidiff-', email: 'aidiff@example.com', name: 'AiDiff',
+	maxBuffer: 256 * 1024 * 1024,
+	setup({ git }) { git('config', 'core.autocrlf', 'false'); },
+});
+test.after(() => rmSync(aiTemplate.repo, { recursive: true, force: true }));
 function makeAiRepo() {
-	return makeRepo({
-		prefix: 'gg-aidiff-', email: 'aidiff@example.com', name: 'AiDiff',
-		maxBuffer: 256 * 1024 * 1024,
-		setup({ git }) { git('config', 'core.autocrlf', 'false'); },
-	});
+	return cloneTemplate(aiTemplate.repo, { prefix: 'gg-aidiff-copy-', maxBuffer: 256 * 1024 * 1024 });
 }
 
 /** 一张含 NUL 字节的二进制内容。 */

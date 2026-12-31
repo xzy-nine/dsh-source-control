@@ -37,12 +37,12 @@ const skip = JSDOM === null ? '未安装 jsdom，跳过适配层渲染' : false;
  * @param timeoutMs - 最长等待时间。
  * @returns 条件成立时结束。
  */
-async function waitFor(predicate, what, timeoutMs = 8000) {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
+async function waitFor(predicate, what, maxRounds = 200) {
+	for (let round = 0; round < maxRounds; round += 1) {
 		if (predicate()) return;
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await new Promise((resolve) => setImmediate(resolve));
 	}
+	if (predicate()) return;
 	throw new Error(`等待超时：${what}`);
 }
 
@@ -136,8 +136,8 @@ test('jsdom 里真实渲染 forge 的 DiffFile：本插件接管行号属性与�
 	setGlobal('Element', dom.window.Element);
 	setGlobal('Node', dom.window.Node);
 	setGlobal('getComputedStyle', dom.window.getComputedStyle.bind(dom.window));
-	setGlobal('requestAnimationFrame', (fn) => setTimeout(fn, 0));
-	setGlobal('cancelAnimationFrame', (id) => clearTimeout(id));
+	setGlobal('requestAnimationFrame', (fn) => { const id = setImmediate(fn); return id; });
+	setGlobal('cancelAnimationFrame', (id) => clearImmediate(id));
 	setGlobal('IntersectionObserver', undefined);
 
 	try {
@@ -219,8 +219,8 @@ async function renderDom(element, selector) {
 	setGlobal('HTMLElement', dom.window.HTMLElement);
 	setGlobal('Element', dom.window.Element);
 	setGlobal('Node', dom.window.Node);
-	setGlobal('requestAnimationFrame', (fn) => setTimeout(fn, 0));
-	setGlobal('cancelAnimationFrame', (id) => clearTimeout(id));
+	setGlobal('requestAnimationFrame', (fn) => { const id = setImmediate(fn); return id; });
+	setGlobal('cancelAnimationFrame', (id) => clearImmediate(id));
 	const React = await import(pathToFileURL(join(root, 'node_modules', 'react', 'index.js')).href);
 	const { createRoot } = await import(pathToFileURL(join(root, 'node_modules', 'react-dom', 'client.js')).href);
 	const reactRoot = createRoot(document.getElementById('root'));
@@ -339,12 +339,11 @@ test('jsdom 里渲染合并视图：选中行后浮出「加入对话」按钮�
 			oursRow.querySelector('[data-sc-line-no]').dispatchEvent(new env.dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0 }));
 			env.dom.window.dispatchEvent(new env.dom.window.MouseEvent('pointerup', { bubbles: true }));
 		};
-		const deadline = Date.now() + 8000;
-		while (document.querySelector('[data-sc-add-to-input]') === null) {
-			if (Date.now() > deadline) throw new Error('等待超时：操作按钮');
+		for (let round = 0; round < 200 && document.querySelector('[data-sc-add-to-input]') === null; round += 1) {
 			press();
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await new Promise((resolve) => setImmediate(resolve));
 		}
+		if (document.querySelector('[data-sc-add-to-input]') === null) throw new Error('等待超时：操作按钮');
 		const action = document.querySelector('[data-sc-action]');
 		assert.ok(action !== null, '应浮出操作层');
 		assert.ok(action.querySelector('[data-sc-add-to-input]') !== null, '浮层内应有「加入对话」按钮');

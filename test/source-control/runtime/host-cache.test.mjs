@@ -226,20 +226,22 @@ test('宿主缓存', { concurrency: false }, (t) => {
 		cache.clearHostCache();
 	});
 
-	t.test('工作区指纹：指纹未变时复用过期快照，指纹变化后失效', async () => {
+	t.test('工作区指纹：指纹未变时复用过期快照，指纹变化后失效', (t2) => {
+		t2.mock.timers.enable({ apis: ['Date'] });
 		cache.clearHostCache();
 		cache.writeSnapshot('/repo/a', snapshotValue('aaa'), 'stamp-1');
-		await new Promise((resolve) => setTimeout(resolve, 510));
+		t2.mock.timers.tick(510);
 		assert.equal(cache.readSnapshot('/repo/a', 'aaa', 'stamp-1')?.head, 'aaa', '指纹未变可复用');
 		assert.equal(cache.readSnapshot('/repo/a', 'aaa', 'stamp-2'), undefined, '指纹变化应重新取数');
 		cache.clearHostCache();
 	});
 
-	t.test('工作区指纹：写入意图作废后即使指纹未变也重新取数', async () => {
+	t.test('工作区指纹：写入意图作废后即使指纹未变也重新取数', (t2) => {
+		t2.mock.timers.enable({ apis: ['Date'] });
 		cache.clearHostCache();
 		cache.writeSnapshot('/repo/a', snapshotValue('aaa'), 'stamp-1');
 		cache.invalidateSnapshotStamps('/repo/a');
-		await new Promise((resolve) => setTimeout(resolve, 510));
+		t2.mock.timers.tick(510);
 		assert.equal(cache.readSnapshot('/repo/a', 'aaa', 'stamp-1'), undefined, '指纹作废后不复用');
 		cache.clearHostCache();
 	});

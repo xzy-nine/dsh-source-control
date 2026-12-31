@@ -171,7 +171,7 @@ test('writeWorkspace：合并部分状态并刷 updatedAt', async () => {
 	assert.ok(snap.workspaces['e:/githubcode'].updatedAt > 0);
 	// 只写 expanded，selectedRepo 保留。
 	const before = snap.workspaces['e:/githubcode'].updatedAt;
-	await new Promise((r) => setTimeout(r, 5));
+	await new Promise((r) => setImmediate(r));
 	mod.writeWorkspace('E:/GitHubCode', { expandedRepos: ['e:/githubcode/other'] });
 	const snap2 = mod.readSnapshot();
 	assert.equal(snap2.workspaces['e:/githubcode'].selectedRepo, 'e:/githubcode/repo');
@@ -344,7 +344,7 @@ test('openStateStore：打开期间被关闭时丢弃句柄，不发布状态', 
 	const persistence = { list: async () => { await listPending; return []; } };
 	const opening = mod.openStateStore(facility, () => persistence);
 	// 让 open 走到读会话表那一步再关闭。
-	await new Promise((resolve) => setTimeout(resolve, 0));
+	await new Promise((resolve) => setImmediate(resolve));
 	await mod.closeStateStore();
 	releaseList();
 	await opening;
@@ -374,7 +374,7 @@ test('openStateStore：接上 storage domain 后读域里的文档', async () =>
 	assert.equal(mod.stateDomainReady(), true);
 	assert.deepEqual(mod.readSnapshot().settings, { fromDomain: 1 }, '域里的文档优先于旧文件');
 	mod.writeSettings({ changed: true });
-	await new Promise((r) => setTimeout(r, 0));
+	await new Promise((r) => setImmediate(r));
 	assert.deepEqual(written?.settings, { changed: true }, '写入交给域');
 });
 
@@ -477,7 +477,7 @@ test('flushState / writeLayout：写入串行落盘并报告本次失败', async
 	await mod.openStateStore(fakeDomain);
 	const firstWrite = mod.writeSettings({ n: 1 });
 	const layoutWrite = mod.writeLayout({ repoOpen: false, graphOpen: true, graphHeight: 123, repoHeight: 45 });
-	await new Promise((resolve) => setTimeout(resolve, 5));
+	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(events, ['start:1'], '第一次写入未完成时第二次 set 尚未开始');
 	releaseFirst();
 	const firstFailure = await firstWrite;

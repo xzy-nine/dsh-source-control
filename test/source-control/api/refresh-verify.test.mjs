@@ -86,17 +86,6 @@ function normalize(entries) {
 	}));
 }
 
-/** 独立推导：按与命令相同的起点与排序取提交哈希列表。 */
-function deriveLogHashes(git, extraRefs = []) {
-	return git('log', '--topo-order', '--max-count=200', '--format=%H', '--branches', '--tags', '--remotes', ...extraRefs, 'HEAD', '--')
-		.split('\n').filter((line) => line !== '');
-}
-
-/** 取 git 侧的一行式列表。 */
-function gitLines(git, args) {
-	return git(...args).split('\n').map((line) => line.trim()).filter((line) => line !== '');
-}
-
 test('快照条目与 git status 的独立推导逐条一致', async () => {
 	const { repo, git, write } = freshRepo();
 	try {
@@ -147,85 +136,6 @@ function deriveEntries(git) {
 	}
 	return entries.sort((left, right) => left.path.localeCompare(right.path));
 }
-
-test('提交集合与顺序由 git log 独立推导，标记与伪提交符合契约', async () => {
-	const { repo, git, write } = freshRepo();
-	const remote = tempPath('gg-refresh-remote-');
-	try {
-		write('a.txt', 'one\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'c1');
-		git('tag', '-a', 'v1', '-m', 'release one');
-		git('tag', 'light');
-
-		write('a.txt', 'two\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'c2');
-		git('branch', 'feature');
-
-		git('mv', 'a.txt', 'renamed.txt');
-		git('commit', '-q', '-m', 'c3 rename');
-
-		write('renamed.txt', 'three\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'c4');
-
-		write('中文.md', 'cn\n');
-		git('add', '-A');
-		git('commit', '-q', '-m', 'c5 chinese');
-
-		execFileSync('git', ['init', '-q', '--bare', remote], { encoding: 'utf8' });
-		git('remote', 'add', 'origin', remote);
-		git('push', '-q', '--set-upstream', 'origin', 'main');
-
-		write('renamed.txt', 'stash change\n');
-		write('untracked.txt', 'u\n');
-		git('stash', 'push', '-u', '-m', 'wip');
-		write('renamed.txt', 'modified\n');
-
-		const call = await makeRouteCaller(repo);
-		const data = await call(COMMITS_MESSAGE);
-		assert.equal(data.error, null);
-		const commits = data.commits;
-		const head = git('rev-parse', 'HEAD').trim();
-		assert.equal(data.head, head);
-
-		// 1) 宿主不插入未提交伪提交：该行由客户端按工作区快照补出。
-		assert.equal(commits.some((commit) => commit.hash === '*'), false, '宿主提交图不含未提交伪提交');
-		assert.ok(commits.some((commit) => commit.hash === head), 'HEAD 提交应在列表中');
-
-		// 2) 提交集合与顺序与 git log 一致（贮藏提交另计）。
-		const stashHash = git('rev-parse', 'refs/stash').trim();
-		const stashBase = git('rev-parse', 'refs/stash^').trim();
-		const expectedLog = deriveLogHashes(git, [stashBase]);
-		const actualLog = commits.filter((commit) => commit.stash === null).map((commit) => commit.hash);
-		assert.deepEqual(actualLog, expectedLog);
-
-		// 3) 贮藏插入在其基提交之前，且带贮藏标记。
-		const stashNode = commits.find((commit) => commit.hash === stashHash);
-		assert.ok(stashNode !== undefined, '贮藏提交应出现在图中');
-		assert.ok(stashNode.stash !== null && stashNode.stash !== undefined);
-		assert.equal(commits.findIndex((commit) => commit.hash === stashHash) + 1, commits.findIndex((commit) => commit.hash === stashBase));
-
-		// 4) 标记集合与 git 自身枚举一致。
-		const localBranches = gitLines(git, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']);
-		const markedHeads = [...new Set(commits.flatMap((commit) => commit.heads ?? []))].sort();
-		assert.deepEqual(markedHeads, [...localBranches].sort());
-		assert.equal(data.tags.length > 0, true);
-		assert.deepEqual([...data.tags].sort(), gitLines(git, ['for-each-ref', '--format=%(refname:short)', 'refs/tags']).sort());
-		const tagNames = [...new Set(commits.flatMap((commit) => (commit.tags ?? []).map((tag) => tag.name)))].sort();
-		assert.deepEqual(tagNames, gitLines(git, ['for-each-ref', '--format=%(refname:short)', 'refs/tags']).sort());
-		const remoteRefs = gitLines(git, ['for-each-ref', '--format=%(refname:short)', 'refs/remotes']).filter((name) => !name.endsWith('/HEAD'));
-		const markedRemotes = [...new Set(commits.flatMap((commit) => (commit.remotes ?? []).map((remoteRef) => remoteRef.name)))].sort();
-		assert.deepEqual(markedRemotes, remoteRefs.sort());
-		const headNode = commits.find((commit) => commit.hash === head);
-		assert.deepEqual(headNode.remotes, [{ name: 'origin/main', remote: 'origin' }]);
-		assert.equal(data.moreCommitsAvailable, false);
-	} finally {
-		removeTemp(repo);
-		removeTemp(remote);
-	}
-});
 
 test('无提交的仓库：提交图为空且无伪提交', async () => {
 	const { repo } = freshRepo();

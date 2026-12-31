@@ -46,8 +46,22 @@ async function mountDiff() {
 		setGlobal(key, dom.window[key]);
 	}
 	setGlobal('getComputedStyle', dom.window.getComputedStyle.bind(dom.window));
-	setGlobal('requestAnimationFrame', (fn) => setTimeout(fn, 0));
-	setGlobal('cancelAnimationFrame', (id) => clearTimeout(id));
+	/** 待执行的重绘回调：由 frame() 显式刷新，不等真实定时器。 */
+	const frames = new Map();
+	let nextFrameId = 1;
+	setGlobal('requestAnimationFrame', (fn) => {
+		const id = nextFrameId++;
+		frames.set(id, fn);
+		return id;
+	});
+	setGlobal('cancelAnimationFrame', (id) => { frames.delete(id); });
+	/** 执行当前排队的重绘回调并让出一轮事件循环。 */
+	const frame = async () => {
+		const pending = [...frames.entries()];
+		frames.clear();
+		for (const [, fn] of pending) fn(performance.now());
+		await new Promise((resolve) => setImmediate(resolve));
+	};
 	setGlobal('IntersectionObserver', undefined);
 
 	const React = await import(pathToFileURL(join(root, 'node_modules', 'react', 'index.js')).href);
@@ -66,11 +80,10 @@ async function mountDiff() {
 	// 等行真正落到 DOM：观察器回执到绘制之间还有若干渲染轮次，固定延时在慢机器上会偶发偏早。
 	// 并排布局画的是配对行，因此这里等配对行而不是统一行。
 	const ROW = '[data-diff-pair], [data-diff-line]';
-	const deadline = Date.now() + 8000;
-	while (document.querySelector(ROW) === null) {
-		if (Date.now() > deadline) throw new Error('等待超时：差异行');
-		await new Promise((resolve) => setTimeout(resolve, 10));
+	for (let round = 0; round < 200 && document.querySelector(ROW) === null; round += 1) {
+		await frame();
 	}
+	if (document.querySelector(ROW) === null) throw new Error('等待超时：差异行');
 	/**
 	 * 从一行的行号按下、划过另一行、松开。
 	 *
@@ -82,11 +95,12 @@ async function mountDiff() {
 	const drag = async (from, to) => {
 		const gutter = from.querySelector('[data-review-code]')?.previousElementSibling ?? from;
 		gutter.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1 }));
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await frame();
 		to.dispatchEvent(new dom.window.PointerEvent('pointerover', { bubbles: true, buttons: 1, pointerId: 1 }));
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await frame();
 		window.dispatchEvent(new dom.window.PointerEvent('pointerup', { bubbles: true, buttons: 0, pointerId: 1 }));
-		await new Promise((resolve) => setTimeout(resolve, 60));
+		await frame();
+		await frame();
 	};
 	const dispose = async () => {
 		await reactRoot.unmount();
@@ -115,11 +129,11 @@ async function mountDiff() {
 		const box = { left: 100, top, width: 600, height: 22, right: 700, bottom: top + 22 };
 		row.getBoundingClientRect = () => box;
 	}
-	return { dom, rows: found, drag, dispose };
+	return { dom, rows: found, drag, dispose, frame };
 }
 
 test('松开鼠标后区间保持，不塌回起始行', async () => {
-	const { dom, rows, drag, dispose } = await mountDiff();
+	const { dom, rows, drag, dispose, frame } = await mountDiff();
 	try {
 		assert.ok(rows.length >= 3, `行应已绘制，实际 ${rows.length}`);
 		const [first, , third] = rows;
@@ -127,14 +141,15 @@ test('松开鼠标后区间保持，不塌回起始行', async () => {
 		// 起手落在行号列：正文区的按下交给浏览器的原生文本选区。
 		const gutter = first.querySelector('[data-review-code]')?.previousElementSibling ?? first;
 		gutter.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, pointerId: 1 }));
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await frame();
 		third.dispatchEvent(new dom.window.PointerEvent('pointerover', { bubbles: true, buttons: 1, pointerId: 1 }));
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await frame();
 		// 拖动过程中应有多行高亮，但不应出现按钮——按钮只在松手后出现。
 		assert.equal(document.querySelectorAll('[data-sc-range]').length, 3, '拖动中应选中三行');
 		assert.equal(document.querySelector('[data-sc-add-to-input]'), null, '拖动中不应显示按钮');
 		window.dispatchEvent(new dom.window.PointerEvent('pointerup', { bubbles: true, buttons: 0, pointerId: 1 }));
-		await new Promise((resolve) => setTimeout(resolve, 60));
+		await frame();
+		await frame();
 
 		// 松开后区间必须保持三行，而不是退回一行。
 		assert.equal(document.querySelectorAll('[data-sc-range]').length, 3, '松开后区间应保持三行');

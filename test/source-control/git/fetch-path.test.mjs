@@ -14,7 +14,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../../harness.mjs';
-import { makeRepo as makeSharedRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
 
 /* 本文件的用例必须串行执行：共享 spawn 计数桩，且各用例作废自己的隔离仓库缓存 */
@@ -65,15 +65,18 @@ function countAllGit() {
  * @param prefix - 目录名前缀。
  * @returns 仓库路径与执行 git 的辅助函数。
  */
+const fetchTemplate = makeRepoTemplate({
+	prefix: 'gg-fetch-tpl-', email: 'fetch@example.com', name: 'Fetch',
+	setup({ git, write }) {
+		write('a.txt', 'one\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'base');
+	},
+});
+test.after(() => rmSync(fetchTemplate.repo, { recursive: true, force: true }));
+
 function makeFetchRepo(prefix) {
-	const handle = makeSharedRepo({
-		prefix, email: 'fetch@example.com', name: 'Fetch',
-		setup({ git, write }) {
-			write('a.txt', 'one\n');
-			git('add', '-A');
-			git('commit', '-q', '-m', 'base');
-		},
-	});
+	const handle = cloneTemplate(fetchTemplate.repo, { prefix });
 	temps.push(handle.repo);
 	return handle;
 }
@@ -187,7 +190,7 @@ test('远程操作进行中，提交图与工作区快照照常返回', async ()
 	// 必须带 shebang：裸仓库的钩子由 git 直接 exec，没有解释器行就起不来，push 会秒回。
 	// 钩子先落标记再睡：测试轮询标记即可确认 push 已进入钩子，比固定空等更确定。
 	const marker = join(bare, 'hook-started');
-	writeHook(join(hookDir, 'pre-receive'), `#!/bin/sh\n> "${marker.replace(/\\/g, '/')}"\nsleep 3\n`);
+	writeHook(join(hookDir, 'pre-receive'), `#!/bin/sh\n> "${marker.replace(/\\/g, '/')}"\nsleep 0.6\n`);
 	git('remote', 'add', 'slow', bare);
 	await call({ command: 'invalidateCache' });
 
@@ -332,11 +335,12 @@ test('耗时汇总的 git 子进程数与实际 spawn 一致', async () => {
 	assert.ok(spawned >= 1, '这次调用确实起了子进程');
 
 	/*
-	 * 汇总是异步冲刷（空闲 3 秒后写出）：先 flush 日志模块，让缓冲落盘，再读这一轮的 perf 行。
-	 * 日志根由 test/setup.mjs 隔离到隔离目录，因此这里读的是当前用例自己的文件。
+	 * 显式冲刷汇总与日志缓冲，无需等空闲定时器；日志根由 test/setup.mjs 隔离到隔离目录，
+	 * 因此这里读的是当前用例自己的文件。
 	 */
 	const { flushSync, currentLogFile } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'log', 'logger.js')).href);
-	await new Promise((resolve) => setTimeout(resolve, 3300));
+	const { flushCommandCost } = await import(pathToFileURL(join(root, 'lib', 'src', 'source-control', 'api', 'cost.js')).href);
+	flushCommandCost();
 	flushSync();
 	const logFile = currentLogFile();
 	assert.ok(typeof logFile === 'string' && logFile !== '', '日志文件应已创建');
@@ -386,10 +390,29 @@ test('分页哨兵：恰好满一页时仍报还有更多，且下一页接得�
 	 * 再也加载不出更早的提交。
 	 */
 	const { repo, git } = makeFetchRepo('gg-fetch-paging-');
+	/*
+	 * 用一次 fast-import 在原 base 提交之上造出 24 个线性提交：与逐个 git commit 的结果同形，
+	 * 只起一个 git 子进程。每个提交把 a.txt 改成 line N，提交信息为 cN。
+	 */
+	const base = git('rev-parse', 'HEAD').trim();
+	const parts = [];
 	for (let index = 1; index <= 24; index += 1) {
-		writeFileSync(join(repo, 'a.txt'), `line ${String(index)}\n`);
-		git('commit', '-qam', `c${String(index)}`);
+		const message = `c${String(index)}\n`;
+		const content = `line ${String(index)}\n`;
+		parts.push([
+			'commit refs/heads/main',
+			`mark :${String(index)}`,
+			'committer Fetch <fetch@example.com> 1700000000 +0000',
+			`data ${String(message.length)}`,
+			message,
+			'from ' + (index === 1 ? base : ':' + String(index - 1)),
+			'M 100644 inline a.txt',
+			`data ${String(content.length)}`,
+			content,
+			'',
+		].join('\n'));
 	}
+	execFileSync('git', ['fast-import', '--quiet'], { cwd: repo, input: parts.join(''), encoding: 'utf8' });
 	const call = await makeRouteCaller(repo);
 	const page = (skip) => ({
 		command: 'loadCommits', branches: null, limit: 20, skip, showTags: true, showRemoteBranches: true,

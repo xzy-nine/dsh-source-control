@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importHostModule } from '../../lib-import.mjs';
 import { tempPath } from '../../harness.mjs';
-import { makeRepo as makeSharedRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
@@ -32,15 +32,18 @@ test.after(() => {
  * @param prefix - 目录名前缀。
  * @returns 仓库路径与执行 git 的辅助函数。
  */
+const filterTemplate = makeRepoTemplate({
+	prefix: 'gg-filter-tpl-', email: 'filter@example.com', name: 'Filter',
+	setup({ git, write }) {
+		write('a.txt', 'one\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'base');
+	},
+});
+test.after(() => rmSync(filterTemplate.repo, { recursive: true, force: true }));
+
 function makeFilterRepo(prefix) {
-	const handle = makeSharedRepo({
-		prefix, email: 'filter@example.com', name: 'Filter',
-		setup({ git, write }) {
-			write('a.txt', 'one\n');
-			git('add', '-A');
-			git('commit', '-q', '-m', 'base');
-		},
-	});
+	const handle = cloneTemplate(filterTemplate.repo, { prefix });
 	temps.push(handle.repo);
 	return { repo: handle.repo, git: (...args) => handle.git(...args).trim() };
 }

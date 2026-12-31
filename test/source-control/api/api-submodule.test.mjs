@@ -8,112 +8,81 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { tempPath } from '../../harness.mjs';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
-/** 建一个含分支、标签、贮藏、重命名与未跟踪文件的仓库，并返回其路径与 git 辅助函数。 */
-function makeApiRepo() {
-	return makeRepo({
-		prefix: 'gg-api-', email: 'api@example.com', name: 'Api',
-		setup({ git, write }) {
-			write('a.txt', 'one\ntwo\n');
-			git('add', '-A');
-			git('commit', '-q', '-m', 'first commit');
-			git('tag', '-a', 'v1', '-m', 'release one');
-			git('tag', 'light');
-			write('a.txt', 'one\ntwo\nthree\n');
-			git('add', '-A');
-			git('commit', '-q', '-m', 'second commit\n\nbody text here');
-			git('branch', 'feature');
-			git('mv', 'a.txt', 'renamed.txt');
-			git('commit', '-q', '-m', 'rename a to renamed');
-			write('renamed.txt', 'one\ntwo\nthree\nfour\n');
-			write('untracked.txt', 'new file');
-			git('stash', 'push', '-u', '-m', 'work in progress');
-			write('renamed.txt', 'one\ntwo\nthree\nfour\nfive\n');
-		},
-	});
-}
+/** 子模块源仓库模板：含两个提交，供用例复制后作为子模块挂载。 */
+const sourceTemplate = makeRepoTemplate({
+	prefix: 'gg-api-subsrc-', email: 'sub@example.com', name: 'Sub',
+	setup({ git, write }) {
+		write('dep.txt', 'one');
+		write('other.txt', 'stable');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'first');
+		write('dep.txt', 'two');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'second');
+	},
+});
+
+/** 父仓库模板：已挂载子模块源仓库的当前提交，并带一个普通文件。 */
+const parentTemplate = makeRepoTemplate({
+	prefix: 'gg-api-sub-', email: 'api@example.com', name: 'Api',
+	setup({ git, write }) {
+		write('a.txt', 'a');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'first');
+		git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sourceTemplate.repo, 'lib/dep');
+		git('commit', '-q', '-m', 'add submodule');
+	},
+});
+
+test.after(() => {
+	rmSync(sourceTemplate.repo, { recursive: true, force: true });
+	rmSync(parentTemplate.repo, { recursive: true, force: true });
+});
+
+/** 在指定目录执行一次 git。 */
+const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+
 test('初始化未检出的子模块：路径可给相对仓库根，也可给绝对路径', async () => {
-	const parent = tempPath('gg-api-sub-');
-	const source = tempPath('gg-api-subsrc-');
-	const bare = tempPath('gg-api-subbare-');
-	const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const { repo: parent } = cloneTemplate(parentTemplate.repo, { prefix: 'gg-api-sub-copy-' });
+	const sub = join(parent, 'lib', 'dep');
 	try {
-		gitIn(source, 'init', '-q', '-b', 'main');
-		gitIn(source, 'config', 'user.email', 'sub@example.com');
-		gitIn(source, 'config', 'user.name', 'Sub');
-		writeFileSync(join(source, 'dep.txt'), 'dep');
-		gitIn(source, 'add', '-A');
-		gitIn(source, 'commit', '-q', '-m', 'dep');
-		gitIn(tmpdir(), 'clone', '-q', '--bare', source, bare);
-
-		gitIn(parent, 'init', '-q', '-b', 'main');
-		gitIn(parent, 'config', 'user.email', 'api@example.com');
-		gitIn(parent, 'config', 'user.name', 'Api');
-		writeFileSync(join(parent, 'a.txt'), 'a');
-		gitIn(parent, 'add', '-A');
-		gitIn(parent, 'commit', '-q', '-m', 'first');
-		gitIn(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', bare, 'lib/dep');
-		gitIn(parent, 'commit', '-q', '-m', 'add submodule');
-
 		// 模拟未检出的子模块：删掉工作区目录，登记项仍在索引里。
-		rmSync(join(parent, 'lib', 'dep'), { recursive: true, force: true });
+		rmSync(sub, { recursive: true, force: true });
 
 		const call = await makeRouteCaller(parent);
 		assert.equal((await call({ command: 'initSubmodule', submodulePath: 'lib/dep' })).error, null);
-		assert.ok(existsSync(join(parent, 'lib', 'dep', 'dep.txt')), '相对路径初始化出工作区');
+		assert.ok(existsSync(join(sub, 'dep.txt')), '相对路径初始化出工作区');
 
 		// 再删一次，按绝对路径初始化：宿主向上找到声明它的父仓库。
-		rmSync(join(parent, 'lib', 'dep'), { recursive: true, force: true });
-		const absolute = await makeRouteCaller(join(parent, 'lib', 'dep'));
-		assert.equal((await absolute({ command: 'initSubmodule', submodulePath: join(parent, 'lib', 'dep') })).error, null);
-		assert.ok(existsSync(join(parent, 'lib', 'dep', 'dep.txt')), '绝对路径初始化出工作区');
+		rmSync(sub, { recursive: true, force: true });
+		const absolute = await makeRouteCaller(sub);
+		assert.equal((await absolute({ command: 'initSubmodule', submodulePath: sub })).error, null);
+		assert.ok(existsSync(join(sub, 'dep.txt')), '绝对路径初始化出工作区');
 	} finally {
-		for (const dir of [parent, source, bare]) rmSync(dir, { recursive: true, force: true });
+		rmSync(parent, { recursive: true, force: true });
 	}
 });
 
 test('丢弃子模块条目：只移动其指向的提交，不清理内部改动', async () => {
-	const source = tempPath('gg-api-subdiscard-src-');
-	const parent = tempPath('gg-api-subdiscard-');
-	const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	const { repo: parent } = cloneTemplate(parentTemplate.repo, { prefix: 'gg-api-subdiscard-copy-' });
 	const read = (path) => readFileSync(path, 'utf8');
 	try {
-		gitIn(source, 'init', '-q', '-b', 'main');
-		gitIn(source, 'config', 'user.email', 'sub@example.com');
-		gitIn(source, 'config', 'user.name', 'Sub');
-		writeFileSync(join(source, 'dep.txt'), 'one');
-		writeFileSync(join(source, 'other.txt'), 'stable');
-		gitIn(source, 'add', '-A');
-		gitIn(source, 'commit', '-q', '-m', 'first');
-		const older = gitIn(source, 'rev-parse', 'HEAD').trim();
-		writeFileSync(join(source, 'dep.txt'), 'two');
-		gitIn(source, 'add', '-A');
-		gitIn(source, 'commit', '-q', '-m', 'second');
-		const recorded = gitIn(source, 'rev-parse', 'HEAD').trim();
-
-		gitIn(parent, 'init', '-q', '-b', 'main');
-		gitIn(parent, 'config', 'user.email', 'api@example.com');
-		gitIn(parent, 'config', 'user.name', 'Api');
-		writeFileSync(join(parent, 'a.txt'), 'a');
-		gitIn(parent, 'add', '-A');
-		gitIn(parent, 'commit', '-q', '-m', 'first');
-		gitIn(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source, 'lib/dep');
-		gitIn(parent, 'commit', '-q', '-m', 'add submodule');
-
 		const sub = join(parent, 'lib', 'dep');
-		const subHead = () => gitIn(sub, 'rev-parse', 'HEAD').trim();
+		const subGit = (...args) => gitIn(sub, ...args);
+		const recorded = subGit('rev-parse', 'HEAD').trim();
+		const older = subGit('rev-parse', 'HEAD~1').trim();
+		const subHead = () => subGit('rev-parse', 'HEAD').trim();
 		const call = await makeRouteCaller(parent);
 		const discard = (paths) => call({ command: 'discardPaths', paths, untracked: false });
 
 		// 1. 子模块 HEAD 被移动到别的提交：丢弃后应回到索引记录的提交。
-		gitIn(sub, 'checkout', '-q', older);
+		subGit('checkout', '-q', older);
 		assert.notEqual(subHead(), recorded, '前置条件：子模块 HEAD 已偏离');
 		const moved = await discard(['lib/dep']);
 		assert.equal(moved.error, null);
@@ -133,7 +102,7 @@ test('丢弃子模块条目：只移动其指向的提交，不清理内部改�
 		assert.equal((await call({ command: 'loadWorkingTreeSnapshot', noCache: true })).entries.length, 1, '子模块条目仍在变更列表');
 
 		// 3. HEAD 需要移动且内部改动不冲突：移动成功，改动保留。
-		gitIn(sub, 'checkout', '-q', older);
+		subGit('checkout', '-q', older);
 		writeFileSync(join(sub, 'other.txt'), 'kept');
 		const kept = await discard(['lib/dep']);
 		assert.equal(subHead(), recorded, '不冲突时仍应移动 HEAD');
@@ -149,8 +118,8 @@ test('丢弃子模块条目：只移动其指向的提交，不清理内部改�
 		assert.equal(blocked.submodules[0].status, 'unchanged');
 		assert.equal(blocked.submodules[0].dirty, true);
 		// 清掉本地改动并退到前一提交，随后在该提交上制造会被覆盖的改动。
-		gitIn(sub, 'checkout', '-q', '--', '.');
-		gitIn(sub, 'checkout', '-q', older);
+		subGit('checkout', '-q', '--', '.');
+		subGit('checkout', '-q', older);
 		writeFileSync(join(sub, 'dep.txt'), 'conflict');
 		const conflict = await discard(['lib/dep']);
 		assert.equal(subHead(), older, '被拒绝时 HEAD 不得移动');
@@ -159,8 +128,8 @@ test('丢弃子模块条目：只移动其指向的提交，不清理内部改�
 		assert.deepEqual(conflict.discarded, []);
 
 		// 5. 文件夹路径：同目录普通文件照常还原，子模块 HEAD 一并移动。
-		gitIn(sub, 'checkout', '-q', '--', '.');
-		gitIn(sub, 'checkout', '-q', older);
+		subGit('checkout', '-q', '--', '.');
+		subGit('checkout', '-q', older);
 		writeFileSync(join(parent, 'a.txt'), 'changed');
 		const folder = await discard(['a.txt', 'lib/dep']);
 		assert.equal(read(join(parent, 'a.txt')), 'a', '普通文件应还原');
@@ -168,7 +137,7 @@ test('丢弃子模块条目：只移动其指向的提交，不清理内部改�
 		assert.deepEqual(folder.discarded.sort(), ['a.txt', 'lib/dep']);
 
 		// 5b. 目录型 pathspec：命中的子模块同样处置，不留静默残留。
-		gitIn(sub, 'checkout', '-q', older);
+		subGit('checkout', '-q', older);
 		const directory = await discard(['lib']);
 		assert.equal(subHead(), recorded, '目录型 pathspec 命中的子模块也要移动 HEAD');
 		assert.deepEqual(directory.discarded, ['lib/dep']);
@@ -190,6 +159,6 @@ test('丢弃子模块条目：只移动其指向的提交，不清理内部改�
 		assert.ok(existsSync(nested), '嵌套仓库不得被删除');
 		assert.deepEqual(untracked.discarded, []);
 	} finally {
-		for (const dir of [parent, source]) rmSync(dir, { recursive: true, force: true });
+		rmSync(parent, { recursive: true, force: true });
 	}
 });

@@ -24,13 +24,13 @@ test('并发上限执行器：按提交顺序启动、占用统计准确、失�
 	assert.deepEqual(limiter.stats(), { running: 2, waiting: 1 }, '统计正在运行与排队数量');
 	assert.ok(changed > 0, '占用变化时调用 onChange');
 	releases.shift()();
-	await new Promise((resolve) => setTimeout(resolve, 0));
+	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(started, ['a', 'b', 'c'], '归还的额度交给排队中的下一个任务');
 	assert.deepEqual(limiter.stats(), { running: 2, waiting: 0 }, '排队数量随额度转交减少');
 	assert.equal(await p1, 'a', '成功任务返回结果');
 	releases.shift()();
 	await assert.rejects(p2, /boom/, '失败任务原样抛出错误');
-	await new Promise((resolve) => setTimeout(resolve, 0));
+	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(limiter.stats(), { running: 1, waiting: 0 }, '失败后归还额度');
 	releases.shift()();
 	assert.equal(await p3, 'c', '后续任务照常完成');

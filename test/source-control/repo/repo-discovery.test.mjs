@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -35,7 +35,7 @@ const stateHome = tempPath('gg-disc-home-');
 temps.push(stateHome);
 process.env.DSH_SOURCE_CONTROL_HOME = stateHome;
 
-const { makeTree, normalizePath, submodulesOf, worktreesOf } = createRepoFixture(temps);
+const { makeTree, normalizePath, submodulesOf, worktreesOf , makeTemp, makeRepoAt } = createRepoFixture(temps);
 
 test('discoverRepositories：节点排序、children 与 truncated', async () => {
 	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
@@ -96,4 +96,34 @@ test('discoverRepositories：TTL 缓存返回同一对象，clearDiscoveryCache 
 
 	const scoped = await discoverRepositories(tree.root, { maxDepth: 1 });
 	assert.notEqual(scoped, first, '不同 maxDepth 不共用缓存');
+});
+/** 仓库模板：一次建好已提交仓库，用例按下标克隆到原位，断言与目录布局不变。 */
+const wideRepoTemplate = makeTemp('gg-disc-tmpl-');
+makeRepoAt(wideRepoTemplate, 'repo');
+const wideTemplateRepo = join(wideRepoTemplate, 'repo');
+
+function cloneRepoAt(parent, name) {
+	const repo = join(parent, name);
+	mkdirSync(repo, { recursive: true });
+	cpSync(wideTemplateRepo, repo, { recursive: true });
+	return repo;
+}
+
+test('discoverRepositories：同层目录多时结果与串行语义一致', async () => {
+	const { discoverRepositories, clearDiscoveryCache } = await import(pathToFileURL(discoveryPath).href);
+	const wide = makeTemp('gg-disc-wide-');
+	const expected = [];
+	for (let i = 0; i < 30; i++) {
+		const repo = cloneRepoAt(wide, `r${String(i).padStart(2, '0')}`);
+		expected.push(repo);
+	}
+
+	clearDiscoveryCache();
+	const result = await discoverRepositories(wide, { maxDepth: 1 });
+
+	const paths = result.nodes.map((node) => node.path);
+	assert.deepEqual(paths, [...paths].sort((left, right) => left.localeCompare(right)), '节点按 path 升序');
+	assert.deepEqual(paths, expected, '同层 30 个仓库全部发现');
+	assert.equal(result.truncated, false);
+	assert.ok(result.nodes.every((node) => node.kind === 'repo'), '同层仓库都是仓库节点');
 });

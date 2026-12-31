@@ -326,7 +326,7 @@ test('停止操作：按停止键终止在跑的 git 子进程', async () => {
 		const deadline = Date.now() + 2000;
 		while (!runningCancellableKeys().includes('cancel-test-key')) {
 			assert.ok(Date.now() < deadline, '推送子进程应在超时前登记停止键');
-			await new Promise((resolve) => setTimeout(resolve, 5));
+			await new Promise((resolve) => setImmediate(resolve));
 		}
 		const stopped = await call({ command: 'cancelOperation', key: 'cancel-test-key' });
 		assert.ok(stopped.stopped >= 1, '应终止在跑的 git 子进程，实际 ' + String(stopped.stopped));
