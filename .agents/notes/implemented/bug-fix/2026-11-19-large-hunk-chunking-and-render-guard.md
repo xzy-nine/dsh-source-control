@@ -16,7 +16,7 @@ Status: implemented
 
 渲染路径由 `client/diff/hunk-chunking.ts` 的 `chunkHunks` 把块切到 `MAX_HUNK_LINES`（4000 行）以内，`forge-adapter.tsx` 的 `toForgeHunks` 是唯一入口。切分按行首字符推进两侧行号：加号只增新侧，减号只增旧侧，空格两者都增，反斜杠开头的「文件末尾无换行」标记两者都不增且留在它前一行所在的块里。小块首尾相接，行号连续，因此 forge 算出的折叠区段与切分前一致；未超限的块不切。
 
-失败范围由 `client/diff/render-guard.ts` 的 `DiffRenderGuard` 收住：它包住 `GitDiffTab` 的正文，渲染错误改画成一段说明与「重试」按钮，页头、文件下拉与换行/跳转控件留在原位。守卫按「作用域 + 文件路径」当 key 重新挂载，上一个文件的失败不跟到下一个文件。
+失败范围由 `client/diff-tab/git-diff-tab.tsx` 的 `DiffBodyBoundary` 收住：它用 `react-error-boundary` 的 `ErrorBoundary` 包住 `GitDiffTab` 的正文，渲染错误改画成一段说明与「重试」按钮，页头、文件下拉与换行/跳转控件留在原位。守卫按「作用域 + 文件路径」当 key 重新挂载，上一个文件的失败不跟到下一个文件。
 
 ## Alternatives considered
 

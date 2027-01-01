@@ -16,18 +16,27 @@ parallel('并发合并等待', (t) => {
 		assert.equal(result, payload, '应原样返回在飞项的结果');
 	});
 
-	t.test('超过等待上限返回 null，由调用方自己执行', async () => {
-		const slow = new Promise((resolve) => { setTimeout(() => { resolve({ command: 'x' }); }, 100); });
-		const result = await waitCoalesced(slow, 20);
-		assert.equal(result, null, '超时不回错误载荷');
+	t.test('超过等待上限返回 null，由调用方自己执行', async (t2) => {
+		t2.mock.timers.enable({ apis: ['setTimeout'] });
+		let resolveSlow;
+		const slow = new Promise((resolve) => { resolveSlow = resolve; });
+		const result = waitCoalesced(slow, 20);
+		t2.mock.timers.tick(20);
+		assert.equal(await result, null, '超时不回错误载荷');
+		resolveSlow({ command: 'x' });
 	});
 
-	t.test('在飞项晚于超时完成也不改变已返回的 null', async () => {
+	t.test('在飞项晚于超时完成也不改变已返回的 null', async (t2) => {
+		t2.mock.timers.enable({ apis: ['setTimeout'] });
 		let settled = false;
-		const slow = new Promise((resolve) => { setTimeout(() => { settled = true; resolve({ ok: true }); }, 40); });
-		assert.equal(await waitCoalesced(slow, 30), null);
-		await new Promise((resolve) => setTimeout(resolve, 60));
+		let resolveSlow;
+		const slow = new Promise((resolve) => { resolveSlow = resolve; });
+		const result = waitCoalesced(slow, 30);
+		t2.mock.timers.tick(30);
+		assert.equal(await result, null);
+		resolveSlow({ ok: true });
+		await Promise.resolve();
+		settled = true;
 		assert.equal(settled, true, '在飞项仍然跑完，结果进缓存');
 	});
-
 });

@@ -9,13 +9,17 @@ import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
+/** 已配置身份的模板仓库；各用例复制出独立副本。 */
+const hunkTemplate = makeRepoTemplate({ prefix: 'gg-hunk-apply-', email: 'hunk@example.com', name: 'Hunk' });
+test.after(() => rmSync(hunkTemplate.repo, { recursive: true, force: true }));
+
 /** 建一个隔离仓库：本文件只用到提交身份与 git 句柄。 */
 function makeHunkRepo() {
-	return makeRepo({ prefix: 'gg-hunk-apply-', email: 'hunk@example.com', name: 'Hunk' });
+	return cloneTemplate(hunkTemplate.repo, { prefix: 'gg-hunk-apply-copy-' });
 }
 
 /** 一份 20 行的文件，改第 3、4、15 行（三处改动、两段相隔较远）。 */

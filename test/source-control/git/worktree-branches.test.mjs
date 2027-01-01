@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import { importHostModule } from '../../lib-import.mjs';
 
 const mod = await importHostModule('source-control/git/worktree-branches.js');
+const submodule = await importHostModule('source-control/git/submodule-parse.js');
 const { parseCoreConfig, worktreeRootOf, foreignWorktreeBranches, parseHeadRef } = mod;
 
 /**
@@ -83,6 +84,19 @@ test('配置值可带引号与转义', () => {
 		parseCoreConfig('[core]\n\tworktree = "C:\\\\repo root\\\\wt"\n'),
 		{ bare: false, worktree: 'C:\\repo root\\wt' },
 	);
+});
+
+test('core 段支持续行，子段与其它段照常忽略', () => {
+	const source = '[core]\n\tworktree = foo \\\n bar\n\tbare = true\n[core "x"]\n\tworktree = ignored\n';
+	const config = parseCoreConfig(source);
+	assert.equal(config.bare, true);
+	assert.equal(config.worktree.replace(/\s+/g, ' ').trim(), 'foo bar', '续行拼接后得到完整的 worktree');
+});
+
+test('子模块路径解析按段顺序、统一分隔符并跳过段外键', () => {
+	const source = 'path = outside\n[submodule "a"]\n\tpath = vendor/a\n\turl = ../a\n[submodule "b"]\n\tpath = vendor\\\\b\n';
+	assert.deepEqual(submodule.parseSubmodulePaths(source), ['vendor/a', 'vendor/b']);
+	assert.deepEqual(submodule.parseSubmodulePaths(''), []);
 });
 
 /* --- 工作树根的还原 --- */

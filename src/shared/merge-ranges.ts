@@ -13,6 +13,7 @@
  *
  * 纯函数：输入是行数组，输出是区间与取侧后的行。
  */
+import { diffArrays } from 'diff';
 
 /** 一处替换：左侧若干行被右侧若干行替代。 */
 export interface LineChange {
@@ -26,7 +27,7 @@ export interface LineChange {
 	readonly otherLength: number;
 }
 
-/** 中段做 LCS 的行数预算：超过则整段按一次替换处理，避免大文件卡死。 */
+/** 中段做行差异时的编辑距离预算：超过则整段按一次替换处理，避免大文件卡死。 */
 const LCS_BUDGET = 4_000_000;
 
 /**
@@ -68,59 +69,52 @@ export function diffLines(base: readonly string[], other: readonly string[]): Li
 	if (a.length === 0 && b.length === 0) return [];
 	if (a.length === 0) return [{ baseStart: prefix, baseLength: 0, otherStart: prefix, otherLength: b.length }];
 	if (b.length === 0) return [{ baseStart: prefix, baseLength: a.length, otherStart: prefix, otherLength: 0 }];
-	if (a.length * b.length > LCS_BUDGET) {
-		return [{ baseStart: prefix, baseLength: a.length, otherStart: prefix, otherLength: b.length }];
-	}
-	return lcsChanges(a, b, prefix);
+	const whole: LineChange[] = [{ baseStart: prefix, baseLength: a.length, otherStart: prefix, otherLength: b.length }];
+	if (a.length * b.length > LCS_BUDGET) return whole;
+	const changes = diffArrays(a, b, { maxEditLength: LCS_BUDGET });
+	if (changes === undefined) return whole;
+	return changesOf(changes, prefix);
 }
 
 /**
- * 对中段求最长公共子序列并回溯成替换区间。
+ * 把 `diff` 返回的相邻变化序列收成替换区间。
  *
- * 回溯按「相同就前进，不同则按长度表决定丢哪一侧」走；连续的丢左 / 丢右收成同一段，
- * 因此一处替换不会拆成「先删后插」两条记录。
+ * 连续的 removed + added 合成一处替换，其余按原顺序推进两侧坐标。
  *
- * @param a - 左侧中段。
- * @param b - 右侧中段。
+ * @param changes - `diffArrays` 的变化列表。
  * @param offset - 公共前缀长度。
  * @returns 替换区间。
  */
-function lcsChanges(a: readonly string[], b: readonly string[], offset: number): LineChange[] {
-	const n = a.length;
-	const m = b.length;
-	// 长度表：table[i][j] = a[i..] 与 b[j..] 的最长公共子序列长度。
-	const width = m + 1;
-	const table = new Uint32Array((n + 1) * width);
-	for (let i = n - 1; i >= 0; i -= 1) {
-		for (let j = m - 1; j >= 0; j -= 1) {
-			table[i * width + j] = a[i] === b[j]
-				? table[(i + 1) * width + j + 1] + 1
-				: Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+function changesOf(changes: readonly { readonly added?: boolean; readonly removed?: boolean; readonly count?: number }[], offset: number): LineChange[] {
+	const out: LineChange[] = [];
+	let base = offset;
+	let other = offset;
+	let pending: { baseStart: number; baseLength: number; otherStart: number; otherLength: number } | null = null;
+	const flush = (): void => {
+		if (pending === null) return;
+		out.push(pending);
+		pending = null;
+	};
+	for (const change of changes) {
+		const count = change.count ?? 0;
+		if (count === 0) continue;
+		if (change.removed !== true && change.added !== true) {
+			flush();
+			base += count;
+			other += count;
+			continue;
+		}
+		if (pending === null) pending = { baseStart: base, baseLength: 0, otherStart: other, otherLength: 0 };
+		if (change.removed === true) {
+			pending.baseLength += count;
+			base += count;
+		} else {
+			pending.otherLength += count;
+			other += count;
 		}
 	}
-	const changes: LineChange[] = [];
-	let i = 0;
-	let j = 0;
-	while (i < n || j < m) {
-		if (i < n && j < m && a[i] === b[j]) { i += 1; j += 1; continue; }
-		const startI = i;
-		const startJ = j;
-		// 到达一个「匹配」或中段尽头为止，把这一整块收成一处替换。
-		while (i < n || j < m) {
-			if (i < n && j < m && a[i] === b[j]) break;
-			if (j >= m) { i += 1; continue; }
-			if (i >= n) { j += 1; continue; }
-			if (table[(i + 1) * width + j] >= table[i * width + j + 1]) i += 1;
-			else j += 1;
-		}
-		changes.push({
-			baseStart: offset + startI,
-			baseLength: i - startI,
-			otherStart: offset + startJ,
-			otherLength: j - startJ,
-		});
-	}
-	return changes;
+	flush();
+	return out;
 }
 
 /** 一方在一个合并区间里的内容。 */

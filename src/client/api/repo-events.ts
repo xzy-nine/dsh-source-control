@@ -9,6 +9,7 @@
  * 数据均为发生变更的仓库路径。连接断开后按退避重连，因此宿主重启或页面长时间挂起都能自愈。
  * 本模块不依赖 React 与其它客户端模块，可直接单测。
  */
+import { createParser, type EventSourceMessage, type EventSourceParser } from 'eventsource-parser';
 import { readStreamText } from './stream.ts';
 import { routeUrl } from './http.ts';
 import { errorText } from '../../shared/error-text.ts';
@@ -33,6 +34,12 @@ export interface RepositoryWriteEvent {
 /** 一个仓库结构事件：工作树登记或子模块声明可能已变。 */
 export interface RepositoryTreeEvent {
 	/** 结构发生变化的仓库路径。 */
+	readonly repo: string;
+}
+
+/** 解析后的仓库事件：种类与仓库路径。 */
+export interface RepositoryEvent {
+	readonly kind: 'write' | 'tree';
 	readonly repo: string;
 }
 
@@ -70,6 +77,44 @@ export interface RepositoryWriteStreamOptions {
 }
 
 /**
+ * 把一条已解析的 SSE 消息收成仓库事件。
+ *
+ * 只识别 `repository-write` 与 `repository-tree`；`data` 不是合法 JSON 或缺少 `repo` 时返回 null。
+ *
+ * @param message - SSE 消息。
+ * @returns 仓库事件；不可用时为 null。
+ */
+function repoEventOf(message: EventSourceMessage): RepositoryEvent | null {
+	if (message.event !== 'repository-write' && message.event !== 'repository-tree') return null;
+	if (message.data === '') return null;
+	try {
+		const parsed = JSON.parse(message.data) as { repo?: unknown };
+		if (typeof parsed.repo !== 'string' || parsed.repo === '') return null;
+		return { kind: message.event === 'repository-tree' ? 'tree' : 'write', repo: parsed.repo };
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * 创建仓库事件解析器：把 SSE 文本流切成仓库事件。
+ *
+ * 多行 `data`、注释与 CRLF 由 `eventsource-parser` 处理；坏帧只被丢弃，不中断后续帧。
+ *
+ * @param onEvent - 收到可用仓库事件时调用。
+ * @returns 解析器；`feed` 接收文本片段，`reset` 在重连时复位。
+ */
+export function createRepositoryEventParser(onEvent: (event: RepositoryEvent) => void): EventSourceParser {
+	return createParser({
+		onEvent: (message) => {
+			const event = repoEventOf(message);
+			if (event !== null) onEvent(event);
+		},
+		onError: () => { /* 坏帧不打断连接 */ },
+	});
+}
+
+/**
  * 解析一条事件流帧。
  *
  * 只识别 `repository-write` 与 `repository-tree` 事件；注释行、保活与其它事件一律忽略，
@@ -78,25 +123,11 @@ export interface RepositoryWriteStreamOptions {
  * @param frame - 一个完整的帧（已按空行切分）。
  * @returns 事件；不是可用的仓库事件时为 null。
  */
-export function parseRepositoryEventFrame(frame: string): { readonly kind: 'write' | 'tree'; readonly repo: string } | null {
-	let event = '';
-	let data = '';
-	for (const line of frame.split('\n')) {
-		if (line === '' || line.startsWith(':')) continue;
-		const colon = line.indexOf(':');
-		const field = colon === -1 ? line : line.slice(0, colon);
-		const value = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '');
-		if (field === 'event') event = value;
-		else if (field === 'data') data += value;
-	}
-	if ((event !== 'repository-write' && event !== 'repository-tree') || data === '') return null;
-	try {
-		const parsed = JSON.parse(data) as { repo?: unknown };
-		if (typeof parsed.repo !== 'string' || parsed.repo === '') return null;
-		return { kind: event === 'repository-tree' ? 'tree' : 'write', repo: parsed.repo };
-	} catch {
-		return null;
-	}
+export function parseRepositoryEventFrame(frame: string): RepositoryEvent | null {
+	let result: RepositoryEvent | null = null;
+	const parser = createRepositoryEventParser((event) => { result = event; });
+	parser.feed(frame.endsWith('\n\n') || frame.endsWith('\r\n\r\n') ? frame : `${frame}\n\n`);
+	return result;
 }
 
 /**
@@ -124,20 +155,6 @@ export function parseRepositoryWriteFrame(frame: string): RepositoryWriteEvent |
  */
 export function parseRepositoryTreeFrame(frame: string): RepositoryTreeEvent | null {
 	return repoFrameOf(frame, 'tree');
-}
-
-/**
- * 按 SSE 的帧边界切分缓冲。
- *
- * 帧之间以空行分隔；最后一段可能不完整，留在缓冲里等下一批数据。
- *
- * @param buffer - 已收到的全部文本。
- * @returns 完整帧与剩余缓冲。
- */
-export function splitFrames(buffer: string): { frames: string[]; rest: string } {
-	const parts = buffer.split(/\r?\n\r?\n/);
-	const rest = parts.pop() ?? '';
-	return { frames: parts, rest };
 }
 
 /**
@@ -220,13 +237,8 @@ class SharedEventStreamBus {
 			const wasOpened = this.opened;
 			this.opened = true;
 			if (wasOpened) this.notifyState('open');
-			let buffer = '';
-			await readStreamText(response.body, (text) => {
-				buffer += text;
-				const { frames, rest } = splitFrames(buffer);
-				buffer = rest;
-				for (const frame of frames) this.handleFrame(frame);
-			}, () => this.listeners.size === 0);
+			const parser = createRepositoryEventParser((event) => { this.handleEvent(event); });
+			await readStreamText(response.body, (text) => { parser.feed(text); }, () => this.listeners.size === 0);
 		} catch (error) {
 			if (this.listeners.size > 0) logClient('W', 'events', `事件流连接失败：${errorText(error)}`);
 		} finally {
@@ -243,10 +255,8 @@ class SharedEventStreamBus {
 		}, delay);
 	}
 
-	/** 投递一条解析后的事件帧。 */
-	private handleFrame(frame: string): void {
-		const event = parseRepositoryEventFrame(frame);
-		if (event === null) return;
+	/** 投递一条解析后的仓库事件。 */
+	private handleEvent(event: RepositoryEvent): void {
 		for (const listener of [...this.listeners]) {
 			if (event.kind === 'tree') listener.onTree?.({ repo: event.repo });
 			else listener.onWrite({ repo: event.repo });

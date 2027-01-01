@@ -694,3 +694,9 @@ export { HunkLane } from './diff/hunk-bar.ts';
 export { hunkSlots } from './diff/hunk-lane.ts';
 /** 设置分区页签的可测面：按仓库上下文给出可见页签。 */
 export { settingsTabItems } from './panel/settings/settings-sections.ts';
+/** 模态弹层的可测面：测试经构建产物挂载真实组件，断言 useModalLayer 的调用参数。 */
+export { CancelDialog } from './panel/cancel-banner.ts';
+export { RefFilterDialog } from './panel/graph/ref-filter-dialog.ts';
+export { SettingsPanel } from './panel/settings/settings.ts';
+/** 差异正文渲染边界的可测面：测试挂载真实组件，验证抛错说明与重试。 */
+export { DiffBodyBoundary } from './diff-tab/git-diff-tab.tsx';

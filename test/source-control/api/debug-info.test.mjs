@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
 import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { importHostModule } from '../../lib-import.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const hostRuntimePath = join(root, 'lib', 'src', 'source-control', 'runtime', 'host-runtime.js');
@@ -91,4 +92,35 @@ test('取数不产生 git 子进程：连读两次，累计启动次数不变', 
 		installHostCapabilities(fixture.nodeBackedFs(), fixture.nodeBackedSubprocess());
 		rmSync(repo, { recursive: true, force: true });
 	}
+});
+
+/** 调试信息实时推送的变更合并窗口与退订。 */
+const { notifyDebugChanged, onDebugChanged } = await importHostModule('source-control/runtime/debug-events.js');
+
+test('变更通知在合并窗口内只触发一次', (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	let calls = 0;
+	const off = onDebugChanged(() => { calls += 1; });
+	try {
+		notifyDebugChanged();
+		notifyDebugChanged();
+		notifyDebugChanged();
+		t.mock.timers.tick(200);
+		assert.equal(calls, 1, '窗口内的多次通知合并为一次');
+		notifyDebugChanged();
+		t.mock.timers.tick(200);
+		assert.equal(calls, 2, '下一窗口再触发一次');
+	} finally {
+		off();
+	}
+});
+
+test('退订后不再收到通知', (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	let calls = 0;
+	const off = onDebugChanged(() => { calls += 1; });
+	off();
+	notifyDebugChanged();
+	t.mock.timers.tick(300);
+	assert.equal(calls, 0, '退订后不触发');
 });

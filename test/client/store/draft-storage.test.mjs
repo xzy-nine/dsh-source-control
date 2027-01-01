@@ -71,6 +71,11 @@ function installDraftHost(initialFail = false) {
 	return { drafts, calls, setFail: (value) => { state.fail = value; }, restore: () => { installClientConnection(undefined); } };
 }
 
+/** 让微任务队列跑完：写入落定只经 Promise.then，不等定时器。 */
+async function settle() {
+	for (let i = 0; i < 10; i += 1) await Promise.resolve();
+}
+
 test('draftKeyOf 以固定前缀加仓库根路径为键', () => {
 	assert.equal(draftKeyOf('E:\\GitHubCode\\repo'), 'ggg-commit-msg:E:\\GitHubCode\\repo');
 	assert.equal(draftKeyOf('/home/user/repo'), 'ggg-commit-msg:/home/user/repo');
@@ -85,11 +90,11 @@ test('scheduleDraftSave 合并连续输入，flushDraftSave 立即写入宿主',
 		scheduleDraftSave('E:/cwd', repo, 'abc');
 		assert.equal(host.calls.length, 0, '防抖期间不发送请求');
 		flushDraftSave(repo);
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await settle();
 		assert.equal(host.drafts.get(repo), 'abc');
 		assert.equal(host.calls.filter((call) => call.command === 'writeDraft').length, 1, '连续输入只写最后一次');
 		clearDraftSave('E:/cwd', repo);
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await settle();
 		assert.equal(host.drafts.get(repo), undefined, '空串清除草稿');
 	} finally {
 		host.restore();
@@ -103,7 +108,7 @@ test('草稿写入失败上报持久化失败', async () => {
 	try {
 		scheduleDraftSave('E:/cwd', 'E:/repo/fail', 'text');
 		flushDraftSave('E:/repo/fail');
-		await new Promise((resolve) => setTimeout(resolve, 30));
+		await settle();
 		assert.ok(reasons.length === 1 && reasons[0].includes('disk full'));
 	} finally {
 		unregister();
@@ -179,19 +184,19 @@ test('失败在没有报告器时保留，注册后展示，成功后再失败�
 	try {
 		scheduleDraftSave('E:/cwd', repo, 'text');
 		flushDraftSave(repo);
-		await new Promise((resolve) => setTimeout(resolve, 30));
+		await settle();
 		assert.equal(reasons.length, 0, '没有报告器时不消费失败');
 		const unregister = registerStorageFailureReporter((reason) => { reasons.push(reason); });
 		assert.ok(reasons.length === 1 && reasons[0].includes('disk full'), '注册时展示待展示失败');
 		host.setFail(false);
 		scheduleDraftSave('E:/cwd', repo, 'ok');
 		flushDraftSave(repo);
-		await new Promise((resolve) => setTimeout(resolve, 30));
+		await settle();
 		assert.equal(host.drafts.get(repo), 'ok');
 		host.setFail(true);
 		scheduleDraftSave('E:/cwd', repo, 'fail-again');
 		flushDraftSave(repo);
-		await new Promise((resolve) => setTimeout(resolve, 30));
+		await settle();
 		assert.equal(reasons.length, 2, '成功后再次失败重新展示');
 		unregister();
 	} finally {
@@ -210,7 +215,7 @@ test('多个报告器各自注销，存活报告器保留', async () => {
 		host.setFail(true);
 		scheduleDraftSave('E:/cwd', 'E:/repo/multi', 'text');
 		flushDraftSave('E:/repo/multi');
-		await new Promise((resolve) => setTimeout(resolve, 30));
+		await settle();
 		assert.equal(first.length, 0);
 		assert.ok(second.length === 1 && second[0].includes('disk full'));
 		unregisterSecond();

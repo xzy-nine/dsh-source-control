@@ -12,15 +12,19 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { importHostModule } from '../../lib-import.mjs';
 import { tempPath } from '../../harness.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
 const { parseStatusSnapshot } = await importHostModule('source-control/git/status-parse.js');
 
+/** 已配置身份的模板仓库；各用例复制出独立副本。 */
+const snapshotTemplate = makeRepoTemplate({ prefix: 'gg-snapshot-', email: 'snap@example.com', name: 'Snap' });
+test.after(() => rmSync(snapshotTemplate.repo, { recursive: true, force: true }));
+
 /** 建一个用于快照解析测试的隔离仓库。 */
 function makeSnapshotRepo() {
-	return makeRepo({ prefix: 'gg-snapshot-', email: 'snap@example.com', name: 'Snap' });
+	return cloneTemplate(snapshotTemplate.repo, { prefix: 'gg-snapshot-copy-' });
 }
 
 /** 读取快照：参数与宿主命令一致。 */

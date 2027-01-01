@@ -2,6 +2,7 @@
  * git-diff 侧栏页正文：解析地址、取差异内容、渲染文件差异视图与合并视图。
  */
 import React from 'react';
+import { ErrorBoundary } from 'react-error-boundary';
 import { errorText } from '../../shared/error-text.ts';
 import { stringListOf } from '../../shared/record-list.ts';
 import {
@@ -20,7 +21,6 @@ import {
 	type FileDiffContent, type FileHunk, type MergeContentsPayload,
 } from '../api/index.ts';
 import { MergeView } from '../diff/merge-view.ts';
-import { DiffRenderGuard } from '../diff/render-guard.ts';
 import { formatMergeComment } from '../diff/comment-reference.ts';
 import { setShownSide } from '../diff/shown-side.ts';
 import { isCurrentDiffRequest, nextDiffRequest, type DiffPageKey, type DiffRequest } from '../diff/request-identity.ts';
@@ -47,6 +47,40 @@ export interface GitDiffTabProps {
 
 /** 没有补丁块时的稳定空表：避免每次渲染新建数组让下游按引用记忆化失效。 */
 const NO_HUNKS: FileHunk[] = [];
+
+/** 差异正文的渲染边界属性。 */
+export interface DiffBodyBoundaryProps {
+	/** 正文内容；渲染抛错时改画失败说明与重试按钮。 */
+	readonly children?: React.ReactNode;
+}
+
+/**
+ * 差异正文的渲染边界：单个文件渲染失败只画失败说明，页头、文件切换与其它控件照常可用。
+ *
+ * 调用方按作用域与文件路径换 key 重新挂载，上一份的失败不跟到下一个文件。
+ *
+ * @param props - 见 {@link DiffBodyBoundaryProps}。
+ * @returns 边界元素。
+ */
+export function DiffBodyBoundary({ children }: DiffBodyBoundaryProps): React.ReactElement {
+	return React.createElement(
+		ErrorBoundary,
+		{
+			fallbackRender: ({ error, resetErrorBoundary }) => {
+				const retry = React.createElement('button', {
+					type: 'button', className: css.tool, onClick: resetErrorBoundary,
+				}, t("重试"));
+				return React.createElement(
+					'div',
+					{ className: css.status, role: 'alert', 'data-sc-diff-failed': '' },
+					React.createElement('span', null, t(`这段差异渲染失败：{__p0__}`, { __p0__: errorText(error) })),
+					retry,
+				);
+			},
+		},
+		children,
+	);
+}
 
 /**
  * 把一次失败报成标题为「操作失败」的弹窗。
@@ -583,7 +617,7 @@ export function GitDiffTab(props: GitDiffTabProps): React.ReactElement {
 	 * 绘制正文：读取中、读取失败、二进制各给一行说明，文本比较交给 forge 的 DiffFile。
 	 *
 	 * 这几条状态文案与 DSH 差异视图一致，因此与 forge 面板里同样的失败看起来没有差别。
-	 * 返回值由 {@link DiffRenderGuard} 收容：这里抛出的渲染错误只影响正文这一段。
+	 * 返回值由 `ErrorBoundary` 收容：这里抛出的渲染错误只影响正文这一段。
 	 *
 	 * @returns 正文元素。
 	 */
@@ -735,7 +769,7 @@ export function GitDiffTab(props: GitDiffTabProps): React.ReactElement {
 			 * 下一个文件。
 			 */
 			React.createElement(
-				DiffRenderGuard,
+				DiffBodyBoundary,
 				{ key: `${commitHash}\0${String(staged)}\0${baseHash}\0${currentPath}` },
 				renderDiffBody(),
 			),

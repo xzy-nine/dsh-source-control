@@ -6,7 +6,7 @@
  * {@link installOverlay} 注册并常驻挂载。
  */
 import React from 'react';
-import { createListenerSet, subscribeIn } from '../../shared/listener-set.ts';
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store';
 
 /** 覆盖层中的一个条目：队列编号与要渲染的元素。 */
 interface OverlayEntry {
@@ -20,44 +20,11 @@ interface OverlayState {
 	readonly toast: OverlayEntry | null;
 }
 
-/** 内容变化通知的订阅者；宿主挂载期间登记。 */
-const listeners = createListenerSet<() => void>();
-
 /** 当前内容；无订阅者时也照常更新，宿主首帧据此读到已入队的内容。 */
-let state: OverlayState = { dialogs: [], toast: null };
+const store = createSnapshotStore<OverlayState>({ dialogs: [], toast: null });
 
 /** 队列编号；每次入队递增，供内容摘除自己。 */
 let nextId = 1;
-
-/**
- * 更新当前内容并通知订阅者。
- *
- * @param next - 新内容。
- * @returns 无。
- */
-function publish(next: OverlayState): void {
-	state = next;
-	for (const listener of listeners.snapshot()) listener();
-}
-
-/**
- * 订阅内容变化。
- *
- * @param listener - 内容变化时调用。
- * @returns 取消订阅的函数。
- */
-function subscribe(listener: () => void): () => void {
-	return subscribeIn(listeners, listener);
-}
-
-/**
- * 取当前内容；返回引用稳定，供 `useSyncExternalStore` 判断是否重渲染。
- *
- * @returns 当前内容。
- */
-function getSnapshot(): OverlayState {
-	return state;
-}
 
 /**
  * 登记一项要渲染的覆盖层：分配一个队列编号，把元素放进指定槽位。
@@ -73,7 +40,7 @@ function pushOverlay(
 	place: (state: OverlayState, id: number, element: React.ReactElement) => OverlayState,
 ): void {
 	const id = nextId++;
-	publish(place(state, id, render(id)));
+	store.set(place(store.getSnapshot(), id, render(id)));
 }
 /**
  * 把一个弹窗排到队尾；先入队的先渲染。
@@ -92,9 +59,10 @@ export function pushDialog(render: (id: number) => React.ReactElement): void {
  * @returns 无。
  */
 export function removeDialog(id: number): void {
-	const dialogs = state.dialogs.filter((entry) => entry.id !== id);
-	if (dialogs.length === state.dialogs.length) return;
-	publish({ ...state, dialogs });
+	const current = store.getSnapshot();
+	const dialogs = current.dialogs.filter((entry) => entry.id !== id);
+	if (dialogs.length === current.dialogs.length) return;
+	store.set({ ...current, dialogs });
 }
 
 /**
@@ -114,8 +82,9 @@ export function pushToast(render: (id: number) => React.ReactElement): void {
  * @returns 无。
  */
 export function removeToast(id: number): void {
-	if (state.toast === null || state.toast.id !== id) return;
-	publish({ ...state, toast: null });
+	const current = store.getSnapshot();
+	if (current.toast === null || current.toast.id !== id) return;
+	store.set({ ...current, toast: null });
 }
 
 /**
@@ -126,7 +95,7 @@ export function removeToast(id: number): void {
  * @returns 覆盖层元素。
  */
 export function OverlayHost(): React.ReactElement {
-	const current = React.useSyncExternalStore(subscribe, getSnapshot);
+	const current = React.useSyncExternalStore((listener) => store.subscribe(listener), () => store.getSnapshot());
 	const toast = current.toast;
 	return React.createElement(
 		React.Fragment,
@@ -151,14 +120,13 @@ export interface OverlaySlots {
  * @returns 撤销注册的函数。
  */
 export function installOverlay(slots: OverlaySlots): () => void {
-	state = { dialogs: [], toast: null };
+	store.set({ dialogs: [], toast: null });
 	const dispose = slots.inject('shell.overlay', () => slots.register(
 		{ name: 'shell.overlay', id: 'dsh-source-control.overlay', order: 100 },
 		OverlayHost,
 	));
 	return () => {
 		if (typeof dispose === 'function') dispose();
-		state = { dialogs: [], toast: null };
-		for (const listener of listeners.snapshot()) listener();
+		store.set({ dialogs: [], toast: null });
 	};
 }

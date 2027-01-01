@@ -7,12 +7,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../../harness.mjs';
 import { makeRouteCaller } from '../../helpers/route-caller.mjs';
+import { cloneTemplate } from '../../helpers/repo-maker.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const discoveryPath = join(root, 'lib', 'src', 'source-control', 'repo', 'repo-discovery.js');
@@ -65,11 +66,13 @@ function fileUrlOf(path) {
  * @param parent - 父目录。
  * @returns 裸仓库绝对路径与该仓库主分支名。
  */
-function makeOrigin(parent) {
-	const origin = join(parent, 'origin.git');
-	gitIn(parent, 'init', '--bare', '-q', origin);
-	const work = join(parent, 'origin-work');
-	gitIn(parent, 'clone', '-q', origin, work);
+/** 来源仓库模板：带两条提交、feature 分支与 v1 标签的裸仓库。 */
+function buildOriginTemplate() {
+	const base = makeTemp('gg-shallow-origin-tpl-');
+	const origin = join(base, 'origin.git');
+	gitIn(base, 'init', '--bare', '-q', origin);
+	const work = join(base, 'origin-work');
+	gitIn(base, 'clone', '-q', origin, work);
 	gitIn(work, 'config', 'user.email', 'shallow@example.com');
 	gitIn(work, 'config', 'user.name', 'Shallow');
 	writeFileSync(join(work, 'a.txt'), 'one\n');
@@ -82,7 +85,15 @@ function makeOrigin(parent) {
 	gitIn(work, 'tag', 'v1');
 	const branch = gitIn(work, 'symbolic-ref', '--short', 'HEAD').trim();
 	gitIn(work, 'push', '-q', 'origin', branch, 'feature', '--tags');
-	return { origin, branch };
+	return { base, origin, branch };
+}
+const originTemplate = buildOriginTemplate();
+
+/** 复制来源仓库模板到指定父目录，返回该父目录下的裸仓库路径。 */
+function makeOrigin(parent) {
+	const origin = join(parent, 'origin.git');
+	cpSync(originTemplate.origin, origin, { recursive: true });
+	return { origin, branch: originTemplate.branch };
 }
 
 /**

@@ -8,7 +8,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { importHostModule } from '../../lib-import.mjs';
-import { makeRepo } from '../../helpers/repo-maker.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
 
@@ -20,9 +20,13 @@ const {
 	parseStashReflog, refsFromDecorations, splitRecords, UNCOMMITTED,
 } = mod;
 
+/** 已配置身份的模板仓库；各用例复制出独立副本。 */
+const parseTemplate = makeRepoTemplate({ prefix: 'gg-parse-', email: 'parse@example.com', name: 'Parse' });
+test.after(() => rmSync(parseTemplate.repo, { recursive: true, force: true }));
+
 /** 建一个用于解析层测试的隔离仓库。 */
 function makeParseRepo() {
-	return makeRepo({ prefix: 'gg-parse-', email: 'parse@example.com', name: 'Parse' });
+	return cloneTemplate(parseTemplate.repo, { prefix: 'gg-parse-copy-' });
 }
 
 test('splitRecords 按固定字段数切分并丢弃末尾空字段', () => {

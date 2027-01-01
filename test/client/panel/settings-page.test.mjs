@@ -178,9 +178,9 @@ serial('规范设置页', async (t) => {
 					});
 					const deadline = Date.now() + 2000;
 					while (Date.now() < deadline && calls.filter((call) => call.command === 'loadConfig').length === 0) {
-						await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+						await React.act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
 					}
-					await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+					await React.act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
 					assert.ok((container.textContent ?? '').includes('GlobalUser'), '无仓库上下文仍显示全局用户名');
 					const load = calls.find((call) => call.command === 'loadConfig');
 					assert.ok(load !== undefined, '调用 loadConfig 读取全局配置');

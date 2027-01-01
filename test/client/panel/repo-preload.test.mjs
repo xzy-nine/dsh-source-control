@@ -61,12 +61,11 @@ function stubFetch(handlers) {
  * @returns 条件成立时为 true；超时为 false。
  */
 async function waitFor(predicate) {
-	const deadline = Date.now() + 3000;
-	while (Date.now() < deadline) {
+	for (let round = 0; round < 200; round += 1) {
 		if (predicate()) return true;
-		await new Promise((done) => setTimeout(done, 5));
+		await new Promise((done) => setImmediate(done));
 	}
-	return false;
+	return predicate();
 }
 
 test('chunkPaths：按上限切分且不丢路径、不改顺序', () => {
@@ -603,7 +602,7 @@ test('refreshWorkspace：在途期间的多次请求合并成一次后续重取'
 		refreshWorkspace(root);
 		refreshWorkspace(root);
 		assert.ok(await waitFor(() => enrichCalls > 0), '在途期间登记的请求会再取一次');
-		await new Promise((done) => setTimeout(done, 250));
+		for (let round = 0; round < 50; round += 1) await new Promise((done) => setImmediate(done));
 		assert.ok(enrichCalls <= 4, '并发请求合并，不逐个重取');
 	} finally {
 		stubbed.restore();

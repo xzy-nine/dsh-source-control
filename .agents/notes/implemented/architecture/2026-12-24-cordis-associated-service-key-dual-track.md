@@ -14,7 +14,7 @@ DSH 0.4.0-alpha.1 及之后的 0.4.0 系列里，Cordis 把关联子服务的键
 
 `src/client/index.ts` 的静态 `inject` 只声明 `remote`，不声明关联键名；冒号键名由 `scope.get` 与 `ctx.get` 读取。取不到桌面文件命名空间时“在文件管理器中打开”按既有降级提示。
 
-`engines.dsh` 为 `>=0.4.0-alpha.1 <0.4.1-0 || 0.4.1-alpha.1`：接受 0.4.0 全部预发布与正式版及精确的 `0.4.1-alpha.1`，不接受其余 0.4.1 及之后版本；`peerDependencies` 与 `devDependencies` 里宿主提供的 DSH 模块范围与之对齐，`@deepseek-ai/cordis` 为 `>=4.2.2-alpha.3 <5`。
+`engines.dsh` 为 `>=0.4.0-alpha.1 <0.4.1-0 || 0.4.1-alpha.1 || 0.4.1-alpha.2`：接受 0.4.0 全部预发布与正式版及精确的 `0.4.1-alpha.1`、`0.4.1-alpha.2`，不接受其余 0.4.1 及之后版本；`peerDependencies` 与 `devDependencies` 里宿主提供的 DSH 模块范围与之对齐，`@deepseek-ai/cordis` 为 `>=4.2.2-alpha.3 <5`。
 
 `pnpm run check:dual-track`（`scripts/check-dual-track-baseline.mjs`，判定与扫描在 `scripts/dual-track-scan.mjs`）守卫双轨：`baselines/dual-track-baseline.json` 记录插件主版本、`engines.dsh` 下限与点号键回退是否存在。插件主版本越过基线记录的主版本后，点号键回退必须删除且 `engines.dsh` 下限必须高于基线记录的下限，只做一半或已退出的旧轨重现都会报红。门禁挂在 `pretest` 上，失败提示指向 `Docs/实现/构建与测试.md` 的「双轨门禁」一节。
 
@@ -32,7 +32,7 @@ DSH 0.4.0-alpha.1 及之后的 0.4.0 系列里，Cordis 把关联子服务的键
 
 插件只保留冒号键读取路径，`remote-keys.ts` 是键名的唯一书写处；`test/client/api/remote-keys.test.mjs` 覆盖冒号键命中、缺席与取值抛错。
 
-`engines.dsh` 为 `>=0.4.0-alpha.1 <0.4.1-0 || 0.4.1-alpha.1`，`peerDependencies` 与 `devDependencies` 的 DSH 模块范围同步对齐；锁文件按区间解析并锁定 `0.4.0-rc.1` 与 cordis `4.3.0`，本地构建、类型检查与测试在新依赖上运行。`engines.dsh` 下限仍高于基线记录的 `0.3.0-rc.2`，基线无需修改；`check:dual-track` 报出「已退出双轨」。
+`engines.dsh` 为 `>=0.4.0-alpha.1 <0.4.1-0 || 0.4.1-alpha.1 || 0.4.1-alpha.2`，`peerDependencies` 与 `devDependencies` 的 DSH 模块范围同步对齐；锁文件按区间解析并锁定 `0.4.0-rc.1` 与 cordis `4.3.0`，本地构建、类型检查与测试在新依赖上运行。`engines.dsh` 下限仍高于基线记录的 `0.3.0-rc.2`，基线无需修改；`check:dual-track` 报出「已退出双轨」。
 
 门禁捕获过的规则在 `test/scripts/dual-track-gate.test.mjs` 中固化为用例：主版本在基线内放行、越过基线且回退仍在或下限未抬高时报出、基线记录已退出后回退重现报出；扫描只认带引号的关联键名字符串，避免把属性访问与说明文字误判为旧轨。
 

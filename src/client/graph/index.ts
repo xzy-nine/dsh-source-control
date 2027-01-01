@@ -539,7 +539,7 @@ function CommitGraphView({
 		() => (selectedHash === null ? -1 : rows.findIndex((row) => row.hash === selectedHash)),
 		[rows, selectedHash],
 	);
-	const { graphRef, offsets, range, loadingMore, handleScroll, measureDetail, hoverOrDefer } = useGraphWindowing({
+	const { graphRef, range, totalSize, virtualItems, loadingMore, handleScroll, measureDetail, measureRow, hoverOrDefer } = useGraphWindowing({
 		rows, selectedIndex, commits, moreCommitsAvailable, onLoadMore, onHoverCommit, scrollTo,
 	});
 	/*
@@ -625,15 +625,18 @@ function CommitGraphView({
 				React.createElement('div', { className: css.detailBody }, openDetail),
 			)));
 		// 展开块存在时两者同属一棵子树：行在该子树内吸住，滚动完展开块后被推走。
-		items.push(React.createElement('div', { key: `${commit.hash}:node`, className: css.commitNode }, ...nodeItems));
+		items.push(React.createElement('div', {
+			key: `${commit.hash}:node`, className: css.commitNode,
+			'data-index': index, ref: measureRow,
+		}, ...nodeItems));
 	}
 	return React.createElement(
 		'div',
 		{ className: css.graph, ref: graphRef, onScroll: handleScroll, 'data-graph-scroll': '', style: { '--sc-row-height': `${ROW_HEIGHT}px` } },
-		// 未渲染部分用等高空占位撑起滚动条：提交行高固定，高度可直接由行数算出。
-		first > 0 && React.createElement('div', { key: 'spacerTop', style: { height: offsets[first] } }),
+		// 未渲染部分用虚拟化器给出的总高度与起始位置撑起滚动条。
+		first > 0 && React.createElement('div', { key: 'spacerTop', style: { height: virtualItems[0]?.start ?? 0 } }),
 		...items,
-		last < rows.length && React.createElement('div', { key: 'spacerBottom', style: { height: offsets[rows.length] - offsets[last] } }),
+		last < rows.length && React.createElement('div', { key: 'spacerBottom', style: { height: Math.max(0, totalSize - (virtualItems[virtualItems.length - 1]?.start ?? 0) - (virtualItems[virtualItems.length - 1]?.size ?? 0)) } }),
 		moreCommitsAvailable && React.createElement(
 			'div',
 			{ key: 'pager', className: css.pager },

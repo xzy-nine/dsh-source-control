@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import {
-	Button, Checkbox,
+	Button, Checkbox, useModalLayer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { RemoteRefIcon, TagRefIcon } from '../../ui/ref-icons.ts';
 import { GitGraphIcon } from '../../ui/plugin-icon.ts';
@@ -12,7 +12,6 @@ import css from '../../css/ref-filter-dialog.module.css';
 import { cx } from '../../css/cx.ts';
 import { t } from '../../i18n.ts';
 import { REF_KIND_LABEL } from '../../api/index.ts';
-import { useModalFocus } from '../../ui/modal-focus.ts';
 
 /**
  * 一条快捷选项：勾选框 + 名称 + 说明。
@@ -52,7 +51,8 @@ export interface RefFilterDialogProps {
  * @returns 弹窗元素。
  */
 export function RefFilterDialog({ refs, selected, search, onSearch, onToggle, onSelectAll, allChecked, autoChecked, onToggleAuto, onClose }: RefFilterDialogProps): React.ReactElement {
-	const dialogRef = useModalFocus<HTMLDivElement>(true, onClose);
+	const dialogRef = React.useRef<HTMLDivElement | null>(null);
+	useModalLayer(dialogRef, true, onClose);
 	const filtered = refs.filter((ref) => search === '' || ref.name.includes(search) || ref.hash.includes(search));
 	return React.createElement(
 		'div',

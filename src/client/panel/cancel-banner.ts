@@ -5,14 +5,13 @@
  * 二者都不触及 DSH 本体的界面与交互。
  */
 import React from 'react';
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client';
+import { Button, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { primaryButton, showConfirmation } from '../ui/dialog.ts';
 import { cancellableEntriesOf } from './busy.ts';
 import type { CancellableEntry } from './busy.ts';
 import type { BusyEntry } from '../shared/types.ts';
 import css from '../css/dialog.module.css';
 import { t } from '../i18n.ts';
-import { useModalFocus } from '../ui/modal-focus.ts';
 
 /** 停止入口的属性。 */
 export interface CancelBannerProps {
@@ -83,7 +82,8 @@ export interface CancelDialogProps extends CancelBannerProps {
  */
 export function CancelDialog({ busy, onCancel, onClose }: CancelDialogProps): React.ReactElement | null {
 	const entry = cancellableEntriesOf(busy).find((item) => item.surface === 'dialog');
-	const dialogRef = useModalFocus<HTMLDialogElement>(entry !== undefined, onClose);
+	const dialogRef = React.useRef<HTMLDialogElement | null>(null);
+	useModalLayer(dialogRef, entry !== undefined, onClose);
 	if (entry === undefined) return null;
 	return React.createElement(
 		'dialog',

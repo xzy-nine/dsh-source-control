@@ -8,9 +8,8 @@
 
 import { slashPath } from '../shared/path-key.ts';
 import { t } from '../i18n.ts';
+import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path';
 
-/** 地址前缀（scope 为 session）。 */
-const FILE_ADDRESS_PREFIX = 'dsh-resource://file/session/';
 
 
 
@@ -39,8 +38,7 @@ export function diffFileAddress(sessionId: string, repoRoot: string, filePath: s
 	if (file === '') return null;
 	const root = slashPath(repoRoot);
 	const absolute = isAbsolutePath(file) || root === '' ? file : `${root}/${file}`;
-	const encoded = absolute.split('/').map((segment) => encodeURIComponent(segment).replace(/%3A/gi, ':')).join('/');
-	return `${FILE_ADDRESS_PREFIX}${encodeURIComponent(sessionId)}/${encoded}`;
+	return sessionFileAddress(sessionId, absolute);
 }
 
 /** git-diff 地址前缀。 */

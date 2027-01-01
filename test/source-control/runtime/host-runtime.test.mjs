@@ -220,7 +220,7 @@ serial('终止按受管范围下发', async () => {
 	try {
 		// 起一个永不结束的受管范围：done 不 resolve，句柄留在登记表里。
 		void runCollect({ command: 'git', args: ['status'] });
-		await new Promise((done) => setTimeout(done, 20));
+		for (let round = 0; round < 5; round += 1) await new Promise((done) => setImmediate(done));
 		terminateAllChildren();
 		assert.equal(terminated.length, 1, '终止应下发给 seam 的 terminate');
 	} finally {
@@ -228,7 +228,8 @@ serial('终止按受管范围下发', async () => {
 	}
 });
 
-serial('乱序退出时仍按各自启动时刻计算最长已持续', async () => {
+serial('乱序退出时仍按各自启动时刻计算最长已持续', async (t) => {
+	t.mock.timers.enable({ apis: ['Date'] });
 	// 先启动的 A 持续运行，后启动的 B 先退出：A 的启动时刻不得被 B 的退出带走。
 	const pending = [];
 	const service = {
@@ -249,9 +250,9 @@ serial('乱序退出时仍按各自启动时刻计算最长已持续', async () 
 	installHostCapabilities(fakeFs().service, service);
 	try {
 		const first = runCollect({ command: 'git', args: ['status'] });
-		await new Promise((done) => setTimeout(done, 200));
+		t.mock.timers.tick(200);
 		const second = runCollect({ command: 'git', args: ['status'] });
-		await new Promise((done) => setTimeout(done, 100));
+		t.mock.timers.tick(100);
 		assert.equal(childRuntimeStats().total, 2);
 		// B 退出后只剩 A：最长已持续必须回落到 A 启动至今的时长，而不是 B 的。
 		pending[1].settle({ exitCode: 0, signal: null });

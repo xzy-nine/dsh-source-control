@@ -6,6 +6,7 @@
  *
  * 本模块无任何导入，供面板与单元测试直接使用。
  */
+import gitUrlParse from 'git-url-parse';
 
 /** 远程地址的协议类别。 */
 export type RemoteProtocol = 'https' | 'http' | 'ssh' | 'git' | 'file' | 'other';
@@ -24,12 +25,6 @@ export interface RemoteAddress {
 	readonly path: string;
 }
 
-/** URL 形态：`scheme://[user@]host[:port]/path`。 */
-const URL_FORM = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]+@)?([^/:]+)(?::(\d+))?(\/.*)?$/i;
-
-/** scp 形态：`[user@]host:path`。 */
-const SCP_FORM = /^(?:[^@/]+@)?([^:/@]+):(.+)$/;
-
 /** Windows 盘符路径，如 `C:\repos\x`。 */
 const WINDOWS_PATH = /^[A-Za-z]:[\\/]/;
 
@@ -44,27 +39,35 @@ export function parseRemoteAddress(url: string): RemoteAddress | null {
 	if (text === '') return null;
 	if (WINDOWS_PATH.test(text)) return { protocol: 'file', form: 'path', host: '', port: null, path: text };
 
-	const byUrl = URL_FORM.exec(text);
-	if (byUrl !== null) {
-		const scheme = byUrl[1].toLowerCase();
-		const protocol: RemoteProtocol = scheme === 'ssh' ? 'ssh'
-			: scheme === 'https' ? 'https'
-				: scheme === 'http' ? 'http'
-					: scheme === 'git' ? 'git'
-						: 'other';
-		const path = (byUrl.at(4) ?? '').replace(/^\/+/, '');
-		if (protocol === 'other' || path === '') return null;
-		return { protocol, form: 'url', host: byUrl[2], port: byUrl.at(3) ?? null, path };
-	}
 	// 带 scheme 但没有主机（如 `file:///path`）不是远程地址。
-	if (text.includes('://')) return null;
-
-	const byScp = SCP_FORM.exec(text);
-	if (byScp !== null) {
-		if (byScp[2].startsWith('\\')) return { protocol: 'file', form: 'path', host: '', port: null, path: text };
-		return { protocol: 'ssh', form: 'scp', host: byScp[1], port: null, path: byScp[2] };
+	const hasScheme = text.includes('://');
+	if (hasScheme) {
+		const scheme = text.slice(0, text.indexOf('://')).toLowerCase();
+		if (scheme !== 'ssh' && scheme !== 'https' && scheme !== 'http' && scheme !== 'git') return null;
+	} else if (/^[^@/:]+:\/\//.test(text)) {
+		return null;
+	} else if (/^[^@/:]+@[^@/:]+:\\.*/.test(text)) {
+		return { protocol: 'file', form: 'path', host: '', port: null, path: text };
 	}
-	return null;
+	let parsed;
+	try {
+		parsed = gitUrlParse(text);
+	} catch {
+		return null;
+	}
+	const scheme = (parsed.protocols[0] ?? '').toLowerCase();
+	const protocol: RemoteProtocol = scheme === 'ssh' ? 'ssh'
+		: scheme === 'https' ? 'https'
+			: scheme === 'http' ? 'http'
+				: scheme === 'git' ? 'git'
+					: 'other';
+	const host = parsed.resource;
+	const path = parsed.pathname.replace(/^\/+/, '');
+	if (protocol === 'other' || host === '' || path === '') return null;
+	const port = parsed.port === '' ? null : parsed.port;
+	if (hasScheme) return { protocol, form: 'url', host, port, path };
+	// 无 scheme 的 scp 形态（`[user@]host:path`）与 git 的本地路径都不带端口。
+	return { protocol, form: 'scp', host, port: null, path };
 }
 
 /**

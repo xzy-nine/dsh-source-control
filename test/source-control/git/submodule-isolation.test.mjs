@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tempPath } from '../../harness.mjs';
+import { cloneTemplate, makeRepoTemplate } from '../../helpers/repo-maker.mjs';
 import { callCommand, fakeConnection } from '../../command-client.mjs';
 
 /* 本文件的用例必须串行执行：每个用例起真实 git 子进程与隔离仓库，串行便于定位失败 */
@@ -50,34 +51,42 @@ function gitIn(cwd, ...args) {
 	return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
+/** 子模块源仓库模板：含一个提交，供父仓库模板挂载。 */
+const sourceTemplate = makeRepoTemplate({
+	prefix: 'gg-sub-iso-src-', email: 'sub@example.com', name: 'Sub',
+	setup({ git, write }) {
+		write('s.txt', 's\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'sub base');
+	},
+});
+
+/** 父仓库模板：已登记子模块并提交，子模块工作区目录保留供用例决定是否删除。 */
+const parentTemplate = makeRepoTemplate({
+	prefix: 'gg-sub-iso-parent-', email: 'parent@example.com', name: 'Parent',
+	setup({ git, write }) {
+		write('a.txt', 'a\n');
+		git('add', '-A');
+		git('commit', '-q', '-m', 'parent base');
+		git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sourceTemplate.repo, 'lib/dep');
+		git('commit', '-q', '-m', 'add submodule');
+	},
+});
+
+test.after(() => {
+	rmSync(sourceTemplate.repo, { recursive: true, force: true });
+	rmSync(parentTemplate.repo, { recursive: true, force: true });
+});
+
 /**
- * 建一个带提交的父仓库，并在其中登记一个子模块后删掉其工作区目录。
+ * 复制父仓库模板并模拟未检出子模块：删掉工作区目录，登记项仍在索引与 .gitmodules 里。
  *
  * @returns 父仓库路径与子模块路径。
  */
 function makeUninitializedSubmodule() {
-	const parent = makeTemp('gg-sub-iso-parent-');
-	gitIn(parent, 'init', '-q', '-b', 'main');
-	gitIn(parent, 'config', 'user.email', 'parent@example.com');
-	gitIn(parent, 'config', 'user.name', 'Parent');
-	writeFileSync(join(parent, 'a.txt'), 'a\n');
-	gitIn(parent, 'add', '-A');
-	gitIn(parent, 'commit', '-q', '-m', 'parent base');
-
-	const source = makeTemp('gg-sub-iso-src-');
-	gitIn(source, 'init', '-q', '-b', 'trunk');
-	gitIn(source, 'config', 'user.email', 'sub@example.com');
-	gitIn(source, 'config', 'user.name', 'Sub');
-	writeFileSync(join(source, 's.txt'), 's\n');
-	gitIn(source, 'add', '-A');
-	gitIn(source, 'commit', '-q', '-m', 'sub base');
-	const bare = makeTemp('gg-sub-iso-bare-');
-	gitIn(tmpdir(), 'clone', '-q', '--bare', source, bare);
-
-	gitIn(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', bare, 'lib/dep');
-	gitIn(parent, 'commit', '-q', '-m', 'add submodule');
+	const { repo: parent } = cloneTemplate(parentTemplate.repo, { prefix: 'gg-sub-iso-parent-copy-' });
+	temps.push(parent);
 	const sub = join(parent, 'lib', 'dep');
-	// 模拟未检出：工作区目录不存在，登记项仍在索引与 .gitmodules 里。
 	rmSync(sub, { recursive: true, force: true });
 	mkdirSync(join(parent, 'lib'), { recursive: true });
 	return { parent, sub };

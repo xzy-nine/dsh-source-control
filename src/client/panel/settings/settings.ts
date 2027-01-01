@@ -4,13 +4,12 @@
  * 分区内容由 {@link renderSettingsSections} 提供，本文件只持有弹窗外壳与页签状态。
  */
 import React from 'react';
-import { Button, SegmentedTabs, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
+import { Button, SegmentedTabs, IconCloseOutlineRegular, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import type { ExternalOpenHandlers, SettingsTab } from './settings-types.ts';
 import type { Remote } from '../../shared/types.ts';
 import { PANEL_ID_OF, renderSettingsSections, settingsTabItems, type SettingsSectionCallbacks, type SettingsSectionsProps } from './settings-sections.ts';
 import css from '../../css/settings.module.css';
 import { t } from '../../i18n.ts';
-import { useModalFocus } from '../../ui/modal-focus.ts';
 
 export { ORDERING, DATE_FORMAT_TYPE, REMOTE_PROTOCOLS, defaultSettings, loadSettings, saveSettings, formatDate } from '../../ui/settings-model.ts';
 export { AI_SECTION_ANCHOR } from './settings-sections.ts';
@@ -47,7 +46,8 @@ export function SettingsPanel({
 }: SettingsPanelProps): React.ReactElement | null {
 	const [tab, setTab] = React.useState<SettingsTab>(initialTab);
 	const bodyRef = React.useRef<HTMLDivElement | null>(null);
-	const dialogRef = useModalFocus<HTMLDivElement>(open, onClose);
+	const dialogRef = React.useRef<HTMLDivElement | null>(null);
+	useModalLayer(dialogRef, open, onClose);
 	// 外部指定页签时跟随：面板打开前先设好目标页签，打开即落位。
 	React.useEffect(() => { if (open) setTab(initialTab); }, [open, initialTab]);
 	/*

@@ -435,7 +435,7 @@ export function writeHooksPath(repo: string, value: string): void {
  * @param key - 目标仓库的规范化路径。
  * @returns 无。
  */
-function dropAffected<T>(store: LruMap<string, CacheEntry<T>>, key: string): void {
+function dropAffected<T>(store: LruMap<string, T>, key: string): void {
 	const before = store.size;
 	for (const entryKey of store.keys()) {
 		const separator = entryKey.indexOf('\0');
