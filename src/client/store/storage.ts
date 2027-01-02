@@ -232,38 +232,75 @@ export function setRefFilters(refFilters: Record<string, 'all' | string[]>): voi
 	dispatch(() => { cache = { ...cache, refFilters: { ...refFilters } }; }, (cwd) => writeRefFilters(cwd, refFilters));
 }
 
+/** 工作区树状态的持久化键：主键与可选的路径备用键。 */
+export interface WorkspaceStateKeys {
+	readonly primary: string;
+	readonly legacy?: readonly string[];
+}
+
+/** 把字符串或键对象统一为键对象。 */
+function keysOf(workspace: string | WorkspaceStateKeys): WorkspaceStateKeys {
+	if (typeof workspace === 'string') return { primary: workspace };
+	return workspace;
+}
+
 /**
  * 读取一个工作区的树状态。
  *
- * @param workspaceCwd - 工作区根路径。
+ * 先读主键；主键无记录时依次读取路径备用键。
+ *
+ * @param workspace - 工作区根路径或键对象。
  * @returns 选择与展开；无记录时 selectedRepo 为 null、expandedRepos 为空。
  */
-export function getWorkspace(workspaceCwd: string): { selectedRepo: string | null; expandedRepos: readonly string[] } {
-	const key = normalizePath(workspaceCwd);
-	const ws = Object.prototype.hasOwnProperty.call(cache.workspaces, key) ? cache.workspaces[key] : undefined;
-	return ws === undefined ? { selectedRepo: null, expandedRepos: [] } : ws;
+export function getWorkspace(workspace: string | WorkspaceStateKeys): { selectedRepo: string | null; expandedRepos: readonly string[] } {
+	const keys = keysOf(workspace);
+	const candidates = [keys.primary, ...(keys.legacy ?? [])];
+	for (const candidate of candidates) {
+		const key = normalizePath(candidate);
+		if (key === '') continue;
+		const ws = Object.prototype.hasOwnProperty.call(cache.workspaces, key) ? cache.workspaces[key] : undefined;
+		if (ws !== undefined) return ws;
+	}
+	return { selectedRepo: null, expandedRepos: [] };
 }
 
 /**
  * 写入一个工作区的部分树状态；合并到缓存中的工作区。
  *
- * @param workspaceCwd - 工作区根路径。
+ * 主键为工作区键，并同时写入路径备用键。
+ *
+ * @param workspace - 工作区根路径或键对象。
  * @param partial - 待合并的部分状态。
  * @returns 无。
  */
-export function setWorkspace(workspaceCwd: string, partial: { selectedRepo?: string | null; expandedRepos?: string[] }): void {
-	const key = normalizePath(workspaceCwd);
+export function setWorkspace(workspace: string | WorkspaceStateKeys, partial: { selectedRepo?: string | null; expandedRepos?: string[] }): void {
+	const keys = keysOf(workspace);
+	const key = normalizePath(keys.primary);
 	if (key === '') return;
+	const mirrors = (keys.legacy ?? []).map(normalizePath).filter((item, index, list) => item !== '' && item !== key && list.indexOf(item) === index);
 	dispatch(() => {
 		const prev = Object.prototype.hasOwnProperty.call(cache.workspaces, key) ? cache.workspaces[key] : undefined;
-		const selectedRepo = partial.selectedRepo !== undefined ? partial.selectedRepo : prev?.selectedRepo ?? null;
-		const expandedRepos = partial.expandedRepos !== undefined ? partial.expandedRepos : prev?.expandedRepos ?? [];
-		const repos = prev?.repos ?? [];
+		const legacyPrev = mirrors.map((mirror) => Object.prototype.hasOwnProperty.call(cache.workspaces, mirror) ? cache.workspaces[mirror] : undefined).find((item) => item !== undefined);
+		const base = prev ?? legacyPrev;
+		const selectedRepo = partial.selectedRepo !== undefined ? partial.selectedRepo : base?.selectedRepo ?? null;
+		const expandedRepos = partial.expandedRepos !== undefined ? partial.expandedRepos : base?.expandedRepos ?? [];
+		const repos = base?.repos ?? [];
 		const workspaces = { ...cache.workspaces };
-		if (selectedRepo === null && expandedRepos.length === 0 && repos.length === 0) Reflect.deleteProperty(workspaces, key);
+		const empty = selectedRepo === null && expandedRepos.length === 0 && repos.length === 0;
+		if (empty) Reflect.deleteProperty(workspaces, key);
 		else workspaces[key] = { selectedRepo, expandedRepos, repos, updatedAt: Date.now() };
+		for (const mirror of mirrors) {
+			if (empty) Reflect.deleteProperty(workspaces, mirror);
+			else {
+				const existing = Object.prototype.hasOwnProperty.call(cache.workspaces, mirror) ? cache.workspaces[mirror] : undefined;
+				workspaces[mirror] = { selectedRepo, expandedRepos, repos: existing?.repos ?? [], updatedAt: Date.now() };
+			}
+		}
 		cache = { ...cache, workspaces };
-	}, (cwd) => writeWorkspace(cwd, workspaceCwd, partial));
+	}, (cwd) => {
+		const writes = [keys.primary, ...(keys.legacy ?? [])].map(normalizePath).filter((item, index, list) => item !== '' && list.indexOf(item) === index);
+		return Promise.all(writes.map((item) => writeWorkspace(cwd, item, partial))).then(() => undefined);
+	});
 }
 
 /** 浏览器遗留草稿的键前缀；`localStorage` 与 `sessionStorage` 共用。 */

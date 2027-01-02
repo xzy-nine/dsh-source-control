@@ -31,7 +31,9 @@ import {
 	WorkspaceDirtyController,
 	WorkspaceStatusOption,
 } from './panel/repo-tree/workspace-status.ts';
-import { activeWorkspaceOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace, type SessionInfo, type SessionRetain } from './panel/repo-tree/repo-preload.ts';
+import { activeSessionOf, getWorkspaceSnapshot, isSessionDisplayed, preloadWorkspace, type SessionInfo, type SessionRetain } from './panel/repo-tree/repo-preload.ts';
+import { resolveWorkspaceScope, snapshotOf, subscribeAll, workspaceEnvironmentsSourceOf, workspaceListSourceOf, type SessionsSnapshotLike, type WorkspaceScope, type WorkspaceScopeServices } from './workspace-scope.ts';
+import { useWorkspaceScope } from './use-workspace-scope.ts';
 import { installClientLocale, t, useLocaleRevision, type LocaleServiceLike } from './i18n.ts';
 import css from './css/index.module.css';
 import {
@@ -95,6 +97,10 @@ interface GitGraphTabProps {
 	readonly useSessions?: SessionsSelectorHook | undefined;
 	readonly useSessionRetainInfo?: ((sessionId: string, selector: (retain: SessionRetain | undefined) => unknown) => unknown) | undefined;
 	readonly useTabInfo?: TabInfoHook | undefined;
+	/** 工作区范围解析用到的客户端服务。 */
+	readonly workspaceServices?: WorkspaceScopeServices | undefined;
+	/** 读取 workingDirectory 投影的席位 hook；缺省时由会话列表投影读取。 */
+	readonly useProjection?: ((key: string) => unknown) | undefined;
 	readonly inputActions?: InputActionsLike | undefined;
 	readonly uiWorkspace?: { readonly pickDirectory?: () => Promise<string | null> } | undefined;
 	readonly terminals?: TerminalsLike | undefined;
@@ -103,10 +109,7 @@ interface GitGraphTabProps {
 }
 
 /** 会话列表快照：`ids` 给出顺序，`byId` 给出各会话记录。 */
-interface SessionsSnapshot {
-	readonly ids?: readonly unknown[];
-	readonly byId?: Readonly<Record<string, { readonly cwd?: unknown; readonly origin?: unknown } | null | undefined>>;
-}
+type SessionsSnapshot = SessionsSnapshotLike & { readonly ids?: readonly unknown[]; readonly byId?: Readonly<Record<string, { readonly cwd?: unknown; readonly origin?: unknown } | null | undefined>> };
 
 
 /** 页类型身份：正文与标题席位都用它当键。 */
@@ -150,10 +153,16 @@ function GitGraphTab(props: GitGraphTabProps): React.ReactElement {
 		return inputActions.insertText(`${lead}${text} `, span);
 	}, [inputActions]);
 	const hook = typeof useSessions === 'function' ? useSessions : EMPTY_SESSIONS;
-	const cwd = hook((sessions) => {
+	const listedCwd = hook((sessions) => {
 		const entry = sessions.byId?.[sessionId];
 		return entry?.cwd;
 	});
+	const projectedCwd = typeof props.useProjection === 'function' ? props.useProjection('workingDirectory') : undefined;
+	const scope = useWorkspaceScope(props.workspaceServices, sessionId, typeof listedCwd === 'string' ? listedCwd : undefined, typeof projectedCwd === 'string' ? projectedCwd : undefined);
+	const cwd = scope?.sessionFolder ?? listedCwd;
+	const workspaceKey = scope?.key;
+	const folders = scope?.folders;
+	const mainFolder = scope?.mainFolder;
 	/*
 	 * 本面板是否在屏幕上：所在会话是当前会话，且本侧栏页可见。
 	 *
@@ -237,6 +246,9 @@ function GitGraphTab(props: GitGraphTabProps): React.ReactElement {
 		connection: props.connection,
 		onInsertText: insertText,
 		cwd: typeof cwd === 'string' ? cwd : undefined,
+		workspaceKey,
+		folders,
+		mainFolder,
 		onOpenDiff,
 		onRevealPath: revealPath,
 		pickDirectory,
@@ -319,7 +331,8 @@ function startWorkspacePreload(ctx: ClientContextLike): () => void {
 	const sessionService = sessions as Partial<SessionsServiceLike> | undefined;
 	if (list === undefined || sessionService === undefined || typeof sessionService.retainInfo !== 'function') return () => {};
 	const retainInfo = sessionService.retainInfo.bind(sessionService);
-	/** 失败后已重试过的工作区根：同一工作区只重试一次，避免失败状态下反复取数。 */
+	const workspacesService = ctx.get?.('workspaces');
+	/** 失败后已重试过的工作区键：同一工作区只重试一次，避免失败状态下反复取数。 */
 	const retried = new Set<string>();
 	/** 已订阅的会话 id -> 取消订阅；列表变化时增删，只留仍在列表里的会话。 */
 	const retainSubscriptions = new Map<string, () => void>();
@@ -329,12 +342,7 @@ function startWorkspacePreload(ctx: ClientContextLike): () => void {
 	let declaredRoots: string | null = null;
 	/** 声明序号：每次真正发出递增，宿主据此丢弃后到的旧声明。 */
 	let declarationSeq = 0;
-	/**
-	 * 本页面实例的标识。
-	 *
-	 * 序号只在同一实例内可比：浏览器重载后序号从 1 重新计数，宿主若只比序号，新实例的首版声明
-	 * 会被旧实例留下的值挡掉，活动集合再也回不到它，后台扫描随之停摆。
-	 */
+	/** 本页面实例的标识。 */
 	const declarationOwner = `${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`;
 	let disposed = false;
 
@@ -347,30 +355,21 @@ function startWorkspacePreload(ctx: ClientContextLike): () => void {
 		}
 	};
 	/** 读会话列表快照；缺失时为 null。 */
-	const listSnapshot = (): SessionsSnapshot | null => {
-		try {
-		const snapshot = list.getSnapshot();
-		return snapshot !== null && typeof snapshot === 'object' ? snapshot : null;
-		} catch {
-			return null;
-		}
-	};
-	/**
-	 * 按列表顺序列出会话信息。
-	 *
-	 * 按 `ids` 的顺序取会话，其后补上 `byId` 里不在 `ids` 的保留会话（子代理回退行等）：
-	 * 后者同样可能被主视图持有，排在列表成员之后。
-	 */
+	const listSnapshot = (): SessionsSnapshot | null => snapshotOf(list) as SessionsSnapshot | null;
+	/** 按列表顺序列出会话信息。 */
 	const sessionsOf = (snapshot: SessionsSnapshot): SessionInfo[] => {
 		const byId = snapshot.byId ?? {};
 		const infos: SessionInfo[] = [];
 		const seen = new Set<string>();
+		const projections = snapshot.projectionsBySession ?? {};
 		const push = (id: unknown): void => {
 			if (typeof id !== 'string' || seen.has(id)) return;
 			const row = byId[id];
-			if (row === undefined || row === null) return;
+			if (row === undefined) return;
 			seen.add(id);
-			infos.push({ id, cwd: typeof row.cwd === 'string' ? row.cwd : undefined, origin: typeof row.origin === 'string' ? row.origin : undefined, retain: retainSnapshot(id) });
+			const projected = projections[id]?.values?.workingDirectory;
+			const workingDirectory = typeof projected === 'string' && projected !== '' ? projected : undefined;
+			infos.push({ id, cwd: typeof row.cwd === 'string' ? row.cwd : undefined, workingDirectory, origin: typeof row.origin === 'string' ? row.origin : undefined, retain: retainSnapshot(id) });
 		};
 		for (const id of Array.isArray(snapshot.ids) ? snapshot.ids : []) push(id);
 		for (const id of Object.keys(byId)) push(id);
@@ -398,31 +397,32 @@ function startWorkspacePreload(ctx: ClientContextLike): () => void {
 		}
 	};
 
-	/**
-	 * 声明当前被会话显示的工作区。
-	 *
-	 * 宿主据此只对这些工作区做后台扫描；切走的会话因此停止被轮询，回到前台由面板重载一次。
-	 * 声明按内容去重，并发的会话变动只发一条命令；失败时清掉记录，下一轮重发。
-	 *
-	 * 每条声明带递增序号且不等待完成：两次声明各自成请求，早发的可能后到，宿主按序号丢弃
-	 * 已被取代的那一条，最后生效的集合因此总是客户端最后发出的那一版。
-	 *
-	 * @param infos - 当前会话信息。
-	 * @returns 无。
-	 */
-	function syncActiveWorkspaces(infos: readonly SessionInfo[]): void {
-		const roots: string[] = [];
+	/** 当前被会话显示的工作区范围（去重）。 */
+	function activeScopes(infos: readonly SessionInfo[]): WorkspaceScope[] {
+		const byKey = new Map<string, WorkspaceScope>();
 		for (const info of infos) {
 			if (!isSessionDisplayed(info.retain)) continue;
-			if (typeof info.cwd !== 'string' || info.cwd === '') continue;
-			if (!roots.includes(info.cwd)) roots.push(info.cwd);
+			const scope = resolveWorkspaceScope({ sessionId: info.id, sessions, workspaces: workspacesService });
+			if (scope !== null && !byKey.has(scope.key)) byKey.set(scope.key, scope);
+		}
+		return [...byKey.values()];
+	}
+
+	/**
+	 * 声明当前被会话显示的工作区范围。
+	 *
+	 * 每个范围展开为它全部文件夹路径交给宿主做后台扫描；空数组表示当前没有任何会话在屏幕上。
+	 */
+	function syncActiveWorkspaces(scopes: readonly WorkspaceScope[]): void {
+		const roots: string[] = [];
+		for (const scope of scopes) {
+			for (const folder of scope.folders) if (folder !== '' && !roots.includes(folder)) roots.push(folder);
 		}
 		const signature = JSON.stringify(roots);
 		if (declaredRoots === signature) return;
 		declaredRoots = signature;
 		declarationSeq += 1;
 		void setActiveWorkspaces(roots[0] ?? '', roots, declarationSeq, declarationOwner).catch(() => {
-			// 声明失败按未声明处理：下一轮会话变动时重发。
 			declaredRoots = null;
 		});
 	}
@@ -433,29 +433,29 @@ function startWorkspacePreload(ctx: ClientContextLike): () => void {
 		if (snapshot === null) return;
 		const infos = sessionsOf(snapshot);
 		syncRetainSubscriptions(infos);
-		syncActiveWorkspaces(infos);
-		let active: ReturnType<typeof activeWorkspaceOf> = null;
-		try {
-			active = activeWorkspaceOf(infos);
-		} catch {
-			return;
-		}
-		if (active === null) return;
-		const existing = getWorkspaceSnapshot(active.cwd);
+		const scopes = activeScopes(infos);
+		syncActiveWorkspaces(scopes);
+		const activeId = activeSessionOf(infos);
+		if (activeId === null) return;
+		const scope = resolveWorkspaceScope({ sessionId: activeId, sessions, workspaces: workspacesService });
+		if (scope === null) return;
+		const existing = getWorkspaceSnapshot(scope);
 		if (existing === null) {
-			preloadWorkspace(active.cwd);
+			preloadWorkspace(scope);
 			return;
 		}
-		if (existing.status !== 'error' || retried.has(active.cwd)) return;
-		retried.add(active.cwd);
-		preloadWorkspace(active.cwd);
+		if (existing.status !== 'error' || retried.has(scope.key)) return;
+		retried.add(scope.key);
+		preloadWorkspace(scope);
 	}
 
 	apply();
 	const unsubscribeList = list.subscribe(apply);
+	const unsubscribeWorkspaces = subscribeAll([workspaceListSourceOf(workspacesService), workspaceEnvironmentsSourceOf(workspacesService)], apply);
 	return () => {
 		disposed = true;
 		unsubscribeList();
+		unsubscribeWorkspaces();
 		for (const unsubscribe of retainSubscriptions.values()) unsubscribe();
 		retainSubscriptions.clear();
 	};
@@ -594,6 +594,7 @@ export function apply(ctx: ClientContextLike): void {
 	};
 	const gitGraphTab = (props: Record<string, unknown>) => React.createElement(GitGraphTab, {
 		...(props as unknown as GitGraphTabProps),
+		workspaceServices: { sessions: ctx.get?.('sessions'), workspaces: ctx.get?.('workspaces') },
 		revealPath,
 		connection: ctx.get?.('connection') as ConnectionHandleLike | undefined,
 		uiWorkspace: ctx.get?.('uiWorkspace') as GitGraphTabProps['uiWorkspace'],

@@ -37,12 +37,13 @@ import css from '../../css/panel.module.css';
 /** 面板分区组装的负载：面板已算好的数据、回调与 UI 开关状态。 */
 export interface PanelSectionsPayload extends PanelStateAccess, CommitCacheMaps,
 	Pick<PanelStore, 'settings' | 'setSettings' | 'settingsOpen' | 'setSettingsOpen' | 'settingsTab' | 'settingsAnchor' | 'layout' | 'graphScrollRef'>,
-	Pick<RepoSectionProps, 'treeStatus' | 'treeNote' | 'visibleRows' | 'selectedId' | 'expandedIds' | 'syncById'>,
+	Pick<RepoSectionProps, 'treeStatus' | 'treeNote' | 'visibleRows' | 'selectedId' | 'expandedIds' | 'syncById' | 'folderGroups' | 'onFolderToggle'>,
 	Pick<ChangesSectionProps, 'collapsedByGroup' | 'groupExpanded' | 'toggleChange' | 'toggleGroup' | 'stagePaths' | 'unstagePaths' | 'openDiff'> {
 	readonly repoNodes: RepoNode[];
 	readonly selectedNode: RepoNode | null;
 	readonly selectNodeAndReset: (node: RepoNode) => void;
 	readonly toggleNode: (node: RepoNode) => void;
+	readonly toggleFolder: (folder: string, id: string) => void;
 	readonly rescan: () => void;
 	readonly refreshTree: () => void;
 	readonly rescanTree: () => void;
@@ -135,6 +136,7 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 		settingsAnchor,
 		layout,
 		repoNodes,
+		folderGroups,
 		treeStatus,
 		treeNote,
 		selectedId,
@@ -144,6 +146,7 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 		selectedNode,
 		selectNodeAndReset,
 		toggleNode,
+		toggleFolder,
 		rescan,
 		refreshTree,
 		rescanTree,
@@ -361,8 +364,10 @@ export function PanelSections(payload: PanelSectionsPayload): React.ReactElement
 			onOpenFeedback: openFeedbackPanel,
 			onClone: repoCommands.handleClone, cloneBusy: repoCommands.cloneBusy,
 			refreshing: treeRefreshing, onRescanTree: rescanTree,
+			folderGroups,
 			onSelect: selectNodeAndReset,
 			onToggle: toggleNode,
+			onFolderToggle: toggleFolder,
 			onMoreActions: (node, event) => { openRepoMenu({ workingTreePath, state, settings, pushHookActive: composer.hooksState.push, runHooks: composer.runHooks, setRunHooks: composer.setRunHooks, setState, selectNodeAndReset, setSelectedId, run, refresh, rescan, refreshTree, pushCurrentBranch: remoteSync.pushCurrentBranch }, node, event); },
 			onBranchClick: (node, event) => { openRepoBranchMenu({ workingTreePath, state, settings, pushHookActive: composer.hooksState.push, runHooks: composer.runHooks, setRunHooks: composer.setRunHooks, setState, selectNodeAndReset, setSelectedId, run, refresh, rescan, refreshTree, pushCurrentBranch: remoteSync.pushCurrentBranch }, node, event); },
 			onResizeStart: layout.startRepoResize,

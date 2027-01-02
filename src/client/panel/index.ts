@@ -59,8 +59,14 @@ import { t, useLocaleRevision } from '../i18n.ts';
 /** 初始加载的提交数；切换仓库时回到该值。 */
 /** 面板属性。 */
 export interface GitGraphPanelProps extends Pick<ExternalOpenHandlers, 'onRevealPath'> {
-	/** 会话工作区路径；没有工作区时为 undefined。 */
+	/** 会话当前工作目录；没有工作区时为 undefined。 */
 	readonly cwd?: string | undefined;
+	/** 工作区持久化键：有工作区 id 时为 id，否则为路径。 */
+	readonly workspaceKey?: string | undefined;
+	/** 工作区环境的全部文件夹；缺省时只有 cwd。 */
+	readonly folders?: readonly string[] | undefined;
+	/** 工作区主目录。 */
+	readonly mainFolder?: string | undefined;
 	/** 会话 id，用于持久化存储库选中与展开状态。 */
 	readonly sessionId: string;
 	/** DSH 后端连接服务；服务缺席时为 undefined。 */
@@ -97,11 +103,11 @@ function issueLinkingConfigOf(settings: Settings): unknown {
  * @param props - 见 {@link GitGraphPanelProps}。
  * @returns 面板元素。
  */
-export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
+export function GitGraphPanel({ cwd, workspaceKey, folders, mainFolder, sessionId, connection, onOpenDiff, onRevealPath, pickDirectory, runInTerminal, onScreen = true, onInsertText }: GitGraphPanelProps): React.ReactElement {
 	const {
 		settings, setSettings, settingsOpen, setSettingsOpen, settingsTab, setSettingsTab, settingsAnchor, setSettingsAnchor,
 		rescanPending, layout, refreshClock, graphScrollRef, storageReady,
-	} = usePanelStore(cwd);
+	} = usePanelStore(mainFolder ?? cwd);
 	const [filterOpen, setFilterOpen] = React.useState(false);
 	const [filterSearch, setFilterSearch] = React.useState('');
 	/*
@@ -127,9 +133,9 @@ export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onReveal
 	/** 各冲突路径的阶段；分组的动作可用性据此判定，随条目变化重取。 */
 	const [conflictStages, setConflictStages] = React.useState<ReadonlyMap<string, ConflictStages>>(new Map());
 	const {
-		repoNodes, treeStatus, treeNote, selectedId, expandedIds, visibleRows, syncById, selectedNode,
-		selectNode, toggleNode, setSelectedId, rescan, refreshTree, rescanTree, treeRefreshing,
-	} = useRepos({ cwd });
+		repoNodes, folderGroups, treeStatus, treeNote, selectedId, expandedIds, visibleRows, syncById, selectedNode,
+		selectNode, toggleNode, toggleFolder, setSelectedId, rescan, refreshTree, rescanTree, treeRefreshing,
+	} = useRepos({ workspaceKey: workspaceKey ?? mainFolder ?? cwd, folders, mainFolder: mainFolder ?? folders?.[0] ?? cwd, cwd });
 
 	/*
 	 * 取数目标：选中节点优先，其次**当且仅当工作区根本身是仓库**时用它。
@@ -147,12 +153,15 @@ export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onReveal
 	 * 命令以 `spawn git ENOENT` 失败，而重取尚未返回时节点仍在树上。
 	 */
 	const workspaceIsRepo = React.useMemo(
-		() => (cwd === undefined ? false : findNodeByPath(repoNodes, cwd) !== null),
-		[repoNodes, cwd],
+		() => {
+			const candidates = [mainFolder, ...(folders ?? []), cwd].filter((item): item is string => typeof item === 'string' && item !== '');
+			return candidates.some((candidate) => findNodeByPath(repoNodes, candidate) !== null);
+		},
+		[repoNodes, cwd, mainFolder, folders],
 	);
 	const workingTreePath = selectedNode !== null
 		? (selectedNode.available ? selectedNode.path : null)
-		: (treeStatus === 'loading' || !workspaceIsRepo ? null : (cwd ?? null));
+		: (treeStatus === 'loading' || !workspaceIsRepo ? null : (mainFolder ?? cwd ?? null));
 	const hasWorkspace = cwd !== undefined;
 	/** 后端断链的空态模式；连接正常时为 null。 */
 	const connectionLost = useConnectionLost(connection);
@@ -288,6 +297,8 @@ export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onReveal
 	useRepositoryWriteEvents({
 		workingTreePath,
 		cwd: cwd ?? null,
+		workspaceKey: workspaceKey ?? mainFolder ?? null,
+		folders,
 		// 写事件只在上屏时订阅：看不见的面板不因别处的写操作重取仓库。
 		enabled: settings.autoRefresh && onScreen,
 		busyRef,
@@ -533,8 +544,9 @@ export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onReveal
 		let target: string;
 		let perform: () => Promise<void>;
 		if (empty.actionKind === 'init-workspace') {
-			if (cwd === undefined) return;
-			target = cwd;
+			const initialTarget = mainFolder ?? folders?.[0] ?? cwd;
+			if (initialTarget === undefined) return;
+			target = initialTarget;
 			perform = () => initRepository(target);
 		} else if (empty.actionKind === 'init-submodule') {
 			target = empty.path;
@@ -556,7 +568,7 @@ export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onReveal
 			// 重扫会在发现完成后重算选中，新仓库因此直接成为当前仓库。
 			rescan();
 		})();
-	}, [cwd, emptyActionBusy, rescan, connection]);
+	}, [cwd, mainFolder, folders, emptyActionBusy, rescan, connection]);
 
 	/**
 	 * 在进度条下执行一次不刷新的预备调用。
@@ -977,6 +989,7 @@ export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onReveal
 		settingsAnchor,
 		layout,
 		repoNodes,
+		folderGroups,
 		treeStatus,
 		treeNote,
 		selectedId,
@@ -986,6 +999,7 @@ export function GitGraphPanel({ cwd, sessionId, connection, onOpenDiff, onReveal
 		selectedNode,
 		selectNodeAndReset,
 		toggleNode,
+		toggleFolder,
 		rescan,
 		refreshTree,
 		rescanTree,

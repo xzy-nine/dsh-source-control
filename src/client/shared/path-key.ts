@@ -3,4 +3,4 @@
  *
  * 实现放在 `src/shared/path-key.ts`，宿主与客户端共用同一份。
  */
-export { normalizePath, slashPath } from '../../shared/path-key.ts';
+export { normalizePath, slashPath, folderNameOf } from '../../shared/path-key.ts';

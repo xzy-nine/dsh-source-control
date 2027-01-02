@@ -5,9 +5,11 @@
  */
 import React from 'react';
 import {
-	IconPaperPlaneOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular,
+	IconChevronDownOutlineRegular, IconFolderCloseRegular, IconPaperPlaneOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
-import { RepoRow, type RepoRowCallbacks } from '../repo-tree/repo-row.ts';
+import { RepoRow, treeGuides, type RepoRowCallbacks } from '../repo-tree/repo-row.ts';
+import { buildFolderTree, flattenFolderTree, folderGroupId, type FolderTreeNode, type FolderTreeRow } from '../repo-tree/repo-tree.ts';
+import { folderNameOf } from '../../shared/path-key.ts';
 import type { BusyFlags, RepoNode, RepoSync } from '../../shared/types.ts';
 import { SectionHead } from './section-head.ts';
 import { iconButton } from './icon-button.ts';
@@ -15,7 +17,6 @@ import { refreshIconButton } from './refresh-button.ts';
 import css from '../../css/sections.module.css';
 import shared from '../../css/shared.module.css';
 import { t } from '../../i18n.ts';
-import { CollapseRegion } from '../../ui/motion.ts';
 
 /** 存储库分区。 */
 export interface RepoSectionProps extends RepoRowCallbacks {
@@ -25,69 +26,136 @@ export interface RepoSectionProps extends RepoRowCallbacks {
 	readonly treeStatus: 'loading' | 'ready' | 'empty' | 'error';
 	readonly treeNote: string | null;
 	readonly visibleRows: ReadonlyArray<{ node: RepoNode; depth: number }>;
-	/** 仓库树根节点；渲染时按展开集合递归，子级容器负责过渡。 */
+	/** 仓库树根节点；没有 folderGroups 时的回退渲染。 */
 	readonly nodes: readonly RepoNode[];
+	/** 按文件夹分组的顶层节点。 */
+	readonly folderGroups?: readonly { readonly folder: string; readonly nodes: readonly RepoNode[]; readonly error: string | null }[];
 	readonly selectedId: string | null;
 	readonly expandedIds: ReadonlySet<string>;
 	readonly syncById: ReadonlyMap<string, RepoSync>;
-	/**
-	 * 选中仓库的同步状态；取自当前工作区快照。
-	 *
-	 * 比仓库树的批量取数新（那一份只在预加载与作废后重取），选中行用它才能与图形区一致。
-	 */
 	readonly selectedSync: RepoSync | null;
-	/** 已加载仓库的路径：与选中行一致时该行才用 `headHash`。 */
 	readonly loadedPath: string | null;
 	readonly headHash: string | null;
-	/** 仓库树是否正在后台重取；标题栏据此给出进行中指示。 */
 	readonly refreshing: boolean;
-	/** 按磁盘现状重扫整棵仓库树。 */
 	readonly onRescanTree: () => void;
 	readonly onToggleSection: () => void;
 	readonly onOpenSettings: () => void;
-	/** 打开设置并直接落在反馈页签。 */
 	readonly onOpenFeedback: () => void;
-	/** 克隆远程仓库：输入地址后选父目录，在其中创建同名子目录。 */
 	readonly onClone: () => void;
-	/** 克隆进行中：只禁用克隆入口，不影响其它控件。 */
 	readonly cloneBusy: boolean;
 	readonly onResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void;
+	/** 切换文件夹分组展开态。 */
+	readonly onFolderToggle?: (folder: string, id: string) => void;
 }
 
-/**
- * 存储库分区：标题栏 + 仓库树 + 下沿拖拽手柄。
- *
- * @param props - 见 {@link RepoSectionProps}。
- * @returns 分区元素。
- */
+/** 文件夹分组行：文件夹图标、名称与展开箭头。 */
+function FolderGroupRow({
+	folder, depth, expanded, onToggle, tabIndex, onFocus,
+}: {
+	readonly folder: string;
+	readonly depth: number;
+	readonly expanded: boolean;
+	readonly onToggle: () => void;
+	readonly tabIndex: number;
+	readonly onFocus: () => void;
+}): React.ReactElement {
+	const guides = treeGuides(depth);
+	return React.createElement(
+		'div',
+		{
+			className: css.folderRow,
+			title: folder,
+			role: 'treeitem',
+			tabIndex,
+			'aria-level': depth + 1,
+			'aria-expanded': expanded,
+			onFocus,
+			onClick: onToggle,
+		},
+		...guides,
+		React.createElement('span', {
+			className: `${shared.repoChevron} ${expanded ? '' : shared.isCollapsed}`,
+			'aria-hidden': 'true',
+		}, React.createElement(IconChevronDownOutlineRegular, { size: 12 })),
+		React.createElement(IconFolderCloseRegular, { size: 14, className: css.folderIcon }),
+		React.createElement('span', { className: css.folderName }, folderNameOf(folder)),
+	);
+}
+
+/** 统计一组节点（含子节点）的总数。 */
+function countNodes(nodes: readonly RepoNode[]): number {
+	let total = 0;
+	for (const node of nodes) {
+		total += 1 + countNodes(node.children);
+	}
+	return total;
+}
+
+/** 递归统计文件夹树下的仓库数。 */
+function countFolderTree(tree: readonly FolderTreeNode[]): number {
+	let total = 0;
+	for (const folder of tree) {
+		total += countNodes(folder.repos) + countFolderTree(folder.children);
+	}
+	return total;
+}
+
+type RepoVisibleRow = FolderTreeRow;
+
+/** 存储库分区。 */
 function RepoSectionView({
-	open, height, busy, treeStatus, treeNote, visibleRows, nodes, selectedId, expandedIds, syncById, selectedSync, loadedPath, headHash,
+	open, height, busy, treeStatus, treeNote, visibleRows, nodes, folderGroups, selectedId, expandedIds, syncById, selectedSync, loadedPath, headHash,
 	onToggleSection, onOpenSettings, onOpenFeedback, onClone, cloneBusy, refreshing, onRescanTree,
-	onSelect, onToggle, onMoreActions, onBranchClick, onResizeStart,
+	onSelect, onToggle, onMoreActions, onBranchClick, onResizeStart, onFolderToggle,
 }: RepoSectionProps): React.ReactElement {
 	const treeRef = React.useRef<HTMLDivElement | null>(null);
 	const [focusedId, setFocusedId] = React.useState<string | null>(null);
-	const selectedVisible = selectedId !== null && visibleRows.some(({ node }) => node.id === selectedId);
-	const focusedVisible = focusedId !== null && visibleRows.some(({ node }) => node.id === focusedId);
-	const activeRowId = focusedVisible ? focusedId : (selectedVisible ? selectedId : visibleRows[0]?.node.id ?? null);
+	const useFolders = folderGroups !== undefined;
+	const folderTree = React.useMemo(() => (folderGroups === undefined ? [] : buildFolderTree(folderGroups)), [folderGroups]);
+	const rows = React.useMemo((): RepoVisibleRow[] => {
+		if (useFolders) return flattenFolderTree(folderTree, expandedIds);
+		return visibleRows.map((row) => ({ kind: 'repo' as const, folder: null, node: row.node, depth: row.depth, key: row.node.id }));
+	}, [useFolders, folderTree, expandedIds, visibleRows]);
+	const selectedVisible = selectedId !== null && rows.some((row) => row.node !== null && row.node.id === selectedId);
+	const focusedVisible = focusedId !== null && rows.some((row) => row.key === focusedId);
+	const activeRowId = focusedVisible ? focusedId : (selectedVisible ? selectedId : rows[0]?.key ?? null);
+
 	/** 把焦点移到树内指定序号的可见行。 */
 	const focusRowAt = (index: number): void => {
-		const rows = treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]');
-		rows?.[index]?.focus();
+		treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]')[index]?.focus();
 	};
+
+	/** 展开或收起一行：文件夹切换分组，仓库切换子节点。 */
+	const toggleRow = (row: RepoVisibleRow): void => {
+		if (row.node === null) {
+			onFolderToggle?.(row.folder, folderGroupId(row.folder));
+			return;
+		}
+		onToggle(row.node);
+	};
+
 	/** 树模式的方向键导航与单 Tab 停靠点配合。 */
 	const onTreeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
 		const target = event.target as HTMLElement;
 		const row = target.closest<HTMLElement>('[role="treeitem"]');
 		if (row === null || row !== target) return;
-		const rows = Array.from(treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
-		const index = rows.indexOf(row);
-		if (index < 0 || index >= visibleRows.length) return;
-		const { node, depth } = visibleRows[index];
+		const elements = Array.from(treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
+		const index = elements.indexOf(row);
+		if (index < 0 || index >= rows.length) return;
+		const current = rows[index];
 		let handled = true;
+		const hasVisibleChild = (index + 1 < rows.length && rows[index + 1].depth > current.depth);
+		const parentIndex = (): number => {
+			for (let parent = index - 1; parent >= 0; parent -= 1) {
+				if (rows[parent].depth < current.depth) return parent;
+			}
+			return -1;
+		};
+		const isExpanded = current.node === null ? expandedIds.has(current.key) : expandedIds.has(current.node.id);
+		const canExpand = current.node === null || current.node.children.length > 0;
 		switch (event.key) {
 			case 'ArrowDown':
-				if (index + 1 < rows.length) focusRowAt(index + 1);
+				if (index + 1 < elements.length) focusRowAt(index + 1);
 				break;
 			case 'ArrowUp':
 				if (index > 0) focusRowAt(index - 1);
@@ -96,19 +164,18 @@ function RepoSectionView({
 				focusRowAt(0);
 				break;
 			case 'End':
-				focusRowAt(rows.length - 1);
+				focusRowAt(elements.length - 1);
 				break;
 			case 'ArrowRight': {
-				if (node.children.length === 0) { handled = false; break; }
-				if (!expandedIds.has(node.id)) { onToggle(node); break; }
-				if (index + 1 < visibleRows.length && visibleRows[index + 1].depth > depth) focusRowAt(index + 1);
+				if (!canExpand) { handled = false; break; }
+				if (!isExpanded) { toggleRow(current); break; }
+				if (hasVisibleChild) focusRowAt(index + 1);
 				break;
 			}
 			case 'ArrowLeft': {
-				if (expandedIds.has(node.id) && node.children.length > 0) { onToggle(node); break; }
-				for (let parent = index - 1; parent >= 0; parent -= 1) {
-					if (visibleRows[parent].depth < depth) { focusRowAt(parent); break; }
-				}
+				if (canExpand && isExpanded) { toggleRow(current); break; }
+				const parent = parentIndex();
+				if (parent >= 0) focusRowAt(parent);
 				break;
 			}
 			default:
@@ -116,33 +183,7 @@ function RepoSectionView({
 		}
 		if (handled) event.preventDefault();
 	};
-	/**
-	 * 标题栏动作区。
-	 *
-	 * 刷新按磁盘现状重扫整棵树：仓库树只在结构事件与面板挂载时重取，事件漏掉或结构变化无法
-	 * 只靠事件补齐时（`.gitmodules` 被改、仓库被移动或改过名）需要用户主动要一次。
-	 *
-	 * 克隆在设置左侧：两个入口都作用于整个存储库区，克隆期间只禁用克隆自身。反馈与设置是
-	 * 本地入口，不随仓库操作禁用。
-	 */
-	/** 递归渲染仓库节点；每个有子节点的仓库把子级包在高度过渡中。 */
-	const renderTree = (list: readonly RepoNode[], depth: number): React.ReactElement[] => list.map((node) => {
-		const hasChildren = node.children.length > 0;
-		const expanded = expandedIds.has(node.id);
-		return React.createElement('div', { key: node.id, className: css.repoBranchGroup, role: 'none' },
-			React.createElement(RepoRow, {
-				node, depth,
-				active: node.id === selectedId,
-				expanded,
-				// 选中行用快照值；仓库树的批量取数较旧，两者混用会让同一行在两个数之间跳。
-				sync: node.id === selectedId && selectedSync !== null ? selectedSync : syncById.get(node.id),
-				onSelect, onToggle, onMoreActions, onBranchClick, loadedPath, headHash,
-				tabIndex: node.id === activeRowId ? 0 : -1,
-				onFocus: () => { setFocusedId(node.id); },
-			}),
-			hasChildren && React.createElement(CollapseRegion, { open: expanded, className: css.repoChildren }, renderTree(node.children, depth + 1)),
-		);
-	});
+	const totalRepos = useFolders ? countFolderTree(folderTree) : countNodes(nodes);
 	const headActions = React.createElement(
 		React.Fragment,
 		null,
@@ -162,14 +203,36 @@ function RepoSectionView({
 			before: treeNote !== null && React.createElement('span', { className: css.secNote, title: treeNote }, '⚠'),
 			actions: headActions,
 		}),
-		React.createElement(CollapseRegion, {
-			open, scroll: true, className: css.repos, role: 'tree', label: t('存储库'), nodeRef: treeRef, onKeyDown: onTreeKeyDown,
+		React.createElement('div', {
+			className: css.repos,
+			role: 'tree',
+			'aria-label': t('存储库'),
+			ref: treeRef,
+			onKeyDown: onTreeKeyDown,
 			style: { maxHeight: height, overflowY: 'auto' },
 		},
 			treeStatus === 'loading' && React.createElement('div', { className: shared.hint }, t('正在发现仓库…')),
-			treeStatus !== 'loading' && visibleRows.length === 0
+			treeStatus !== 'loading' && totalRepos === 0
 				&& React.createElement('div', { className: shared.hint }, t('没有发现 git 仓库')),
-			...renderTree(nodes, 0),
+			...rows.map((row) => {
+				const tabIndex = row.key === activeRowId ? 0 : -1;
+				const onFocus = (): void => { setFocusedId(row.key); };
+				if (row.node === null) {
+					return React.createElement(FolderGroupRow, {
+						key: row.key, folder: row.folder, depth: row.depth,
+						expanded: expandedIds.has(row.key),
+						onToggle: () => { toggleRow(row); }, tabIndex, onFocus,
+					});
+				}
+				const node = row.node;
+				return React.createElement(RepoRow, {
+					key: row.key, node, depth: row.depth,
+					active: node.id === selectedId,
+					expanded: expandedIds.has(node.id),
+					sync: node.id === selectedId && selectedSync !== null ? selectedSync : syncById.get(node.id),
+					onSelect, onToggle, onMoreActions, onBranchClick, loadedPath, headHash, tabIndex, onFocus,
+				});
+			}),
 		),
 		open && React.createElement('div', {
 			className: shared.secResize,

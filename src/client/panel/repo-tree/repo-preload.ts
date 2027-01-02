@@ -1,25 +1,51 @@
 /**
- * 仓库树预加载：按会话工作区取回仓库树、工作树/子模块与领先/落后并发布快照。
+ * 仓库树预加载：按工作区范围取回仓库树、工作树/子模块与领先/落后并发布快照。
  *
- * 取数在插件激活时启动，与面板是否打开无关；面板打开时先呈现已发布的快照，再在后台重取。
- * 同一工作区同时只有一份在途取数，重新取数时中止上一份。
+ * 一个工作区范围包含一个或多个文件夹；每个文件夹分别发现、补齐与同步，快照按文件夹分组
+ * 发布，同时保留合并去重后的顶层节点。单目录范围（旧宿主或未归属工作区的会话）只有一个文件夹。
  *
  * 预加载状态放在模块级映射里，因此多个面板实例（同一工作区的多个会话）共用一份结果。
  */
 import { discoverRepositories, enrichRepositories, loadReposSync } from '../../api/index.ts';
 import { errorText } from '../../../shared/error-text.ts';
+import { normalizePath } from '../../shared/path-key.ts';
 import { createEnrichClaims, ENRICH_FAILURE_LIMIT, type EnrichClaims } from './enrich-claims.ts';
 import { runEnrichBatch } from './enrich-run.ts';
 import { attachChildren } from './repo-tree.ts';
-import { normalizePath } from '../../shared/path-key.ts';
 import { walkRepoNodes } from '../../../shared/repo-node-walk.ts';
 import type { RepoNode, RepoSync } from '../../shared/types.ts';
 
+/** 工作区范围：持久化键、工作区 id 与全部文件夹（第一个是主目录）。 */
+export interface WorkspaceScopeLike {
+	readonly key: string;
+	readonly workspaceId?: string | null;
+	readonly folders: readonly string[];
+	readonly mainFolder?: string;
+}
+
+/** 一个文件夹的仓库分组。 */
+export interface RepoFolderGroup {
+	/** 文件夹绝对路径。 */
+	readonly folder: string;
+	/** 该文件夹下发现的顶层仓库节点。 */
+	readonly nodes: RepoNode[];
+	/** 该文件夹发现失败时的原因；成功时为 null。 */
+	readonly error: string | null;
+}
+
 /** 一个工作区的仓库树快照。 */
 export interface WorkspaceSnapshot {
-	/** 工作区根路径，保持首次登记时的写法。 */
+	/** 工作区键：有工作区 id 时为 workspaceId，否则为规范化后的主目录路径。 */
+	readonly key: string;
+	/** 工作区 id；旧宿主或不属于工作区的会话为 null。 */
+	readonly workspaceId: string | null;
+	/** 主目录路径，保持首次登记时的写法。 */
 	readonly root: string;
-	/** 已挂好工作树与子模块的仓库节点。 */
+	/** 工作区环境的全部文件夹，顺序与主目录在前。 */
+	readonly folders: readonly string[];
+	/** 按文件夹分组的顶层仓库节点。 */
+	readonly groups: readonly RepoFolderGroup[];
+	/** 合并去重后的顶层仓库节点（含已挂好的工作树与子模块）。 */
 	readonly nodes: RepoNode[];
 	/** 是否因目录数上限提前结束。 */
 	readonly truncated: boolean;
@@ -59,16 +85,37 @@ const REFRESH_COOLDOWN_MS = 30_000;
  */
 const FULL_SCAN_INTERVAL_MS = 10 * 60_000;
 
-/** 一个工作区的预加载状态。 */
-interface WorkspaceEntry {
-	readonly root: string;
-	snapshot: WorkspaceSnapshot;
+/** 一个文件夹的发现与补齐状态。 */
+interface FolderState {
+	readonly folder: string;
 	/** 最近一次发现得到的节点（未挂 children）。 */
 	baseNodes: RepoNode[];
 	/** 仓库路径 -> 已补齐的 children。 */
 	childrenByPath: Map<string, RepoNode[]>;
 	/** 补齐占用登记。 */
 	readonly claims: EnrichClaims;
+	/** 该文件夹发现失败时的原因；成功时为 null。 */
+	error: string | null;
+	/** 该文件夹的发现是否因目录数上限提前结束。 */
+	truncated?: boolean;
+	/** 该文件夹的发现是否走了持久化位置快路径。 */
+	usedCache?: boolean;
+}
+
+/** 新建一个文件夹的发现状态。 */
+function newFolderState(folder: string): FolderState {
+	return { folder, baseNodes: [], childrenByPath: new Map(), claims: createEnrichClaims(), error: null };
+}
+
+/** 一个工作区的预加载状态。 */
+interface WorkspaceEntry {
+	readonly key: string;
+	workspaceId: string | null;
+	root: string;
+	folders: readonly string[];
+	/** 文件夹规范化键 -> 发现状态。 */
+	folderStates: Map<string, FolderState>;
+	snapshot: WorkspaceSnapshot;
 	readonly listeners: Set<() => void>;
 	/** 在途取数；无在途时为 null。 */
 	running: Promise<void> | null;
@@ -110,18 +157,49 @@ interface WorkspaceEntry {
 	nextFullScan: boolean;
 }
 
-/** 工作区归一化键 -> 预加载状态。 */
+/** 取范围的主目录：优先显式主目录，否则取文件夹列表第一项。 */
+function mainFolderOf(scope: { readonly mainFolder?: string | undefined; readonly folders?: readonly string[] | undefined }): string {
+	if (typeof scope.mainFolder === 'string' && scope.mainFolder !== '') return scope.mainFolder;
+	return scope.folders?.[0] ?? '';
+}
+
+/** 工作区键 -> 预加载状态。 */
 const entries = new Map<string, WorkspaceEntry>();
 
 /**
- * 取工作区的归一化键。
+ * 取范围键：范围对象用它的 key，字符串按路径规范化。
  *
- * @param root - 工作区根路径。
- * @returns 分隔符统一为 `/`、去掉尾斜杠；Windows 盘符路径统一小写。
+ * @param scope - 工作区范围或工作区根路径。
+ * @returns 归一化键。
  */
-function rootKey(root: string): string {
-	const normalized = root.replace(/\\/g, '/').replace(/\/+$/, '');
-	return /^[a-zA-Z]:\//.test(normalized) ? normalized.toLowerCase() : normalized;
+function entryKeyOf(scope: string | WorkspaceScopeLike): string {
+	if (typeof scope === 'string') return normalizePath(scope);
+	const key = normalizePath(scope.key);
+	if (key !== '') return key;
+	return normalizePath(typeof scope.mainFolder === 'string' && scope.mainFolder !== '' ? scope.mainFolder : (scope.folders[0] ?? ''));
+}
+
+/** 把一个入参规范为范围。 */
+function scopeOf(scope: string | WorkspaceScopeLike): WorkspaceScopeLike {
+	if (typeof scope === 'string') {
+		return { key: normalizePath(scope), workspaceId: null, folders: scope === '' ? [] : [scope], mainFolder: scope };
+	}
+	const folders = scope.folders.filter((folder) => typeof folder === 'string' && folder !== '');
+	const mainFolder = typeof scope.mainFolder === 'string' && scope.mainFolder !== '' ? scope.mainFolder : (folders[0] ?? '');
+	return { key: entryKeyOf(scope), workspaceId: scope.workspaceId ?? null, folders: folders.length > 0 ? folders : (mainFolder === '' ? [] : [mainFolder]), mainFolder };
+}
+
+/** 按路径或工作区键查找条目：直接命中键，或命中包含该路径的文件夹。 */
+function entryOf(scope: string | WorkspaceScopeLike): WorkspaceEntry | null {
+	const key = entryKeyOf(scope);
+	const direct = entries.get(key);
+	if (direct !== undefined) return direct;
+	const target = normalizePath(typeof scope === 'string' ? scope : mainFolderOf(scope));
+	if (target === '') return null;
+	for (const entry of entries.values()) {
+		if (entry.folders.some((folder) => normalizePath(folder) === target)) return entry;
+	}
+	return null;
 }
 
 /**
@@ -138,8 +216,10 @@ export interface SessionRetain {
 export interface SessionInfo {
 	/** 会话 id。 */
 	readonly id: string;
-	/** 会话工作区根；缺失的会话不产生工作区。 */
+	/** 会话工作目录；缺失的会话不产生工作区。 */
 	readonly cwd?: string | undefined;
+	/** 会话当前工作目录投影（`workingDirectory`）；优先于 cwd。 */
+	readonly workingDirectory?: string | undefined;
 	/** 会话来源；子代理会话为 `subagent`。 */
 	readonly origin?: string | undefined;
 	/** 官方保留信息；来源不可用时为 undefined。 */
@@ -169,61 +249,90 @@ export function isSessionDisplayed(retain: SessionRetain | undefined): boolean {
  * @param sessions - 会话信息列表，顺序即候选顺序；缺失时为 null。
  * @returns 会话 id 与其工作区根；没有正在显示的会话时为 null。
  */
-export function activeWorkspaceOf(
-	sessions: readonly SessionInfo[] | null,
-): { readonly sessionId: string; readonly cwd: string } | null {
+/** 取第一个被主视图持有、非子代理的会话。 */
+function displayedSessionOf(sessions: readonly SessionInfo[] | null, requireFolder: boolean): SessionInfo | null {
 	if (!Array.isArray(sessions)) return null;
 	for (const session of sessions as readonly unknown[]) {
 		if (session === null || typeof session !== 'object') continue;
 		const entry = session as SessionInfo;
 		if (!isSessionDisplayed(entry.retain)) continue;
-		if (typeof entry.cwd !== 'string' || entry.cwd === '') continue;
 		if (entry.origin === 'subagent') continue;
-		return { sessionId: entry.id, cwd: entry.cwd };
+		if (requireFolder && typeof entry.workingDirectory !== 'string' && typeof entry.cwd !== 'string') continue;
+		return entry;
 	}
 	return null;
+}
+
+export function activeWorkspaceOf(
+	sessions: readonly SessionInfo[] | null,
+): { readonly sessionId: string; readonly cwd: string } | null {
+	const entry = displayedSessionOf(sessions, true);
+	if (entry === null) return null;
+	const directory = typeof entry.workingDirectory === 'string' && entry.workingDirectory !== '' ? entry.workingDirectory : entry.cwd;
+	if (typeof directory !== 'string' || directory === '') return null;
+	return { sessionId: entry.id, cwd: directory };
+}
+
+export function activeSessionOf(sessions: readonly SessionInfo[] | null): string | null {
+	return displayedSessionOf(sessions, false)?.id ?? null;
 }
 
 /**
  * 取一个工作区已发布的快照。
  *
- * @param root - 工作区根路径。
+ * @param root - 工作区键、主目录路径或任一文件夹路径。
  * @returns 快照；尚未预加载时为 null。
  */
-export function getWorkspaceSnapshot(root: string): WorkspaceSnapshot | null {
-	return entries.get(rootKey(root))?.snapshot ?? null;
+export function getWorkspaceSnapshot(root: string | WorkspaceScopeLike): WorkspaceSnapshot | null {
+	return entryOf(root)?.snapshot ?? null;
 }
 
 /**
  * 订阅一个工作区的快照变化。
  *
- * @param root - 工作区根路径。
+ * @param root - 工作区键、主目录路径或任一文件夹路径。
  * @param listener - 快照变化时调用。
  * @returns 取消订阅。
  */
-export function subscribeWorkspace(root: string, listener: () => void): () => void {
-	const entry = entries.get(rootKey(root));
-	if (entry === undefined) return () => {};
+export function subscribeWorkspace(root: string | WorkspaceScopeLike, listener: () => void): () => void {
+	const entry = entryOf(root);
+	if (entry === null) return () => {};
 	entry.listeners.add(listener);
 	return () => { entry.listeners.delete(listener); };
 }
 
-/**
- * 创建一个工作区的预加载状态。
- *
- * @param root - 工作区根路径。
- * @returns 预加载状态。
- */
-function createEntry(root: string): WorkspaceEntry {
-	return {
-		root,
+/** 取一个文件夹的发现状态。 */
+function folderStateOf(entry: WorkspaceEntry, folder: string): FolderState | undefined {
+	return entry.folderStates.get(normalizePath(folder));
+}
+
+/** 按文件夹列表创建或补齐每个文件夹的发现状态。 */
+function syncFolderStates(entry: WorkspaceEntry, folders: readonly string[]): void {
+	const next = new Map<string, FolderState>();
+	for (const folder of folders) {
+		const key = normalizePath(folder);
+		const existing = entry.folderStates.get(key);
+		next.set(key, existing ?? newFolderState(folder));
+	}
+	entry.folderStates = next;
+}
+
+/** 创建一个工作区的预加载状态。 */
+function createEntry(scope: WorkspaceScopeLike): WorkspaceEntry {
+	const folders = scope.folders.length > 0 ? scope.folders : [];
+	const mainFolder = mainFolderOf(scope);
+	const key = entryKeyOf(scope);
+	const entry: WorkspaceEntry = {
+		key,
+		workspaceId: scope.workspaceId ?? null,
+		root: mainFolder,
+		folders,
+		folderStates: new Map(),
 		snapshot: {
-			root, nodes: [], truncated: false, usedCache: false,
-			status: 'loading', error: null, discoveryRevision: 0, syncById: new Map(), refreshing: false,
+			key, workspaceId: scope.workspaceId ?? null, root: mainFolder, folders, groups: [], nodes: [],
+			truncated: false, usedCache: false, status: 'loading', error: null, discoveryRevision: 0,
+			syncById: new Map(), refreshing: false,
 		},
-		baseNodes: [],
-		childrenByPath: new Map(),
-		claims: createEnrichClaims(),
 		listeners: new Set(),
 		running: null,
 		controller: null,
@@ -235,17 +344,13 @@ function createEntry(root: string): WorkspaceEntry {
 		pendingRefresh: false,
 		nextFullScan: false,
 	};
+	syncFolderStates(entry, folders);
+	return entry;
 }
 
-/**
- * 发布一份快照并通知订阅者。
- *
- * @param entry - 预加载状态。
- * @param patch - 快照变更。
- * @returns 无。
- */
+/** 发布一份快照并通知订阅者。 */
 function publish(entry: WorkspaceEntry, patch: Partial<WorkspaceSnapshot>): void {
-	entry.snapshot = { ...entry.snapshot, ...patch, root: entry.root };
+	entry.snapshot = { ...entry.snapshot, ...patch, key: entry.key, workspaceId: entry.workspaceId, root: entry.root, folders: entry.folders };
 	for (const listener of [...entry.listeners]) {
 		try {
 			listener();
@@ -255,85 +360,84 @@ function publish(entry: WorkspaceEntry, patch: Partial<WorkspaceSnapshot>): void
 	}
 }
 
-/**
- * 按当前发现结果与补齐记录重建节点。
- *
- * @param entry - 预加载状态。
- * @returns 挂好 children 的节点。
- */
-function rebuildNodes(entry: WorkspaceEntry): RepoNode[] {
-	return attachChildren(entry.baseNodes, entry.childrenByPath);
-}
-
-/**
- * 应用一次发现结果。
- *
- * @param entry - 预加载状态。
- * @param result - 发现结果。
- * @returns 无。
- */
-function applyDiscovery(
-	entry: WorkspaceEntry,
-	result: { readonly nodes: RepoNode[]; readonly truncated: boolean; readonly usedCache: boolean },
-): void {
-	entry.baseNodes = result.nodes;
-	// 消失的仓库作废补齐记录与占用登记：位置再次出现时重新补齐。
-	const paths = new Set(result.nodes.filter((node) => node.kind === 'repo').map((node) => node.path));
-	if (entry.childrenByPath.size > 0) {
-		const next = new Map<string, RepoNode[]>();
-		for (const [path, children] of entry.childrenByPath) if (paths.has(path)) next.set(path, children);
-		entry.childrenByPath = next;
-	}
-	const stale = entry.claims.keys().filter((path) => !paths.has(path));
-	if (stale.length > 0) entry.claims.forget(stale);
+/** 发布按文件夹重建后的分组与合并节点。 */
+function publishRebuild(entry: WorkspaceEntry, extra: Partial<WorkspaceSnapshot> = {}): void {
+	const rebuilt = rebuildGroups(entry);
 	publish(entry, {
-		nodes: rebuildNodes(entry),
-		truncated: result.truncated,
-		usedCache: result.usedCache,
-		status: 'ready',
-		error: null,
-		discoveryRevision: entry.snapshot.discoveryRevision + 1,
+		groups: rebuilt.groups, nodes: rebuilt.nodes, truncated: rebuilt.truncated, usedCache: rebuilt.usedCache, ...extra,
 	});
 }
 
-/**
- * 写入一批补齐结果。
- *
- * @param entry - 预加载状态。
- * @param batch - 本批仓库路径。
- * @param enriched - 宿主回投的节点。
- * @returns 无。
- */
-function applyEnriched(entry: WorkspaceEntry, batch: readonly string[], enriched: readonly RepoNode[]): void {
-	const byPath = new Map(enriched.map((node) => [node.path, node.children]));
-	const next = new Map(entry.childrenByPath);
-	for (const path of batch) next.set(path, byPath.get(path) ?? []);
-	entry.childrenByPath = next;
-	publish(entry, { nodes: rebuildNodes(entry) });
+/** 合并去重顶层节点，保持文件夹顺序与组内顺序。 */
+function mergeNodes(groups: readonly RepoFolderGroup[]): RepoNode[] {
+	const byId = new Map<string, RepoNode>();
+	for (const group of groups) {
+		for (const node of group.nodes) {
+			if (!byId.has(node.id)) byId.set(node.id, node);
+		}
+	}
+	return [...byId.values()];
 }
 
-/**
- * 一次补齐请求携带的仓库数上限。
- *
- * 补齐对每个仓库读工作树登记与 `.gitmodules`，仓库多时一次下发会让宿主同时做大量文件读取，
- * 并把结果挤在同一批响应里。分批后每批完成即发布一次快照，树因此逐步长出工作树与子模块节点。
- */
+/** 按当前发现与补齐记录重建文件夹分组与合并节点。 */
+function rebuildGroups(entry: WorkspaceEntry): { groups: RepoFolderGroup[]; nodes: RepoNode[]; truncated: boolean; usedCache: boolean } {
+	const groups: RepoFolderGroup[] = [];
+	let truncated = false;
+	let usedCache = false;
+	for (const folder of entry.folders) {
+		const state = folderStateOf(entry, folder);
+		if (state === undefined) {
+			groups.push({ folder, nodes: [], error: null });
+			continue;
+		}
+		if (state.truncated === true) truncated = true;
+		if (state.usedCache === true) usedCache = true;
+		groups.push({ folder, nodes: attachChildren(state.baseNodes, state.childrenByPath), error: state.error });
+	}
+	return { groups, nodes: mergeNodes(groups), truncated, usedCache };
+}
+
+/** 应用一个文件夹的一次发现结果。 */
+function applyFolderDiscovery(
+	entry: WorkspaceEntry,
+	folder: string,
+	result: { readonly nodes: RepoNode[]; readonly truncated: boolean; readonly usedCache: boolean },
+): void {
+	const state = folderStateOf(entry, folder);
+	if (state === undefined) { return; }
+	state.baseNodes = result.nodes;
+	state.error = null;
+	state.truncated = result.truncated;
+	state.usedCache = result.usedCache;
+	// 消失的仓库作废补齐记录与占用登记：位置再次出现时重新补齐。
+	const paths = new Set(result.nodes.filter((node) => node.kind === 'repo').map((node) => node.path));
+	if (state.childrenByPath.size > 0) {
+		const next = new Map<string, RepoNode[]>();
+		for (const [path, children] of state.childrenByPath) if (paths.has(path)) next.set(path, children);
+		state.childrenByPath = next;
+	}
+	const stale = state.claims.keys().filter((path) => !paths.has(path));
+	if (stale.length > 0) state.claims.forget(stale);
+	publishRebuild(entry, { status: 'ready', error: null, discoveryRevision: entry.snapshot.discoveryRevision + 1 });
+}
+
+/** 写入一个文件夹的一批补齐结果。 */
+function applyFolderEnriched(entry: WorkspaceEntry, folder: string, batch: readonly string[], enriched: readonly RepoNode[]): void {
+	const state = folderStateOf(entry, folder);
+	if (state == null) return;
+	const byPath = new Map(enriched.map((node) => [node.path, node.children]));
+	state.childrenByPath = new Map([...state.childrenByPath, ...batch.map((path) => [path, byPath.get(path) ?? []] as const)]);
+	publishRebuild(entry);
+}
+
+/** 一次补齐请求携带的仓库数上限。 */
 const ENRICH_BATCH_SIZE = 8;
 
-/**
- * 补齐重试的退避基数与上限（毫秒）。
- *
- * 首轮失败几乎立即重试（瞬时故障不该拖慢首屏），此后按 2 的幂拉开，封顶避免长尾等待。
- */
+/** 补齐重试的退避基数与上限（毫秒）。 */
 const RETRY_BACKOFF_BASE_MS = 200;
 const RETRY_BACKOFF_CAP_MS = 5000;
 
-/**
- * 退避等待的实现。
- *
- * 本模块不依赖浏览器全局，浏览器里的 `setTimeout` 由宿主入口注入；测试与宿主外的调用方
- * 可替换成立即 resolve 的版本。
- */
+/** 退避等待的实现。 */
 const delayRef: { current: (ms: number) => Promise<void> } = {
 	current: (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); }),
 };
@@ -358,7 +462,6 @@ export function setRetryDelay(delay: (ms: number) => Promise<void>): (ms: number
  * @returns 批次列表。
  */
 export function chunkPaths(paths: readonly string[], size: number): string[][] {
-	// NaN 经 Math.max 仍是 NaN，循环步长因此为 NaN、一批都切不出来；先收敛到有限整数。
 	const limit = Number.isFinite(size) ? Math.max(1, Math.floor(size)) : 1;
 	const batches: string[][] = [];
 	for (let index = 0; index < paths.length; index += limit) {
@@ -368,87 +471,54 @@ export function chunkPaths(paths: readonly string[], size: number): string[][] {
 }
 
 /**
- * 补齐全部顶层仓库的工作树与子模块。
+ * 补齐一个文件夹里全部顶层仓库的工作树与子模块。
  *
  * 按 {@link ENRICH_BATCH_SIZE} 分批下发，每批完成即发布一次快照。空结果与失败按路径累计
  * 次数重试，到上限后按「没有工作树与子模块」处理。
- *
- * @param entry - 预加载状态。
- * @param controller - 本轮取消控制器。
- * @returns 无。
  */
-async function enrichAll(entry: WorkspaceEntry, controller: AbortController): Promise<void> {
-	const all = entry.baseNodes.filter((node) => node.kind === 'repo').map((node) => node.path);
+async function enrichFolder(entry: WorkspaceEntry, folder: string, controller: AbortController): Promise<void> {
+	const state = folderStateOf(entry, folder);
+	if (!state) return;
+	const all = state.baseNodes.filter((node) => node.kind === 'repo').map((node) => node.path);
 	const cancelled = (): boolean => controller.signal.aborted;
 	for (let attempt = 0; attempt <= ENRICH_FAILURE_LIMIT; attempt += 1) {
 		if (cancelled()) return;
-		const pending = all.filter((path) => !entry.claims.has(path));
+		const pending = all.filter((path) => !state.claims.has(path));
 		if (pending.length === 0) return;
-		/** 本批是否有需要重试的路径；由 runEnrichBatch 的回调写入。 */
-		const state = { retry: false };
+		const flag = { retry: false };
 		for (const batch of chunkPaths(pending, ENRICH_BATCH_SIZE)) {
 			if (cancelled()) return;
 			await runEnrichBatch(batch, {
-				claims: entry.claims,
+				claims: state.claims,
 				isCancelled: cancelled,
-				fetchEnriched: (paths) => enrichRepositories(entry.root, paths, controller.signal),
-				requestRetry: () => { state.retry = true; },
-				write: (paths, enriched) => { applyEnriched(entry, paths, enriched); },
+				fetchEnriched: (paths) => enrichRepositories(folder, paths, controller.signal),
+				requestRetry: () => { flag.retry = true; },
+				write: (paths, enriched) => { applyFolderEnriched(entry, folder, paths, enriched); },
 			});
 		}
-		if (!state.retry || cancelled()) return;
-		/*
-		 * 重试前退避：宿主连续返回空或失败时，紧邻的下一次同样会失败，立刻重发只是把
-		 * 同一批请求再打一遍。间隔按已重试的次数递增，取数成功即退出这段重试。
-		 */
+		if (!flag.retry || cancelled()) return;
 		if (cancelled()) return;
 		await delayRef.current(retryDelayMs(attempt));
 		if (cancelled()) return;
 	}
 }
 
-/**
- * 第几轮重试前的等待毫秒数。
- *
- * 按轮次递增并封顶：前两轮几乎立即重试（瞬时失败不该拖慢首屏），之后逐步拉开，
- * 避免宿主持续不可用时把请求打满。纯函数，可直接单测。
- *
- * @param attempt - 已完成的重试轮次，从 0 开始。
- * @returns 等待毫秒数。
- */
+/** 第几轮重试前的等待毫秒数。 */
 export function retryDelayMs(attempt: number): number {
 	const step = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
 	return Math.min(RETRY_BACKOFF_CAP_MS, RETRY_BACKOFF_BASE_MS * (2 ** step));
 }
 
-/**
- * 读取节点的领先/落后并写回快照。
- *
- * 只为「尚未取过」的节点取数：结构事件后的重取会重跑整棵树，而节点集合通常没变，
- * 全部重发会对每个仓库各起一次 `for-each-ref`。同一路径上的多个节点（仓库与其工作树
- * 指向同一目录时）共用一份结果。
- *
- * @param entry - 预加载状态。
- * @param controller - 本轮取消控制器。
- * @returns 无。
- */
+/** 读取节点的领先/落后并写回快照。 */
 async function syncAll(entry: WorkspaceEntry, controller: AbortController, fresh = false): Promise<void> {
 	const idsByPath = new Map<string, string[]>();
-	/*
-	 * 可用性变化的节点移出「已取过」集合。
-	 *
-	 * 未检出的子模块没有可读的领先/落后，读到的是空值；检出后节点 id 不变，只按 id 判「已取过」
-	 * 会让那一行一直显示空分支。
-	 */
 	const availability = new Map<string, boolean>();
 	walkRepoNodes(entry.snapshot.nodes, (node) => {
 		if (entry.availabilityById.get(node.id) === false && node.available) entry.syncedIds.delete(node.id);
 		availability.set(node.id, node.available);
 	});
-	// 只保留仍在树上的记录：节点消失后它的可用性是过时事实。
 	entry.availabilityById = availability;
 	walkRepoNodes(entry.snapshot.nodes, (node) => {
-		// 已取过且值仍在快照里：沿用，不重复请求。
 		if (entry.syncedIds.has(node.id) && entry.snapshot.syncById.has(node.id)) return;
 		const ids = idsByPath.get(node.path);
 		if (ids === undefined) idsByPath.set(node.path, [node.id]);
@@ -458,58 +528,29 @@ async function syncAll(entry: WorkspaceEntry, controller: AbortController, fresh
 	if (paths.length === 0) return;
 	const results = await loadReposSync(entry.root, paths, controller.signal, fresh);
 	if (controller.signal.aborted) return;
-	const next = new Map(entry.snapshot.syncById);
-	for (const result of results) {
-		const sync = repoNodeSync(result);
-		for (const id of idsByPath.get(result.path) ?? []) {
-			next.set(id, sync);
-			entry.syncedIds.add(id);
-		}
-	}
-	publish(entry, { syncById: next });
+	applySyncResults(entry, results, (path) => idsByPath.get(path) ?? []);
 }
 
-/**
- * 作废一个仓库的领先/落后并立即重取。
- *
- * 写事件（抓取、提交、推送、外部进程）会改变领先/落后，而这一份只在预加载与整棵重扫时取过，
- * 不重取会让未选中仓库的行一直显示旧值。只重跑同步这一步：一个仓库一次 `for-each-ref`，
- * 不重扫目录树、不重枚举工作树与子模块。
- *
- * @param root - 工作区根路径。
- * @param repoPath - 发生写入的仓库路径。
- * @returns 无。
- */
-export function refreshRepoSync(root: string, repoPath: string): void {
-	if (root === '' || repoPath === '') return;
-	const entry = entries.get(rootKey(root));
-	if (entry === undefined) return;
+/** 作废一个仓库的领先/落后并立即重取。 */
+export function refreshRepoSync(root: string | WorkspaceScopeLike, repoPath: string): void {
+	if (repoPath === '') return;
+	const entry = entryOf(root);
+	if (entry === null) return;
 	const ids = idsAtPath(entry.snapshot.nodes, repoPath);
 	if (ids.length === 0) return;
 	for (const id of ids) entry.syncedIds.delete(id);
 	void syncPath(entry, repoPath, ids);
 }
 
-/**
- * 事件流重连后的仓库状态对账：保留已显示的树，清掉领先/落后取数标记并重新同步全部仓库。
- *
- * @param root - 工作区根路径。
- * @returns 无。
- */
-export function resyncWorkspace(root: string): void {
-	const entry = root === '' ? null : existingEntryOf(root);
+/** 事件流重连后的仓库状态对账：保留已显示的树，清掉领先/落后取数标记并重新同步全部仓库。 */
+export function resyncWorkspace(root: string | WorkspaceScopeLike): void {
+	const entry = existingEntryOf(root);
 	if (entry === null) return;
 	entry.syncedIds = new Set();
 	refreshWorkspace(root);
 }
 
-/**
- * 收集一个路径上的全部节点 id（仓库与其工作树可能指向同一目录）。
- *
- * @param nodes - 节点列表。
- * @param path - 目标路径。
- * @returns 节点 id 列表。
- */
+/** 收集一个路径上的全部节点 id。 */
 function idsAtPath(nodes: readonly RepoNode[], path: string): string[] {
 	const target = normalizePath(path);
 	const ids: string[] = [];
@@ -517,14 +558,7 @@ function idsAtPath(nodes: readonly RepoNode[], path: string): string[] {
 	return ids;
 }
 
-/**
- * 批量取数结果里仓库节点要的同步字段。
- *
- * 批量响应的字段与 {@link RepoSync} 只差取值形态：`upstreamRef` 可能缺省，这里补成 null。
- *
- * @param result - 一条批量取数结果。
- * @returns 仓库树的同步条目。
- */
+/** 批量取数结果里仓库节点要的同步字段。 */
 function repoNodeSync(result: Awaited<ReturnType<typeof loadReposSync>>[number]): RepoSync {
 	return {
 		branch: result.branch, upstream: result.upstream,
@@ -532,34 +566,27 @@ function repoNodeSync(result: Awaited<ReturnType<typeof loadReposSync>>[number])
 	};
 }
 
-/**
- * 取一个路径的领先/落后并写回快照。
- *
- * @param entry - 预加载状态。
- * @param path - 仓库路径。
- * @param ids - 该路径上的节点 id。
- * @returns 无。
- */
-async function syncPath(entry: WorkspaceEntry, path: string, ids: readonly string[]): Promise<void> {
-	const results = await loadReposSync(entry.root, [path]);
-	if (results.length === 0) return;
-	const result = results[0];
+/** 取一个路径的领先/落后并写回快照。 */
+/** 把一批仓库的同步结果写回快照。 */
+function applySyncResults(entry: WorkspaceEntry, results: readonly { readonly path: string }[], idsOf: (path: string) => readonly string[]): void {
 	const next = new Map(entry.snapshot.syncById);
-	const sync = repoNodeSync(result);
-	for (const id of ids) {
-		// 仍在树上才写入：重取期间节点可能已被移除。
-		next.set(id, sync);
-		entry.syncedIds.add(id);
+	for (const result of results) {
+		const sync = repoNodeSync(result as Awaited<ReturnType<typeof loadReposSync>>[number]);
+		for (const id of idsOf(result.path)) {
+			next.set(id, sync);
+			entry.syncedIds.add(id);
+		}
 	}
 	publish(entry, { syncById: next });
 }
 
-/**
- * 启动一个工作区的取数。
- *
- * @param entry - 预加载状态。
- * @returns 无。
- */
+async function syncPath(entry: WorkspaceEntry, path: string, ids: readonly string[]): Promise<void> {
+	const results = await loadReposSync(entry.root, [path]);
+	if (results.length === 0) return;
+	applySyncResults(entry, results, () => ids);
+}
+
+/** 启动一个工作区的取数：逐文件夹发现、纠正、补齐，再统一同步。 */
 function start(entry: WorkspaceEntry): void {
 	entry.controller?.abort();
 	const controller = new AbortController();
@@ -568,43 +595,50 @@ function start(entry: WorkspaceEntry): void {
 	entry.refreshedAt = Date.now();
 	const generation = entry.generation;
 	const cancelled = (): boolean => controller.signal.aborted || entry.generation !== generation;
-	// 已有节点时保持 ready：重取期间界面继续显示上一轮结果，不闪回占位。
 	publish(entry, { status: entry.snapshot.nodes.length > 0 ? 'ready' : 'loading', error: null, refreshing: true });
 	const run = (async (): Promise<void> => {
 		try {
 			const forced = entry.nextFullScan;
 			entry.nextFullScan = false;
-			const result = forced
-				? await discoverRepositories(entry.root, { shallow: true, fullScan: true }, controller.signal)
-				: await discoverRepositories(entry.root, { shallow: true }, controller.signal);
-			if (cancelled()) return;
-			applyDiscovery(entry, result);
-			// 节流计时记录最近一次完整扫描的时刻，完整扫描本身也要计入。
-			if (forced) entry.lastFullScanAt = Date.now();
-			/*
-			 * 持久化位置可能已过期：绕开它重扫一次，按新位置纠正。
-			 *
-			 * 不每次都扫：持久化位置命中时本可以只核对已知路径，每次都跟一次全目录扫描会让
-			 * 「命中缓存」反而更慢。因此按 {@link FULL_SCAN_INTERVAL_MS} 节流，另外在快路径
-			 * 结果为空时立即重扫——那说明缓存整体失效，只能靠完整扫描找回。
-			 */
-			const now = Date.now();
-			const stale = now - entry.lastFullScanAt >= FULL_SCAN_INTERVAL_MS;
-			if (result.usedCache && (result.nodes.length === 0 || stale)) {
-				const corrected = await discoverRepositories(entry.root, { shallow: true, fullScan: true }, controller.signal);
-				if (cancelled()) return;
-				entry.lastFullScanAt = Date.now();
-				applyDiscovery(entry, corrected);
+			let anyError: string | null = null;
+			let anyReady = false;
+			for (const folder of entry.folders) {
+				try {
+					const result = forced
+						? await discoverRepositories(folder, { shallow: true, fullScan: true }, controller.signal)
+						: await discoverRepositories(folder, { shallow: true }, controller.signal);
+					if (cancelled()) return;
+					applyFolderDiscovery(entry, folder, result);
+					anyReady = true;
+					if (forced) entry.lastFullScanAt = Date.now();
+					const now = Date.now();
+					const stale = now - entry.lastFullScanAt >= FULL_SCAN_INTERVAL_MS;
+					if (result.usedCache && (result.nodes.length === 0 || stale)) {
+						const corrected = await discoverRepositories(folder, { shallow: true, fullScan: true }, controller.signal);
+						if (cancelled()) return;
+						entry.lastFullScanAt = Date.now();
+						applyFolderDiscovery(entry, folder, corrected);
+					}
+				} catch (error) {
+					if (cancelled()) return;
+					const state = folderStateOf(entry, folder);
+					if (state !== undefined) state.error = errorText(error);
+					anyError = errorText(error);
+				}
 			}
-			await enrichAll(entry, controller);
+			if (!anyReady && anyError !== null) {
+				publish(entry, { status: 'error', error: anyError });
+				return;
+			}
+			for (const folder of entry.folders) {
+				if (cancelled()) return;
+				await enrichFolder(entry, folder, controller);
+			}
 			if (cancelled()) return;
 			await syncAll(entry, controller, forced);
 		} catch (error) {
 			if (cancelled()) return;
-			publish(entry, {
-				status: 'error',
-				error: errorText(error),
-			});
+			publish(entry, { status: 'error', error: errorText(error) });
 		}
 	})();
 	entry.running = run;
@@ -614,10 +648,6 @@ function start(entry: WorkspaceEntry): void {
 		entry.running = null;
 		entry.controller = null;
 		publish(entry, { refreshing: false });
-		/*
-		 * 取数期间登记的结构变更：它发生在那次发现之后，那批结果必然不含它，因此立即再取一次，
-		 * 不按冷却等待。挂起标志清掉后只重取一次，不会因同一批事件反复重取。
-		 */
 		if (entry.pendingRefresh) {
 			clearPendingRefresh(entry);
 			enrichAgain(entry);
@@ -625,29 +655,37 @@ function start(entry: WorkspaceEntry): void {
 	});
 }
 
-/**
- * 取一个工作区已有的预加载状态。
- *
- * @param root - 工作区根路径。
- * @returns 预加载状态；该工作区尚未登记时为 null。
- */
-function existingEntryOf(root: string): WorkspaceEntry | null {
-	return entries.get(rootKey(root)) ?? null;
+/** 取一个工作区已有的预加载状态。 */
+function existingEntryOf(scope: string | WorkspaceScopeLike): WorkspaceEntry | null {
+	return entryOf(scope);
 }
 
-/**
- * 取一个工作区的预加载状态；尚未登记时建一份并登记。
- *
- * @param root - 工作区根路径。
- * @returns 预加载状态。
- */
-function entryOrNew(root: string): WorkspaceEntry {
-	const key = rootKey(root);
+/** 取一个工作区的预加载状态；尚未登记时建一份并登记。 */
+function entryOrNew(scope: string | WorkspaceScopeLike): WorkspaceEntry {
+	const normalized = scopeOf(scope);
+	const key = entryKeyOf(normalized);
 	const existing = entries.get(key);
 	if (existing !== undefined) return existing;
-	const created = createEntry(root);
+	const created = createEntry(normalized);
 	entries.set(key, created);
 	return created;
+}
+
+/** 更新已有条目的范围（工作区 id、文件夹列表），返回是否变化。 */
+function applyScope(entry: WorkspaceEntry, scope: WorkspaceScopeLike): boolean {
+	const foldersChanged = entry.folders.length !== scope.folders.length
+		|| entry.folders.some((folder, index) => folder !== scope.folders[index]);
+	const mainChanged = entry.root !== mainFolderOf(scope);
+	const workspaceChanged = entry.workspaceId !== (scope.workspaceId ?? null);
+	if (!foldersChanged && !mainChanged && !workspaceChanged) return false;
+	if (foldersChanged) {
+		entry.folders = scope.folders;
+		syncFolderStates(entry, scope.folders);
+	}
+	entry.root = mainFolderOf(scope) !== '' ? mainFolderOf(scope) : entry.root;
+	entry.workspaceId = scope.workspaceId ?? null;
+	publishRebuild(entry, { workspaceId: entry.workspaceId, root: entry.root, folders: entry.folders });
+	return true;
 }
 
 /**
@@ -656,36 +694,38 @@ function entryOrNew(root: string): WorkspaceEntry {
  * 同一工作区可能同时挂着多个会话面板：在途时一律复用，`force` 也受重取冷却约束，
  * 避免每个面板挂载都中止上一份取数、重新做一次全目录扫描。
  *
- * @param root - 工作区根路径。
+ * @param root - 工作区范围或工作区根路径。
  * @param options - 见 {@link PreloadOptions}。
  * @returns 无。
  */
-export function preloadWorkspace(root: string, options: PreloadOptions = {}): void {
-	if (root === '') return;
-	const key = rootKey(root);
-	let entry = existingEntryOf(root);
-	if (entry === null) {
-		entry = createEntry(root);
+export function preloadWorkspace(root: string | WorkspaceScopeLike, options: PreloadOptions = {}): void {
+	const scope = scopeOf(root);
+	if (scope.folders.length === 0) return;
+	const key = entryKeyOf(scope);
+	let entry = entries.get(key);
+	if (entry === undefined) {
+		entry = createEntry(scope);
 		entries.set(key, entry);
+	} else if (applyScope(entry, scope)) {
+		if (entry.running !== null) {
+			entry.pendingRefresh = true;
+			entry.nextFullScan = true;
+		} else {
+			// 文件夹列表变化：重新取数，不受冷却约束（工作区编辑是用户动作）。
+			entry.syncedIds = new Set();
+			entry.nextFullScan = true;
+			enrichAgain(entry);
+		}
+		return;
 	}
 	if (entry.running !== null) return;
 	if (options.force === true && Date.now() - entry.refreshedAt < REFRESH_COOLDOWN_MS) return;
 	start(entry);
 }
 
-/**
- * 重置一个工作区的预加载状态。
- *
- * 保留工作区条目与订阅者，只重置取数状态与缓存数据，并发布一份空的 loading 快照。重新扫描后
- * 树先回到占位，随后由 {@link preloadWorkspace} 重新取数并逐阶段发布。
- *
- * 用户主动重扫用它：重置状态并重取。结构事件驱动的重扫用 {@link refreshWorkspace}，它不清空树。
- *
- * @param root - 工作区根路径。
- * @returns 无。
- */
-export function dropWorkspace(root: string): void {
-	const entry = existingEntryOf(root);
+/** 重置一个工作区的预加载状态。 */
+export function dropWorkspace(root: string | WorkspaceScopeLike): void {
+	const entry = entryOf(root);
 	if (entry === null) return;
 	clearPendingRefresh(entry);
 	entry.generation += 1;
@@ -693,95 +733,48 @@ export function dropWorkspace(root: string): void {
 	entry.controller = null;
 	entry.running = null;
 	entry.refreshedAt = 0;
-	entry.baseNodes = [];
-	entry.childrenByPath = new Map();
-	entry.claims.clear();
-	// 整棵树作废：已取过的同步值连同节点一起丢掉，重扫后逐个重新取。
+	for (const state of entry.folderStates.values()) {
+		state.baseNodes = [];
+		state.childrenByPath = new Map();
+		state.claims.clear();
+		state.error = null;
+		state.truncated = false;
+		state.usedCache = false;
+	}
 	entry.syncedIds = new Set();
 	publish(entry, {
-		nodes: [], truncated: false, usedCache: false, status: 'loading', error: null,
+		groups: [], nodes: [], truncated: false, usedCache: false, status: 'loading', error: null,
 		discoveryRevision: entry.snapshot.discoveryRevision + 1, syncById: new Map(), refreshing: false,
 	});
 }
 
-/**
- * 取消一个挂起的结构重取。
- *
- * @param entry - 预加载状态。
- * @returns 无。
- */
+/** 取消一个挂起的结构重取。 */
 function clearPendingRefresh(entry: WorkspaceEntry): void {
 	entry.pendingRefresh = false;
 }
 
-/**
- * 按最新结构重取一个工作区的仓库树，不清空已发布的树。
- *
- * 供结构事件（工作树或子模块增删）使用：重取期间树继续显示上一轮结果，新结果到达后替换，
- * 因此不闪回占位。作废补齐记录与占用登记，使新增的工作树与子模块被重新枚举。
- *
- * 不受重取冷却约束：结构事件是真实的目录变化，丢弃或延迟它会让树与实际不符 —— 创建后立刻
- * 移除时，移除落在冷却期内，树会一直保留已不存在的工作树（点击它还报 `spawn git ENOENT`）。
- * 冷却只用于面板挂载触发的重取，那里的重复请求没有语义差别。
- *
- * 在途期间到达的请求登记为 `pendingRefresh`，那次取数结束后立即再取一次：发现发生在
- * 变化之前，结果必然不含该变化。
- *
- * @param root - 工作区根路径。
- * @returns 无。
- */
-export function refreshWorkspace(root: string): void {
-	if (root === '') return;
-	const entry = existingEntryOf(root);
-	if (entry === null) {
-		rescanWorkspace(root);
-		return;
-	}
-	if (entry.running !== null) {
-		// 取数进行中：登记挂起请求，由那次取数结束后统一触发一次后续重取。
-		entry.pendingRefresh = true;
-		return;
-	}
-	enrichAgain(entry);
+/** 按最新结构重取一个工作区的仓库树，不清空已发布的树。 */
+export function refreshWorkspace(root: string | WorkspaceScopeLike): void {
+	const target = entryOf(root);
+	if (target === null) { rescanWorkspace(root); return; }
+	if (target.running !== null) { target.pendingRefresh = true; return; }
+	enrichAgain(target);
 }
 
-/**
- * 用户主动刷新一个工作区的仓库树：完整扫描并按新结构重新枚举工作树与子模块。
- *
- * 与 {@link refreshWorkspace} 一样不清空已发布的树，但绕开持久化的仓库位置：那份位置只在完整
- * 扫描后写回，过期时（仓库被移动、删除或改过名）快路径按旧位置取树，而位置纠正受完整扫描间隔
- * 节流。本函数直接做那次完整扫描，因此不受间隔约束。
- *
- * 不受重取冷却约束：用户点一次就该真扫一次。
- *
- * @param root - 工作区根路径。
- * @returns 无。
- */
-export function rescanWorkspace(root: string): void {
-	if (root === '') return;
+/** 用户主动刷新一个工作区的仓库树：完整扫描并按新结构重新枚举工作树与子模块。 */
+export function rescanWorkspace(root: string | WorkspaceScopeLike): void {
 	const entry = entryOrNew(root);
-	if (entry.running !== null) {
-		// 在途取数结束后按完整扫描再取一次，见 `start` 的收尾。
-		entry.pendingRefresh = true;
-		entry.nextFullScan = true;
-		return;
-	}
+	if (entry.running !== null) { entry.pendingRefresh = true; entry.nextFullScan = true; return; }
 	entry.nextFullScan = true;
-	// 主动刷新可能改变节点集合：已取过的领先/落后随节点一起作废，新增节点才有值可取。
 	entry.syncedIds = new Set();
 	enrichAgain(entry);
 }
 
-/**
- * 作废补齐结果并重新取数。
- *
- * 保留 `baseNodes` 与已发布的树，只清掉补齐记录：工作树与子模块要重新枚举。
- *
- * @param entry - 预加载状态。
- * @returns 无。
- */
+/** 作废补齐结果并重新取数。 */
 function enrichAgain(entry: WorkspaceEntry): void {
-	entry.childrenByPath = new Map();
-	entry.claims.clear();
+	for (const state of entry.folderStates.values()) {
+		state.childrenByPath = new Map();
+		state.claims.clear();
+	}
 	start(entry);
 }

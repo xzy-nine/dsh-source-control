@@ -21,6 +21,10 @@ import { isReadBlocked } from '../busy.ts';
 export interface UseRepositoryWriteEventsOptions extends RefreshGateOptions {
 	/** 仓库树所属的工作区根；无工作区时为 null。 */
 	readonly cwd: string | null;
+	/** 工作区范围的持久化键（有工作区 id 时为 id，否则为路径）；缺省时用 cwd。 */
+	readonly workspaceKey?: string | null | undefined;
+	/** 工作区环境的全部文件夹；缺省时只有 cwd。 */
+	readonly folders?: readonly string[] | undefined;
 	/** 重载选中仓库的提交图与工作区。 */
 	readonly refresh: () => Promise<void>;
 	/** 按最新结构重取仓库树，不清空已显示的树；结构事件命中工作区时调用。 */
@@ -41,7 +45,7 @@ export interface UseRepositoryWriteEventsOptions extends RefreshGateOptions {
  * @returns 无。
  */
 export function useRepositoryWriteEvents({
-	workingTreePath, cwd, enabled, busyRef, refresh, refreshTree,
+	workingTreePath, cwd, workspaceKey, folders, enabled, busyRef, refresh, refreshTree,
 }: UseRepositoryWriteEventsOptions): void {
 	const refreshRef = React.useRef(refresh);
 	refreshRef.current = refresh;
@@ -51,6 +55,12 @@ export function useRepositoryWriteEvents({
 	targetRef.current = workingTreePath;
 	const cwdRef = React.useRef(cwd);
 	cwdRef.current = cwd;
+	const scopeKey = workspaceKey ?? cwd ?? '';
+	const roots = (folders !== undefined && folders.length > 0 ? folders : (cwd === null ? [] : [cwd])).filter((item) => item !== '');
+	const rootsRef = React.useRef(roots);
+	rootsRef.current = roots;
+	const scopeKeyRef = React.useRef(scopeKey);
+	scopeKeyRef.current = scopeKey;
 
 	React.useEffect(() => {
 		if (!enabled) return undefined;
@@ -72,8 +82,8 @@ export function useRepositoryWriteEvents({
 				if (state === 'closed') return;
 				if (!opened) { opened = true; return; }
 				logClient('I', 'events', "事件流已重新连接，安排对账刷新");
-				const root = cwdRef.current;
-				if (root !== null && root !== '') resyncWorkspace(root);
+				const key = scopeKeyRef.current;
+				if (key !== '') resyncWorkspace({ key, folders: rootsRef.current, mainFolder: rootsRef.current[0] ?? '' });
 				scheduler.scheduleRefresh();
 				refreshTreeRef.current();
 			},
@@ -83,9 +93,9 @@ export function useRepositoryWriteEvents({
 				 * 不随写事件重取的话，抓取或推送之后未选中仓库的行会一直显示旧值。
 				 * 这一项与选中仓库无关，因此不参与下面的过滤。
 				 */
-				const root = cwdRef.current;
-				if (root !== null && root !== '' && matchesRepository(root, event.repo)) {
-					refreshRepoSync(root, event.repo);
+				const key = scopeKeyRef.current;
+				if (key !== '' && rootsRef.current.some((root) => matchesRepository(root, event.repo))) {
+					refreshRepoSync({ key, folders: rootsRef.current, mainFolder: rootsRef.current[0] ?? '' }, event.repo);
 				}
 				const target = targetRef.current;
 				if (target === null) return;
@@ -94,10 +104,10 @@ export function useRepositoryWriteEvents({
 				scheduler.scheduleRefresh();
 			},
 			onTree: (event) => {
-				const root = cwdRef.current;
-				if (root === null || root === '') return;
-				// 结构事件可能来自工作区内的任一仓库：命中即按最新结构重取整棵树。
-				if (!matchesRepository(root, event.repo) && !matchesRepository(event.repo, root)) return;
+				const scopedRoots = rootsRef.current;
+				if (scopedRoots.length === 0) return;
+				// 结构事件可能来自工作区内的任一仓库：命中任一文件夹即按最新结构重取整棵树。
+				if (!scopedRoots.some((root) => matchesRepository(root, event.repo) || matchesRepository(event.repo, root))) return;
 				logClient('D', 'events', `收到仓库结构事件，重取仓库树：${event.repo}`);
 				refreshTreeRef.current();
 			},

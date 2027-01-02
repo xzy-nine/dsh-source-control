@@ -48,6 +48,13 @@ export interface RepoRowProps extends RepoRowCallbacks {
 	readonly onFocus?: (() => void) | undefined;
 }
 
+/** 按层级生成缩进参考线。 */
+export function treeGuides(depth: number): React.ReactElement[] {
+	const guides: React.ReactElement[] = [];
+	for (let i = 0; i < depth; i++) guides.push(React.createElement('span', { key: i, className: shared.repoGuide }));
+	return guides;
+}
+
 /**
  * 存储库树的一行。
  *
@@ -58,8 +65,7 @@ function RepoRowView({ node, depth, active, expanded, sync, onSelect, onToggle, 
 	const hasChildren = node.children.length > 0;
 	const isWorktree = node.kind === 'worktree';
 	const isSubmodule = node.kind === 'submodule';
-	const guides: React.ReactElement[] = [];
-	for (let i = 0; i < depth; i++) guides.push(React.createElement('span', { key: i, className: shared.repoGuide }));
+	const guides = treeGuides(depth);
 	const branchName = (sync?.branch ?? node.branch) ?? '';
 	// 分离头指针的短哈希取本行来源：已加载的仓库用刚读到的 HEAD，其余行用节点自己的。
 	const detachedHash = node.path === loadedPath ? headHash : node.head;

@@ -13,6 +13,7 @@ import { matchesRepository, subscribeRepositoryWrites } from '../../api/repo-eve
 import { getWorkspaceSnapshot, preloadWorkspace, subscribeWorkspace } from './repo-preload.ts';
 import { availableRepoPaths } from '../../../shared/repo-paths.ts';
 import { sessionsListOf } from '../../shared/sessions.ts';
+import { resolveWorkspaceScope, sameScope, subscribeAll, workspaceEnvironmentsSourceOf, workspaceListSourceOf, type WorkspaceScope } from '../../workspace-scope.ts';
 import type { WorkingTreeEntry } from '../../shared/types.ts';
 import { t, useLocaleRevision } from '../../i18n.ts';
 import css from '../../css/index.module.css';
@@ -89,8 +90,9 @@ export class WorkspaceDirtyController {
 	readonly store: SnapshotStore<WorkspaceDirtyState> = createSnapshotStore<WorkspaceDirtyState>({ dirty: false });
 	private started = false;
 	private disposed = false;
-	private root: string | null = null;
+	private scope: WorkspaceScope | null = null;
 	private offSessions: () => void = () => {};
+	private offWorkspaceList: () => void = () => {};
 	private offWorkspace: () => void = () => {};
 	private offEvents: () => void = () => {};
 	private readonly trigger = new TriggerTimer();
@@ -142,48 +144,50 @@ export class WorkspaceDirtyController {
 		this.disposed = true;
 		this.resetRun();
 		this.offSessions();
+		this.offWorkspaceList();
 		this.offWorkspace();
 		this.offEvents();
-		this.root = null;
+		this.scope = null;
 	}
 
 	/** 启动会话与工作区订阅；重复调用无副作用。 */
 	private start(): void {
 		if (this.started || this.disposed) return;
 		this.started = true;
-		const list = sessionsListOf(this.ctx.get?.('sessions'));
+		const sessions = this.ctx.get?.('sessions');
+		const workspaces = this.ctx.get?.('workspaces');
+		const list = sessionsListOf(sessions);
 		if (list === undefined) return;
-		const readRoot = (): void => {
-			const snapshot = list.getSnapshot() as { byId?: Record<string, { cwd?: unknown }> } | null;
-			const cwd = snapshot?.byId?.[this.sessionId]?.cwd;
-			this.setRoot(typeof cwd === 'string' && cwd !== '' ? cwd : null);
+		const readScope = (): void => {
+			this.setScope(resolveWorkspaceScope({ sessionId: this.sessionId, sessions, workspaces }));
 		};
-		readRoot();
-		this.offSessions = list.subscribe(readRoot);
+		readScope();
+		this.offSessions = list.subscribe(readScope);
+		this.offWorkspaceList = subscribeAll([workspaceListSourceOf(workspaces), workspaceEnvironmentsSourceOf(workspaces)], readScope);
 	}
 
-	/** 切换跟踪的工作区，重建该工作区专属的订阅与轮询。 */
-	private setRoot(root: string | null): void {
-		if (this.root === root) return;
+	/** 切换跟踪的工作区范围，重建该范围专属的订阅与轮询。 */
+	private setScope(scope: WorkspaceScope | null): void {
+		if (sameScope(this.scope, scope)) return;
 		this.resetRun();
 		this.offWorkspace();
 		this.offEvents();
-		this.root = root;
+		this.scope = scope;
 		this.offWorkspace = () => {};
 		this.offEvents = () => {};
-		if (root === null) {
+		if (scope === null) {
 			this.publish(false);
 			return;
 		}
 		// 预加载模块同时维护仓库树快照；入口未打开面板时也能拿到仓库列表。
-		preloadWorkspace(root);
-		this.offWorkspace = subscribeWorkspace(root, () => { this.readNow(true); });
+		preloadWorkspace(scope);
+		this.offWorkspace = subscribeWorkspace(scope, () => { this.readNow(true); });
 		this.offEvents = subscribeRepositoryWrites({
 			onWrite: (event) => {
-				if (matchesRepository(root, event.repo)) this.readNow();
+				if (scope.folders.some((folder) => matchesRepository(folder, event.repo))) this.readNow();
 			},
 			onTree: (event) => {
-				if (matchesRepository(root, event.repo) || matchesRepository(event.repo, root)) this.readNow();
+				if (scope.folders.some((folder) => matchesRepository(folder, event.repo) || matchesRepository(event.repo, folder))) this.readNow();
 			},
 			onState: (state) => {
 				if (state === 'open') this.readNow();
@@ -206,7 +210,7 @@ export class WorkspaceDirtyController {
 
 	/** 排下一轮重取。 */
 	private scheduleNext(delay = POLL_MS): void {
-		if (this.disposed || this.root === null) return;
+		if (this.disposed || this.scope === null) return;
 		this.trigger.run = () => {
 			this.fallbackPoll = true;
 			void this.read();
@@ -233,20 +237,20 @@ export class WorkspaceDirtyController {
 	 * @returns 本轮完成；等待补取时随在途读取一起结束。
 	 */
 	private async read(afterCurrent = false): Promise<void> {
-		const root = this.root;
-		if (this.isDisposed() || root === null) return;
+		const scope = this.scope;
+		if (this.isDisposed() || scope === null) return;
 		if (this.reading) {
 			// 已有在途读取：登记补取。初次仓库树到达时等它结束，避免角标停在旧值。
 			const pending = this.current;
 			if (afterCurrent && pending !== null) {
 				await pending;
-				if (!this.isDisposed() && this.root === root) await this.read();
+				if (!this.isDisposed() && sameScope(this.scope, scope)) await this.read();
 			} else {
 				this.needsFollowUp = true;
 			}
 			return;
 		}
-		const paths = availableRepoPaths(getWorkspaceSnapshot(root)?.nodes ?? []);
+		const paths = availableRepoPaths(getWorkspaceSnapshot(scope)?.nodes ?? []);
 		if (paths.length === 0) {
 			this.publish(false);
 			this.scheduleNext();
@@ -269,7 +273,7 @@ export class WorkspaceDirtyController {
 						return false;
 					}
 				}));
-				if (!this.isDisposed() && this.root === root && generation === this.generation) {
+				if (!this.isDisposed() && sameScope(this.scope, scope) && generation === this.generation) {
 					this.publish(results.some(Boolean));
 				}
 			} finally {
@@ -280,7 +284,7 @@ export class WorkspaceDirtyController {
 		})();
 		this.current = round;
 		await round;
-		if (this.isDisposed() || this.root !== root || generation !== this.generation) return;
+		if (this.isDisposed() || !sameScope(this.scope, scope) || generation !== this.generation) return;
 		this.scheduleNext();
 		if (this.needsFollowUp) {
 			this.needsFollowUp = false;

@@ -35,3 +35,15 @@ export function normalizePath(path: string | null | undefined): string {
 	const insensitive = PLATFORM_CASE_INSENSITIVE || /^[a-zA-Z]:\//.test(normalized);
 	return insensitive ? normalized.toLowerCase() : normalized;
 }
+
+/**
+ * 取路径末段作为展示名。
+ *
+ * @param path - 任意路径。
+ * @returns 最后一段；路径只有一段时原样返回。
+ */
+export function folderNameOf(path: string | null | undefined): string {
+	const trimmed = slashPath(path);
+	const cut = trimmed.lastIndexOf('/');
+	return cut === -1 ? trimmed : trimmed.slice(cut + 1);
+}

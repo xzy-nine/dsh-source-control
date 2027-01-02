@@ -42,6 +42,12 @@
 
 .repoChildren{display:flex;flex-direction:column;gap:1px;min-width:0}
 
+/* 文件夹分组行：多文件夹工作区下收纳各文件夹的仓库。 */
+.folderRow{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:6px;font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
+.folderRow:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.folderName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.folderIcon{flex:none;color:var(--dsw-alias-label-tertiary)}
+
 .secNote{color:var(--dsw-alias-state-warn-primary);cursor:default}
 
 /* 基准为 0：分区高度只由剩余空间决定，不受提交信息行数与变更文件数影响。 */
